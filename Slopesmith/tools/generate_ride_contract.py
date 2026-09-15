@@ -73,7 +73,6 @@ def constants(data: dict) -> list[tuple[str, int | float | bool]]:
         ("STEER_STRENGTH", steering["leadStrength"]),
         ("GRIP_SCALE", steering["gripScale"]),
         ("BANK_MAX", steering["bankMaxDeg"]),
-        ("CARVE_BITE", steering["carveBite"]),
         ("CARVE_SLIDE_SCALE", steering["carveSlideScale"]),
         ("CARVE_SLIDE_SLEW", steering["carveSlideSlew"]),
         ("CARVE_SLIDE_SPEED_GATE", steering["carveSlideSpeedGate"]),
@@ -107,6 +106,7 @@ def generate_ts(data: dict) -> str:
         "export interface RideContractSurfaceRow {",
         "  type: number; name: string; A: number; P: number; bog: number; budget: number; thresh: number;",
         "  lift: number; drag: number; target: number; mult: number; tilt: number;",
+        "  resistanceA: number; resistanceB: number; resistanceC: number;",
         "}",
         "",
         "export const RIDE_SURFACE_ROWS: RideContractSurfaceRow[] = [",
@@ -117,7 +117,9 @@ def generate_ts(data: dict) -> str:
             f"type: {row['type']}, name: {json.dumps(row['name'])}, A: {number(row['A'])}, P: {number(row['P'])}, "
             f"bog: {number(row['bog'])}, budget: {number(row['budget'])}, thresh: {number(row['threshold'])}, "
             f"lift: {number(row['lift'])}, drag: {number(row['drag'])}, target: {number(row['target'])}, "
-            f"mult: {number(row['multiplier'])}, tilt: {number(row['tiltDeg'])} }},"
+            f"mult: {number(row['multiplier'])}, tilt: {number(row['tiltDeg'])}, "
+            f"resistanceA: {number(row['resistanceA'])}, resistanceB: {number(row['resistanceB'])}, "
+            f"resistanceC: {number(row['resistanceC'])} }},"
         )
     lines.extend([
         "];",

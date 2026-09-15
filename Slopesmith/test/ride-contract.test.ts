@@ -24,7 +24,7 @@ import {
 
 assert.equal(RIDE_CONTRACT_SCHEMA, 'ride-contract/v1');
 assert.equal(RIDE_CONTRACT_VERSION, 1);
-assert.equal(RIDE_CONTRACT_PROFILE, 'retail-gari-ice-2026-07-21');
+assert.equal(RIDE_CONTRACT_PROFILE, 'pal-carving-response-2026-09-15');
 assert.equal(RIDE_SIMULATION_HZ, 60);
 assert.equal(RIDE_GROUND_QUADRATIC_DRAG, 0);
 assert.equal(RIDE_SURFACE_ROWS.length, 20);
