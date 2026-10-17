@@ -26,6 +26,8 @@
     "verify:snowknife": "node tools/snowknife-tests.mjs",
     "format:snowknife": "node tools/format-snowknife.mjs",
     "format:snowknife:check": "node tools/format-snowknife.mjs --check",
+    "format:slopesmith": "npm --prefix Slopesmith run format",
+    "format:slopesmith:check": "npm --prefix Slopesmith run format:check",
     "verify:native": "node tools/native-tests.mjs",
     "verify:slopesmith": "node tools/verify.mjs --slopesmith",
     "hooks:install": "git config core.hooksPath .githooks",

@@ -28,7 +28,10 @@ assert.equal(RIDE_CONTRACT_PROFILE, 'pal-carving-response-2026-09-15');
 assert.equal(RIDE_SIMULATION_HZ, 60);
 assert.equal(RIDE_GROUND_QUADRATIC_DRAG, 0);
 assert.equal(RIDE_SURFACE_ROWS.length, 20);
-assert.deepEqual(RIDE_SURFACE_ROWS.map(row => row.type), Array.from({ length: 20 }, (_, i) => i));
+assert.deepEqual(
+  RIDE_SURFACE_ROWS.map(row => row.type),
+  Array.from({ length: 20 }, (_, i) => i),
+);
 assert.equal(RIDE_GOLD_SNOWDREAM_TAKEOFFS.length, 3);
 
 // Slopesmith's public physics surface is now aliases over the generated contract, not a second table/constant set.
