@@ -3,3 +3,6 @@
 
 # style(native): apply clang-format to native C++
 1ce7377ec2b8aaa4bf3b42b248eb6c9f323de0d9
+
+# style(native): standardize Java formatting
+1b8a8c0d690ad1a8a42936ee2515e49bf5149df5
