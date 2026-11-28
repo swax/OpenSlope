@@ -9,6 +9,7 @@ import { chromiumExecutable } from './browser-test-support';
 import { startApiService } from '../src/server/main';
 import { forgetWorkspaceConfig } from '../src/server/workspace-config';
 import { blankMountain } from '../src/core/doc/mountain';
+import { appendMeshIds } from '../src/core/doc/ids';
 import { sampleRail } from '../src/core/rails/rails';
 import type { QuadMeshDoc, Rail, V3 } from '../src/core/doc/types';
 import type { Viewport } from '../src/app/viewport/viewport';
@@ -43,6 +44,10 @@ type Observation = {
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined, page: Page | undefined;
 try {
   const doc = blankMountain('RAIL_SELECTION', 30);
+  doc.vertices = [40, 0, 55, 40, 0, 80, 80, 0, 55, 80, 0, 80];
+  doc.quads = [[0, 1, 2, 3]];
+  doc.edgeHandles = { '0>2': [12, 2, 4], '2>0': [-12, 2, 4] };
+  Object.assign(doc, appendMeshIds(doc, 4, 1));
   const rail: Rail = {
     id: 'rail:1',
     height: 10,
@@ -283,6 +288,30 @@ try {
     [allAfter.rails![0].nodes[1], allAfter.rails![0].nodes[3], allAfter.rails![0].nodes[4]],
     'Delete removes selected points instead of the entire rail',
   );
+  await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+  await clickData([60, 1.5, 58]);
+  await page.getByRole('button', { name: 'create grind rail', exact: true }).click();
+  await page.evaluate(() => (window as unknown as Observation).slopesmith.settled());
+  const converted = await read(),
+    edgeRail = converted.rails![2];
+  assert.equal(edgeRail.bare, true);
+  assert.equal(edgeRail.height, 0.1);
+  assert.deepEqual(edgeRail.nodes, [
+    [40, 0.1, 55],
+    [80, 0.1, 55],
+  ]);
+  assert.deepEqual(edgeRail.handles, [{ out: [12, 2, 4] }, { in: [-12, 2, 4] }]);
+  assert.deepEqual(converted.vertices, doc.vertices);
+  assert.deepEqual(converted.quads, doc.quads);
+  assert.deepEqual((await state()).nodes, [0, 1], 'the new rail opens selected');
+  await page.getByRole('button', { name: /Deselect \(Esc\)/i }).click();
+  await page.evaluate(() => (window as unknown as Observation).slopesmith.settled());
+  assert.equal((await state()).rail, null);
+  await clickData([60, 1.6, 58]);
+  assert.equal((await state()).rail, 2, 'clicking the lifted curve picks it over the source terrain');
+  await page.keyboard.press('Control+z');
+  await page.evaluate(() => (window as unknown as Observation).slopesmith.settled());
+  assert.deepEqual((await read()).rails, converted.rails!.slice(0, 2), 'one undo removes only the new rail');
   assert.deepEqual(errors, []);
   assert.deepEqual(await page.evaluate(() => (window as unknown as Observation).slopesmith.errors()), []);
   console.log(

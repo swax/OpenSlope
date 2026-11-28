@@ -23,6 +23,7 @@ import {
 import { ekey } from '../../../core/mesh/ops';
 import { surfaceOwnership } from '../../../core/mesh/surface-ownership';
 import { measureEdges, measureCells, widestSeamAngle, type SelectionMeasure } from '../../../core/mesh/measure';
+import { grindRailFromEdges } from '../../../core/rails/edge-rail';
 import { copyMeshVertices, type MeshVertexClipboard } from '../../../core/mesh/clipboard';
 import {
   controlPointCageOwners,
@@ -1700,6 +1701,22 @@ export function createSelectionLayer(
     return referenceCopyVertexIds().length;
   }
 
+  function selectedEdgeRail() {
+    if (sel.edgeSel.length) {
+      const net = access.net(),
+        handle = access.meshHandle(),
+        edges = edgeSelIndices();
+      return net && handle && edges.length === sel.edgeSel.length
+        ? grindRailFromEdges(edges, net.positions, net.adj, handle)
+        : null;
+    }
+    const data = access.refData(),
+      adj = refAdjacency();
+    return data && adj
+      ? grindRailFromEdges(sel.refEdgeSel, data.mesh.vertices, adj, data.edgeHandle, stage.refRoot.position.toArray())
+      : null;
+  }
+
   function copyReferenceMeshSelection(): MeshVertexClipboard | null {
     const data = access.refData(),
       selectedVertices = referenceCopyVertexIds();
@@ -1961,6 +1978,7 @@ export function createSelectionLayer(
     referenceSelectedVertexInfo,
     referenceCopyVertexCount,
     copyReferenceMeshSelection,
+    selectedEdgeRail,
     authoredMeasure,
     refMeasure,
     finishEditMarquee,

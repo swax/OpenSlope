@@ -60,6 +60,10 @@ rail that was already grindable, each warn on the rail that has the problem (doc
 
 ## A rail without a pipe
 
+In Edit mode, select a mesh edge or a connected open chain and choose **create grind rail**. The new bare
+rail follows the exact edge curves, raised 10 cm (about 4 inches) in world Y. It opens selected in Effects,
+where you can click the curve again or change **Ground offset**. The source edges keep their shape.
+
 **The grind and the pipe are two unrelated records on disc.** The spline is a 40-byte `.pbd` record plus a
 style row in the `.ssf`, carrying no reference to any model; the tube beside it is an ordinary prop instance
 pointing at something like `Mdl_Rail_Metal`, with its own collision profile ([Trailmap: 350-rails],
