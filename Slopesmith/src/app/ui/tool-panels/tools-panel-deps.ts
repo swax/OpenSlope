@@ -340,6 +340,7 @@ export type ToolsPanelDeps = {
   /** Turn the Sources view on: video screens are drawn there, so one added while it is off is invisible. */
   revealScreens: () => void;
   deleteSelectedGem: () => void;
+  createGrindRailFromEdges: () => void;
   deleteSelectedRail: () => void;
   deleteSelectedRailNode: () => void;
   finishRail: () => void;

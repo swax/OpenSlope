@@ -5,6 +5,8 @@ import { blankMountain } from '../src/core/doc/mountain';
 import type { AuthoredTrail, QuadMeshDoc, Rail, V3 } from '../src/core/doc/types';
 import { buildMountainLevel } from '../src/core/export/level';
 import { cutTrail, TRAIL_SETTINGS_DEFAULTS } from '../src/core/mesh/trail-object';
+import { buildQuadMesh, meshAdjacency, meshEdgeHandles } from '../src/core/mesh/topology';
+import { grindRailFromEdges } from '../src/core/rails/edge-rail';
 import { lineJoints } from '../src/core/props/prop-line';
 import {
   pathHandleOffsets,
@@ -60,6 +62,41 @@ const nodes: V3[] = [
   check(
     near(segs[0][2], plain[0][2]) && near(segs[2][1], plain[2][1]) && near(segs[1][2], plain[1][2]),
     'override: an absent side, and every other node, keep the automatic curve',
+  );
+}
+
+// A reference can be translated in the editor. Its placement and the lift affect nodes only.
+{
+  const mesh = buildQuadMesh(nodes.flat(), [[0, 1, 2, 3]]);
+  const adj = meshAdjacency(mesh);
+  const incoming: V3 = [-8, 4, 1];
+  const handle = meshEdgeHandles(mesh, { '1>0': incoming }, adj);
+  const convert = (edges: [number, number][]) => grindRailFromEdges(edges, mesh.vertices, adj, handle, [20, 3, -5]);
+  const rail = convert([
+    [3, 1],
+    [1, 0],
+  ])!;
+  const expected = [0, 1, 3].map(i => {
+    const [x, y, z] = nodes[i];
+    return [x + 20, y + 3.1, z - 5];
+  });
+  check(
+    rail.nodes.length === expected.length && rail.nodes.every((p, i) => near(p, expected[i])),
+    'edge rail: unordered edges become a continuous chain in the translated reference frame',
+  );
+  check(
+    near(rail.handles![1]!.in!, incoming) &&
+      near(rail.handles![1]!.out!, handle(1, 3)) &&
+      rail.handles![1]!.in !== incoming,
+    'edge rail: a joint keeps independent copies of the sculpted and automatic handles on its two sides',
+  );
+  check(
+    !convert([[0, 3]]) &&
+      !convert([
+        [0, 1],
+        [2, 3],
+      ]),
+    'edge rail: stale and disconnected picks produce no rail',
   );
 }
 

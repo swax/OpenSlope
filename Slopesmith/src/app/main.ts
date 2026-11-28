@@ -63,7 +63,7 @@ import { turnD4 } from '../core/paint/orientation';
 import { recordFromReferenceProp, revisedPropName } from '../core/props/adopt';
 import { IMPORTED_PROP_LEVEL } from '../core/props/imported';
 import { detachEffectFromProp, ensurePlacedPropIds, transformModelEmitterFrames } from '../core/effects/authoring';
-import { railHasTube } from '../core/rails/rails';
+import { nextRailId, railHasTube } from '../core/rails/rails';
 import { refreshModelEditTarget } from './edit/mesh-target';
 import { toast } from './ui/components/toast';
 import { LIB_GRID_ICON, PROP_LIB_ICON } from './ui/components/icons';
@@ -2372,6 +2372,7 @@ const { rebuildTools, updatePaintUi, updateCmdSheet } = createToolsPanel({
   deleteSelectedScreen,
   revealScreens,
   deleteSelectedGem: trickTools.deleteSelectedGem,
+  createGrindRailFromEdges,
   deleteSelectedRail: trickTools.deleteSelectedRail,
   deleteSelectedRailNode: trickTools.deleteSelectedRailNode,
   finishRail: trickTools.finishRail,
@@ -2822,6 +2823,27 @@ function flushPendingRefEffectSelect() {
 function goToEffects(target?: { sourceIndex: number; called: true }): void {
   setMode('effects');
   if (target) selectRefEffectWhenReady(target.sourceIndex, true);
+}
+
+function createGrindRailFromEdges() {
+  if (store.currentMode !== 'edit') return;
+  const rail = viewport.selection.selectedEdgeRail();
+  if (!rail) {
+    toast('Select one edge or a connected open edge chain to create a grind rail.', 'warn');
+    return;
+  }
+  commit();
+  const rails = (store.mdoc.rails ??= []);
+  rail.id = nextRailId(rails);
+  rails.push(rail);
+  if (!store.tricksVisible) toggleTricks();
+  setMode('effects');
+  effects.selectCourseSpline(
+    rails.length - 1,
+    null,
+    rail.nodes.map((_, i) => i),
+  );
+  scheduleRebuild();
 }
 
 function setMode(m: Mode) {

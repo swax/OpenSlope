@@ -740,6 +740,21 @@ export function createToolsPanel(deps: ToolsPanelDeps) {
       createTools.buildTrailTools();
       return;
     }
+    if (
+      (store.edgeSel.length || store.refEdgeSel.length) &&
+      !mixedEditSelection() &&
+      !edit.surfaceStitchPlacement() &&
+      !edit.surfaceGuidePlacement()
+    ) {
+      const rail = viewport.selection.selectedEdgeRail();
+      const button = tip(
+        rightGui.add({ create: deps.createGrindRailFromEdges }, 'create').name('create grind rail'),
+        rail
+          ? 'Follow the selected edge with a bare grind spline 10 cm above it. Opens the rail in Effects.'
+          : 'Select one edge or one connected open chain with two ends.',
+      );
+      if (!rail) button.disable();
+    }
     if (store.currentMode === 'edit' && buildSurfaceTools(ctx)) return;
     if (store.currentMode === 'edit' && mixedEditSelection()) {
       buildMixedEditSelectionTools();
