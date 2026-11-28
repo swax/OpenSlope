@@ -58,6 +58,7 @@ import {
 import { boostVolumeSpec, crackedSurfaceSpec } from '../src/app/viewport/scene/reference-effects';
 import { RAW_TO_EDITOR } from '../src/app/viewport/constants';
 import { listProjects, openProject } from '../src/server/projects';
+import { prepareServerAssetVersions } from '../src/server/asset-versions';
 import { migrateLegacyProjectAssets } from '../src/server/project-assets';
 import { mapsRoot } from '../src/server/workspace-config';
 
@@ -183,6 +184,7 @@ function loadWorld(doc: QuadMeshDoc) {
 async function loadObstacles(doc: QuadMeshDoc): Promise<{ sources: RideObstacleSource[]; skipped: number }> {
   const listed = doc.props ?? [];
   if (!listed.length) return { sources: [], skipped: 0 };
+  await prepareServerAssetVersions(listed);
   const defs = await groupDefIndex(new Set(listed.flatMap(p => (p.group ? [p.level] : []))));
   const placements = listed.flatMap((prop, i) => {
     const def = prop.group ? defs.get(`${prop.level}:${prop.group}`) : undefined;
