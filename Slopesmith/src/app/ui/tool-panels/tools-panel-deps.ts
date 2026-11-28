@@ -1,4 +1,5 @@
-import type { PlacedProp, PropBehaviour, QuadMeshDoc } from '../../../core/doc/types';
+import type { Gem, PlacedProp, PropBehaviour, QuadMeshDoc } from '../../../core/doc/types';
+import type { GemArtwork, GemTarget, GemToolSettings } from '../../../core/props/gem';
 import type { PathHandleOps } from '../../paths/handles';
 import type { ResolvedPropDefaults, StampBehaviour } from '../../../core/props/defaults';
 import type { BrushFalloff, BrushOp, FlattenMode, FlattenPlaneBehavior } from '../../../core/doc/mountain';
@@ -213,7 +214,11 @@ export type ToolsPanelDeps = {
     flattenAmount: number;
     nudgeAmount: number;
   };
-  gemTool: { height: number; spacing: number; value: number };
+  gemTool: GemToolSettings;
+  changeGemArtwork: (artwork: GemArtwork, prop?: GemTarget) => Promise<void>;
+  changeLegacyGemValue: (gem: Gem, value: number) => Promise<void>;
+  pickGemModel: (prop?: GemTarget) => void;
+  refreshGemGhost: () => void;
   // the Info-mode Scene block (owned by the scene panel) shown in place of the Tools gui
   showScene: (visible: boolean) => void;
   /** Whether Users mode holds the dock (docs/038). It is a mode like any other as far as this panel is

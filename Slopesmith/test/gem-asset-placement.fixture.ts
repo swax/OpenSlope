@@ -8,6 +8,8 @@ import { createPropOps } from '../src/app/props/operations';
 import { createViewportCallbacks } from '../src/app/viewport-callbacks';
 import { createTrickTools } from '../src/app/tricks/operations';
 import { buildTrickTools } from '../src/app/ui/tool-panels/tricks';
+import { buildSpecialPropTools } from '../src/app/ui/tool-panels/special';
+import type { GemModel, GemToolSettings } from '../src/core/props/gem';
 import type { ToolsContext } from '../src/app/ui/tool-panels/widgets';
 import type { LevelProps } from '../src/core/reference/props';
 
@@ -48,6 +50,7 @@ configureWorkspace(true, async url => {
         { id: texture, kind: 'texture', key: 'rail.png', hash: '4'.repeat(64), files: {} },
       ],
     });
+  if (url.pathname === '/api/props/gem-art') return Response.json([{ tier: 3, model: 203 }]);
   if (url.pathname === '/api/props/native-art')
     return Response.json({
       gemLevel: 'ALASKA',
@@ -86,16 +89,19 @@ const viewport = {
   setLineDrawing() {},
   snapPoint: (pos: number[]) => pos,
 };
+const propLevels = new Map([
+  ['ALASKA', library],
+  [bank.id, library],
+  [prop, { ...library, level: prop }],
+  ['@import', { ...library, level: '@import', models: [{ ...library.models[0], id: 1, name: 'Crate' }] }],
+]);
 const ops = createPropOps({
   store,
   viewport,
   groupDefIdx: new Map(),
-  propLevels: new Map([
-    [bank.id, library],
-    [prop, { ...library, level: prop }],
-  ]),
+  propLevels,
 } as unknown as Parameters<typeof createPropOps>[0]);
-const gemTool = { height: 2, spacing: 4, value: 3 };
+const gemTool: GemToolSettings = { height: 2, spacing: 4, value: 3, artwork: 'tricky-orange' };
 const header = document.createElement('div');
 document.body.append(header);
 let gui: GUI | undefined;
@@ -104,11 +110,14 @@ const context = {
   store,
   viewport,
   gemTool,
+  propLevels,
   propPreview: { hide() {} },
   scheduleRebuild() {},
   rebuildTools: render,
   cancelPlacement() {},
+  deleteSelectedProp() {},
   selectSpecialProp(id: string) {
+    store.selectedGem = null;
     store.selectedProp = store.mdoc.props!.findIndex(prop => prop.id === id);
     store.gemArmed = false;
   },
@@ -121,14 +130,23 @@ function render() {
   gui = new GUI();
   context.gui = gui;
   context.editSection = (_id, title) => gui!.addFolder(title);
-  if (store.gemArmed) buildTrickTools(context);
+  if (store.gemArmed || store.selectedGem !== null) buildTrickTools(context);
+  else if (store.selectedProp !== null) buildSpecialPropTools(context);
 }
+let libraryPick: ((model: GemModel) => void) | undefined;
 const tools = createTrickTools({
   store,
   viewport,
   gemTool,
   propLibToggle: header,
   ensurePropLevel: ops.ensurePropLevel,
+  prepareGem: ops.prepareGem,
+  editableGem: ops.editableGem,
+  selectSpecialProp: context.selectSpecialProp,
+  modelName: (level: string, id: number) => propLevels.get(level)?.models.find(model => model.id === id)?.name,
+  chooseModel(choose: (model: GemModel) => void) {
+    libraryPick = choose;
+  },
   toggleTricks() {
     store.tricksVisible = true;
   },
@@ -137,12 +155,19 @@ const tools = createTrickTools({
   rebuildTools: render,
   log() {},
 } as unknown as Parameters<typeof createTrickTools>[0]);
+Object.assign(context, {
+  changeGemArtwork: tools.changeGemArtwork,
+  changeLegacyGemValue: tools.changeLegacyGemValue,
+  pickGemModel: tools.pickGemModel,
+  refreshGemGhost: tools.refreshGemGhost,
+});
 const callbacks = createViewportCallbacks({
   store,
   edit: { viewportCallbacks: {} },
   viewport: () => viewport,
   propOps: () => ops,
   gemTool,
+  placementArtwork: tools.placementArtwork,
   scheduleRebuild() {},
   rebuildTools: render,
 } as unknown as Parameters<typeof createViewportCallbacks>[0]);
@@ -155,4 +180,18 @@ document.body.append(drop);
 (window as unknown as { gemPlacement: unknown }).gemPlacement = {
   state: () => ({ document: store.mdoc, advanced: store.specialPropView, opened }),
   armRail: (texture: string) => tools.armRail({ texture }),
+  chooseCrate: () => libraryPick!({ level: '@import', model: 1, name: 'Crate' }),
+  selectLegacyGem: () => {
+    store.mdoc.gems = [{ id: 'gem:legacy', pos: [0, 2, 1], value: 3 }];
+    store.selectedGem = 'gem:legacy';
+    store.gemArmed = false;
+    store.selectedProp = null;
+    render();
+  },
+  selectGem: (index: number) => {
+    store.selectedProp = index;
+    store.gemArmed = false;
+    store.specialPropView = undefined;
+    render();
+  },
 };

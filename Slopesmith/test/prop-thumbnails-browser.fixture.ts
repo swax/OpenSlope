@@ -69,6 +69,14 @@ library.show();
 
 window.propThumbnails = {
   picked,
+  chooseGem() {
+    return new Promise(resolve =>
+      library.chooseModel(
+        model => resolve(model.name),
+        () => true,
+      ),
+    );
+  },
   refresh(fail = false) {
     failNext = fail;
     library.invalidateThumbnails();
@@ -92,6 +100,7 @@ declare global {
   interface Window {
     propThumbnails: {
       picked: number[];
+      chooseGem(): Promise<string>;
       refresh(fail?: boolean): void;
       loseContext(): Promise<void>;
       restoreContext(): void;

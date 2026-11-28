@@ -5158,7 +5158,7 @@ export class Viewport {
 
   // ---- gem pickups (docs/014) -------------------------------------------------------------------
 
-  setGemArmed(on: boolean, opts?: { value: number; height: number }) {
+  setGemArmed(on: boolean, opts?: Parameters<GemsLayer['setArmed']>[1]) {
     this.gems.setArmed(on, opts);
     this.setArmedPlacement(on ? 'gem' : null);
   }

@@ -1,6 +1,17 @@
 import { nextRailId, RAIL_STYLE_METAL, withoutPathNode } from '../../core/rails/rails';
 import { assignHandles } from '../paths/handles';
 import type { NativeArt } from '../../core/export/provider';
+import type { Gem } from '../../core/doc/types';
+import {
+  addGemClip,
+  promoteGem,
+  type GemArtwork,
+  type GemModel,
+  type GemTarget,
+  type GemToolSettings,
+} from '../../core/props/gem';
+import type { PropOps } from '../props/operations';
+import { specialPropNode } from '../../core/props/special';
 import type { LevelProps } from '../../core/reference/props';
 import type { Store } from '../state/store';
 import type { Mode, Viewport } from '../viewport/viewport';
@@ -25,7 +36,12 @@ import { section as toolSection } from '../effects/editor-widgets';
 export type TrickToolsDeps = {
   store: Store;
   viewport: Viewport;
-  gemTool: { height: number; spacing: number; value: number }; // gem placement defaults (float height, drag-row gap, tier)
+  gemTool: GemToolSettings;
+  prepareGem: PropOps['prepareGem'];
+  editableGem: PropOps['editableGem'];
+  selectSpecialProp: (id: string) => void;
+  modelName: (level: string, model: number) => string | undefined;
+  chooseModel: (choose: (model: GemModel) => void, current: () => boolean) => void;
   propLibToggle: HTMLElement; // the persistent Prop Tools header the Add row docks under
   ensurePropLevel: (level: string) => Promise<LevelProps>;
   toggleTricks: () => void;
@@ -63,8 +79,7 @@ export function createTrickTools(deps: TrickToolsDeps) {
   /**
    * Resolve the trick layer's native art and hand it to the viewport: each rail material's default tube skin
    * (metal's is the red/white the shipped Mdl_Rail_Metal tubes bind) and the gem models
-   * (Gem_TrickMultiplier_YellowX2 / OrangeX3 / RedX5, so placed gems + the Gem tool's ghost render the exact
-   * crystals the course ships with). Both come from `/api/props/native-art` — the answer the export bakes
+   * for legacy tier-based markers. Both come from `/api/props/native-art` — the answer the export bakes
    * from, data derived off shipped models rather than named — so the preview and the shipped tube cannot
    * disagree. Fetched once; tubes / markers re-render when the art lands. A failed fetch clears the memo so
    * a later placement retries.
@@ -146,6 +161,98 @@ export function createTrickTools(deps: TrickToolsDeps) {
     toast('click the mountain to drop rail points — Enter / Esc to finish', 'info');
   }
 
+  let gemChoice = 0;
+  let ghostModel: GemModel | null = null;
+  let ghostSpin = false;
+  let pendingArtwork: { artwork: GemArtwork; current: () => boolean } | undefined;
+
+  function refreshGemGhost() {
+    if (store.gemArmed)
+      viewport.setGemArmed(true, { height: gemTool.height, value: gemTool.value, model: ghostModel, spin: ghostSpin });
+  }
+
+  function gemTarget(prop?: GemTarget) {
+    const doc = store.mdoc;
+    const choice = gemChoice;
+    return () =>
+      choice === gemChoice &&
+      doc === store.mdoc &&
+      store.currentMode === 'props' &&
+      (!prop
+        ? store.gemArmed
+        : 'model' in prop
+          ? store.selectedProp !== null && doc.props?.[store.selectedProp] === prop
+          : store.selectedGem === prop.id && !!doc.gems?.includes(prop));
+  }
+
+  async function resolveArtwork(artwork: GemArtwork, prop?: GemTarget, save = true) {
+    ++gemChoice;
+    const current = gemTarget(prop);
+    if (!prop) {
+      pendingArtwork = { artwork, current };
+      ghostModel = null;
+      ghostSpin = false;
+      refreshGemGhost();
+    }
+    try {
+      const source = await deps.prepareGem(artwork);
+      if (!current()) return;
+      if (prop && !('model' in prop)) {
+        const placed = promoteGem(store.mdoc, prop.id!, source.model, source.defaults, source.effect);
+        if (placed) deps.selectSpecialProp(placed.id!);
+      } else if (prop) {
+        if (prop.name === deps.modelName(prop.level, prop.model)) prop.name = source.model.name;
+        prop.level = source.model.level;
+        prop.model = source.model.model;
+        addGemClip(store.mdoc.effects, prop, source.effect);
+      } else {
+        ghostModel = source.model;
+        ghostSpin =
+          typeof artwork === 'string' &&
+          !!source.effect.circumstances.persistent?.some(node => node.semanticType === 'property.anim-object');
+        if (save) gemTool.artwork = typeof artwork === 'string' ? artwork : source.model;
+        refreshGemGhost();
+      }
+      if (save) {
+        scheduleRebuild();
+        rebuildTools();
+      }
+    } catch (error) {
+      if (!current()) return;
+      if (save) {
+        toast(`Could not select gem model: ${error instanceof Error ? error.message : error}`, 'err');
+        rebuildTools();
+        if (!prop) void resolveArtwork(gemTool.artwork, undefined, false);
+      }
+    } finally {
+      if (pendingArtwork?.current === current) pendingArtwork = undefined;
+    }
+  }
+
+  const changeGemArtwork = (artwork: GemArtwork, prop?: GemTarget) => resolveArtwork(artwork, prop);
+
+  function pickGemModel(prop?: GemTarget) {
+    const current = gemTarget(prop);
+    deps.chooseModel(model => {
+      if (current()) void changeGemArtwork(model, prop);
+    }, current);
+  }
+
+  async function changeLegacyGemValue(gem: Gem, value: number) {
+    const doc = store.mdoc;
+    const placed = await deps.editableGem(gem.id!);
+    if (store.mdoc !== doc) return;
+    if (!placed) {
+      rebuildTools();
+      return;
+    }
+    const score = specialPropNode(doc.effects, placed, 'gem');
+    if (score) score.payload.MultiplierScore = value;
+    if (store.selectedGem === gem.id) deps.selectSpecialProp(placed.id!);
+    scheduleRebuild();
+    rebuildTools();
+  }
+
   /** Arm the Gem tool (top-bar Gem button / the Tools Gem tab): place gems on the course — click drops one, drag
    *  lays a spaced row. Enters Props mode, disarms the other tools, turns the Tricks layer on so you can see them. */
   function armGem() {
@@ -166,14 +273,13 @@ export function createTrickTools(deps: TrickToolsDeps) {
     store.selectedGem = null;
     store.trickTool = 'gem';
     store.gemArmed = true;
-    viewport.setGemArmed(true, { value: gemTool.value, height: gemTool.height });
-    void ensureTrickArt(); // the ghost + markers upgrade to the native crystals when the donor geometry lands
     if (store.currentMode !== 'props') setMode('props');
     else {
       scheduleRebuild();
       rebuildTools();
     }
     toast('click to drop a gem — drag to lay a row', 'info');
+    void resolveArtwork(gemTool.artwork, undefined, false);
   }
 
   /** Remove the selected gem (Delete key or the Tools button). */
@@ -207,6 +313,7 @@ export function createTrickTools(deps: TrickToolsDeps) {
    *  falls back to the idle Prop Tools launcher, which is where both tools are entered from. Kept as one
    *  function because "we are out of the trick tools" is four pieces of state that must move together. */
   function leaveTrickTools() {
+    ++gemChoice;
     store.selectedRail = null;
     store.selectedNode = null;
     store.selectedRailNodes = [];
@@ -336,7 +443,7 @@ export function createTrickTools(deps: TrickToolsDeps) {
   const addGemBtn = propToolBtn(
     VIEW_ICON.addGem,
     'Add gem',
-    'Add gem — place gem pickups: click to drop one, drag to lay a spaced row. Tune float height / row spacing / value in Tools.',
+    'Click to place a gem or drag to lay a row. Choose its model and score multiplier in Tools.',
     () => armGem(),
   );
   const addSpeedBoostBtn = propToolBtn(
@@ -472,6 +579,11 @@ export function createTrickTools(deps: TrickToolsDeps) {
 
   return {
     ensureTrickArt,
+    changeGemArtwork,
+    changeLegacyGemValue,
+    pickGemModel,
+    refreshGemGhost,
+    placementArtwork: () => (pendingArtwork?.current() ? pendingArtwork.artwork : gemTool.artwork),
     armRail,
     armGem,
     finishRail,

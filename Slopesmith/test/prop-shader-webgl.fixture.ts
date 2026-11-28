@@ -395,6 +395,16 @@ async function run(): Promise<void> {
   const legacySelected = centrePixel(renderer);
   if (Math.abs(legacySelected[0] - legacyUnselected[0]) > 3)
     throw new Error(`Selecting a legacy gem lost its lighting shader: ${legacyUnselected} vs ${legacySelected}`);
+  legacyGems.setArmed(true, { value: 7, height: 3, model: { level: 'WEBGL', model: 0 }, spin: false });
+  const ghost = legacyGems.gemGhost!;
+  const mesh = ghost.getObjectByProperty('type', 'Mesh') as THREE.Mesh;
+  if (mesh.geometry !== rotatingGeometry)
+    throw new Error('The gem ghost must use the selected model at any multiplier.');
+  ghost.visible = true;
+  legacyGems.setWorldEffectsEnabled(true);
+  legacyGems.stepWorldEffects(0.5);
+  if (ghost.rotation.y !== 0) throw new Error('A static pickup preview rotated.');
+  legacyGems.setArmed(false);
   scene.remove(gemRoot);
   ambient.intensity = authoredAmbient;
   rotatingGeometry.dispose();

@@ -131,7 +131,7 @@ export async function pinDocumentAssets(document: unknown, defaultSource?: MapSo
   await result;
 }
 
-async function catalogue(): Promise<MapSourceChoice[]> {
+export async function assetMapChoices(): Promise<MapSourceChoice[]> {
   catalogueCache ??= readCatalogue().catch(() => {
     catalogueCache = undefined;
     return [];
@@ -170,7 +170,7 @@ async function version(location: string, fresh = false): Promise<AssetVersion> {
 /** Called before a library exposes selectable assets, so drag/drop also carries a stable version. */
 export async function pinAssetMap(level: string): Promise<string> {
   if (parseAssetVersion(level) || !level || projectAssetLevel(level)) return level;
-  const choice = findMapChoice(await catalogue(), level) ?? { name: level };
+  const choice = findMapChoice(await assetMapChoices(), level) ?? { name: level };
   const location = locationId(choice);
   const value = await version(location, true);
   prefer(value.id, splitMapSource(location).source!);

@@ -4,6 +4,14 @@ import type { RaceMode } from '../../../core/doc/race';
 import { gemTier, RAW_TO_EDITOR } from '../constants';
 import type { PropAssets } from './prop-assets';
 import type { Stage } from '../stage';
+import type { GemModel } from '../../../core/props/gem';
+
+type GemArmOptions = {
+  value: number;
+  height: number;
+  model?: Pick<GemModel, 'level' | 'model'> | null;
+  spin?: boolean;
+};
 
 const GEM_GEO = new THREE.OctahedronGeometry(1.1, 0); // stand-in crystal until the native geometry registers
 // Repacked authored gems clone the retail tier template and its persistent AnimObject: 45 clip frames/second
@@ -25,7 +33,7 @@ export function createGemsLayer(stage: Stage, assets: PropAssets) {
   let gemArmed = false; // the Gem tool is active: a click drops a gem / a drag a row
   let gemLine: { start: V3; end: V3 } | null = null; // in-progress drag-to-row (final authored positions)
   let gemGhost: THREE.Group | null = null; // translucent drop preview riding the cursor while armed
-  let gemArmOpts = { value: 2, height: 2 }; // the pending drop the ghost previews (host's tool defaults)
+  let gemArmOpts: GemArmOptions = { value: 2, height: 2 };
 
   let visible = true; // the Tricks view filter (coordinated with the rails by the shell)
   let playMode: RaceMode | null = null; // null outside Test; native gems exist only in Showoff
@@ -50,11 +58,14 @@ export function createGemsLayer(stage: Stage, assets: PropAssets) {
 
   /** Arm / disarm the Gem tool: while armed, a props-mode click drops a gem and a drag lays a spaced row,
    *  with a translucent ghost of the pending tier's crystal riding the cursor at the drop height. */
-  function setArmed(on: boolean, opts?: { value: number; height: number }) {
+  function setArmed(on: boolean, opts?: GemArmOptions) {
     gemArmed = on;
     if (opts) gemArmOpts = opts;
     disposeGemGhost();
-    if (on) buildGemGhost();
+    if (on) {
+      buildGemGhost();
+      updateGemGhost();
+    }
   }
 
   /** Register the native gem models (tier 2/3/5 -> a donor level's Gem_TrickMultiplier_* model). */
@@ -96,7 +107,7 @@ export function createGemsLayer(stage: Stage, assets: PropAssets) {
   function stepWorldEffects(dt: number) {
     if (!worldEffectsEnabled || dt <= 0) return;
     if (gemGroup.visible) for (const gem of gemGroup.children) gem.rotation.y -= dt * GEM_SPIN_RADIANS_PER_SECOND;
-    if (gemGhost?.visible) gemGhost.rotation.y -= dt * GEM_SPIN_RADIANS_PER_SECOND;
+    if (gemGhost?.visible && gemArmOpts.spin !== false) gemGhost.rotation.y -= dt * GEM_SPIN_RADIANS_PER_SECOND;
   }
 
   /** Where the selected gem sits in the list right now, or -1. The selection names a gem rather than the slot
@@ -134,7 +145,7 @@ export function createGemsLayer(stage: Stage, assets: PropAssets) {
   function buildGemMarker(gem: Gem, index: number, selected: boolean): THREE.Object3D {
     const tier = gemTier(gem.value ?? 1);
     const native = buildGemModel(
-      tier,
+      gemModels?.get(tier),
       selected
         ? mat => {
             const m = assets.propTex.variant(mat);
@@ -158,8 +169,10 @@ export function createGemsLayer(stage: Stage, assets: PropAssets) {
    *  by RAW_TO_EDITOR (cm/Z-up -> m/Y-up) under a pivot Group whose Y-rotation the render loop animates —
    *  the model pivot stays put, matching how the shipped gems spin in place. Null until the host registers
    *  the tier's geometry. `wrapMat` lets a caller substitute materials (selection highlight, ghost). */
-  function buildGemModel(tier: number, wrapMat?: (m: THREE.MeshLambertMaterial) => THREE.Material): THREE.Group | null {
-    const spec = gemModels?.get(tier);
+  function buildGemModel(
+    spec: GemArmOptions['model'],
+    wrapMat?: (m: THREE.MeshLambertMaterial) => THREE.Material,
+  ): THREE.Group | null {
     const subs = spec ? assets.propGeom.get(`${spec.level}:${spec.model}`) : undefined;
     if (!spec || !subs?.length) return null;
     const seated = new THREE.Group();
@@ -215,7 +228,7 @@ export function createGemsLayer(stage: Stage, assets: PropAssets) {
       return clone;
     };
     const tier = gemTier(gemArmOpts.value);
-    let g = buildGemModel(tier, ghostMat);
+    let g = buildGemModel(gemArmOpts.model === undefined ? gemModels?.get(tier) : gemArmOpts.model, ghostMat);
     if (!g) {
       g = new THREE.Group();
       g.add(new THREE.Mesh(GEM_GEO, ghostMat(gemMatTier.get(tier) ?? gemMatTier.get(2)!)));

@@ -1,4 +1,5 @@
 import type { CoursePath, PlacedProp, V3 } from '../core/doc/types';
+import type { GemToolSettings } from '../core/props/gem';
 import { moveAiPathNode } from '../core/doc/ai-paths';
 import {
   applyBrush,
@@ -80,7 +81,8 @@ export type ViewportWiringDeps = {
     flattenAmount: number;
     nudgeAmount: number;
   }; // shared sculpt config
-  gemTool: { height: number; spacing: number; value: number }; // gem placement defaults (float height, drag-row gap, tier)
+  gemTool: GemToolSettings;
+  placementArtwork: () => GemToolSettings['artwork'];
   /** Free-light placement defaults — what the next hand-placed light drops as (main.ts owns the object). */
   lightTool: { kind: 'point' | 'spot'; color: string; intensity: number; reach: number; cone: number; glint: number };
   // host glue that stays with the compose root (view toggles + the paint-selection helpers)
@@ -178,7 +180,7 @@ export function createViewportCallbacks(deps: ViewportWiringDeps): ViewportCallb
   };
   async function placeGemPositions(positions: V3[]): Promise<void> {
     const doc = store.mdoc;
-    const placed = await propOps().placeGems(positions, gemTool.value);
+    const placed = await propOps().placeGems(positions, gemTool.value, deps.placementArtwork());
     if (store.mdoc !== doc || !placed.length) return;
     if (store.gemArmed && store.currentMode === 'props') {
       store.selectedGem = null;

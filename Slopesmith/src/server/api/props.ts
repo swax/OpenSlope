@@ -16,6 +16,7 @@ import {
 import {
   levelsWithProps,
   nativeArtSource,
+  readGemArt,
   readLevelProps,
   readLevelPropsJsonWithCacheInfo,
   readLevelPropsWithCacheInfo,
@@ -170,6 +171,11 @@ export const propRoutes: Record<string, ApiHandler> = {
       }
       if (url.pathname === '/native-art') {
         await responseCache.json(req, res, 'prop-native-art', () => nativeArtSource());
+        return;
+      }
+      if (url.pathname === '/gem-art') {
+        const level = url.searchParams.get('level') ?? '';
+        await responseCache.json(req, res, `gem-art:${level}`, () => readGemArt(level));
         return;
       }
       if (url.pathname === '/index') {

@@ -12,6 +12,7 @@ import {
 import { MPH_PER_MPS } from '../../../core/math/units';
 import { note, tip } from '../components/gui';
 import type { ToolsContext } from './widgets';
+import { gemArtworkControls } from './tricks';
 
 /** Compact views edit the same fields as the advanced inspectors; there is no second settings copy. */
 export function buildSpecialPropTools(ctx: ToolsContext): boolean {
@@ -61,6 +62,7 @@ export function buildSpecialPropTools(ctx: ToolsContext): boolean {
     tip(effects, 'Place the pad first to open its effect graph.');
   }
   const section = ctx.editSection(`special-${kind}`, SPECIAL_LABELS[kind]);
+  if (prop && kind === 'gem') gemArtworkControls(ctx, section, prop);
   if (prop) {
     section.add(prop, 'name').name('name').onFinishChange(scheduleRebuild);
     for (const [index, label] of ['position X (m)', 'height (m)', 'position Z (m)'].entries()) {

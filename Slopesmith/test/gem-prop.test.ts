@@ -1,5 +1,5 @@
 // tier: fast
-import { gemEffectTemplate, promoteGem } from '../src/core/props/gem';
+import { addGemClip, gemEffectTemplate, genericGemEffect, placeGemProp, promoteGem } from '../src/core/props/gem';
 import { baselineBehaviour } from '../src/core/props/defaults';
 import {
   addEffectTemplateToProp,
@@ -9,7 +9,8 @@ import {
 } from '../src/core/effects/authoring';
 import { effectPlayCommand } from '../src/core/effects/play-runtime';
 import { specialPropNode, type SpecialDocument } from '../src/core/props/special';
-import { bakePlacedProps } from '../src/core/export/props';
+import { bakePlacedProps, rawInstanceQuat } from '../src/core/export/props';
+import { toRaw } from '../src/core/export/level';
 import { buildMaterialCombiner } from '../src/core/export/materials';
 import { buildCanonicalProps } from '../src/core/export/canonical-props';
 import { check, failures } from './check';
@@ -92,11 +93,18 @@ check(
   'the previous document snapshot remains suitable for undo',
 );
 
+const crate = placeGemProp(
+  doc,
+  { pos: [1, 2, 3], value: 7 },
+  { level: '@import', model: 0, name: 'Crate' },
+  baselineBehaviour('@import'),
+  genericGemEffect(false),
+);
 const bake = bakePlacedProps(
-  [{ ...prop, specialKind: undefined }],
-  () => ({
+  [{ ...prop, specialKind: undefined }, crate],
+  level => ({
     subs: [{ mat: -1, positions: [0, 0, 0, 100, 0, 0, 0, 0, 100], uvs: [], indices: [0, 1, 2] }],
-    rotation: { clipFrames: 60, axis: 2, segments: [[0, 0, 180, 0, 0, 2]] },
+    rotation: level === '@import' ? undefined : { clipFrames: 60, axis: 2, segments: [[0, 0, 180, 0, 0, 2]] },
   }),
   buildMaterialCombiner(new Map()),
 );
@@ -109,23 +117,48 @@ const exported = buildCanonicalProps(bake.groups, {
   ambientSounds: {},
   propBounce: {},
   propSurfaces: {},
-  propModePresence: { [prop.id!]: 'showoff' },
-  nativeCollisions: {},
+  propModePresence: { [prop.id!]: 'showoff', [crate.id!]: 'showoff' },
+  nativeCollisions: {
+    [crate.id!]: {
+      ...crate.nativeCollision!,
+      transform: { location: toRaw(crate.pos), rotation: rawInstanceQuat(crate), scale: [1, 1, 1] },
+    },
+  },
   propLighting: {},
   effects: doc.effects,
 });
 const packedModels = JSON.parse(exported.text['Models.json']).Models;
+const instances = JSON.parse(exported.text['Instances.json']).Instances;
 check(
   exported.animatedModels === 1 && packedModels[0].AnimTime === 60 && bake.groups[0].subs[0].object === 1,
   'borrowed pickup spin survives export as an ordinary prop without a special gem tag',
 );
 check(
-  exported.effectBindings === 1 && JSON.parse(exported.text['Instances.json']).Instances[0].LTGState === 2,
+  exported.effectBindings === 2 && instances[0].LTGState === 2,
   'export binds the real effect graph and Showoff layer to the prop',
 );
 check(
-  effectAttachments(doc.effects!).length === 2 && doc.gems?.length === 0,
+  effectAttachments(doc.effects!).length === 3 && doc.gems?.length === 0,
   'export has one gameplay representation per gem',
+);
+check(
+  packedModels[instances[1].ModelID].AnimTime === 0 &&
+    instances[1].LTGState === 2 &&
+    instances[1].CollsionMode === 2 &&
+    instances[1].EffectSlotIndex >= 0 &&
+    instances[1].EffectSlotIndex !== instances[0].EffectSlotIndex &&
+    specialPropNode(doc.effects, crate, 'gem')?.payload.MultiplierScore === 7,
+  'the Tricky export keeps the static crate mesh, Showoff pickup contact and its own ×7 effect',
+);
+addGemClip(doc.effects, crate, template);
+addGemClip(doc.effects, crate, template);
+const slot = effectAttachments(doc.effects!).find(item => item.target.id === crate.id)!.slot;
+const persistent = doc.effects!.slots.find(item => item.id === slot)!.circumstances.persistent;
+const drivers = doc.effects!.graphs.find(graph => graph.id === persistent)!.nodes;
+check(
+  drivers.length === 1 &&
+    JSON.stringify(drivers[0].payload) === JSON.stringify(template.circumstances.persistent![0].payload),
+  'switching a static gem to animated art installs the donor clip settings once',
 );
 collision.nodes[0].references = { instance: 'unresolved-other-instance' };
 check(!gemEffectTemplate('DONOR', native, 0), 'source-level references are never copied unbound');

@@ -12,6 +12,7 @@ import { lazyLocalMapData as localMapData } from './lazy-local-map-data';
 import * as levels from '../../shared/map-levels';
 import {
   nativeArtSource,
+  readGemArt,
   readMaterialTables,
   readPhysicsBodySpheres,
 } from '../../shared/map-props';
@@ -302,6 +303,7 @@ export async function prepareEditorWorkspace(account: Account): Promise<void> {
         );
       }
       if (localOnly && path === '/api/props/native-art') return json(await nativeArtSource(local.source));
+      if (path === '/api/props/gem-art' && knownLevel(level)) return json(await readGemArt(local.source, level));
       if (path === '/api/props/materials') {
         if (level) {
           if (!knownLevel(level) && canReadServer && level.toLowerCase() !== 'custom') return fetch(url, init);

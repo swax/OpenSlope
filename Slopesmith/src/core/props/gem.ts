@@ -1,9 +1,68 @@
 import type { Gem, PlacedProp } from '../doc/types';
 import type { EffectsDocument } from '../effects/document';
-import { attachEffectTemplateToProp, createEmptyEffectsDocument, nextPlacedPropId } from '../effects/authoring';
+import {
+  addEffectNodeTemplate,
+  addEmptyEffectToProp,
+  attachEffectTemplateToProp,
+  createEmptyEffectsDocument,
+  effectAttachments,
+  effectNode,
+  nextPlacedPropId,
+} from '../effects/authoring';
 import type { PropEffectTemplate } from './effect-defaults';
 import { DEFAULT_EFFECT_CIRCUMSTANCES } from './effect-defaults';
 import type { StampBehaviour } from './defaults';
+import { EFFECT_TEMPLATES, type EffectTemplateId } from '../effects/authoring-catalogue';
+
+export const GEM_PRESETS = {
+  'tricky-yellow': { label: 'Tricky · Yellow', game: 'ssx-tricky', tier: 2 },
+  'tricky-orange': { label: 'Tricky · Orange', game: 'ssx-tricky', tier: 3 },
+  'tricky-red': { label: 'Tricky · Red', game: 'ssx-tricky', tier: 5 },
+  'ssx3-gold': { label: 'SSX 3 · Gold', game: 'ssx-3', tier: 2 },
+  'ssx3-blue': { label: 'SSX 3 · Blue', game: 'ssx-3', tier: 3 },
+  'ssx3-silver': { label: 'SSX 3 · Silver', game: 'ssx-3', tier: 5 },
+  'ssx3-black': { label: 'SSX 3 · Black', game: 'ssx-3', tier: 10 },
+} as const;
+
+export type GemModel = Pick<PlacedProp, 'level' | 'model' | 'name'>;
+export type GemTarget = PlacedProp | Gem;
+export type GemArtwork = keyof typeof GEM_PRESETS | GemModel;
+export interface GemToolSettings {
+  artwork: GemArtwork;
+  height: number;
+  spacing: number;
+  value: number;
+}
+
+/** Ordinary prop art needs only the one-shot pickup. A model with a clip can also play it. */
+export function genericGemEffect(animated: boolean): PropEffectTemplate {
+  const nodes = (id: EffectTemplateId) => [...EFFECT_TEMPLATES.find(template => template.id === id)!.nodes!];
+  return {
+    key: 'gem:custom',
+    circumstances: {
+      collision: [...nodes('score-multiplier'), ...nodes('node-tombstone')],
+      ...(animated ? { persistent: nodes('anim-object') } : {}),
+    },
+  };
+}
+
+/** Supply the new artwork's clip driver only when the pickup owns a slot with no persistent graph. */
+export function addGemClip(effects: EffectsDocument | undefined, prop: PlacedProp, template: PropEffectTemplate) {
+  const clip = template.circumstances.persistent?.find(node => node.semanticType === 'property.anim-object');
+  if (!clip || !effects || !prop.id) return;
+  const attachments = effectAttachments(effects);
+  const attached = attachments.find(item => item.enabled && item.target.id === prop.id);
+  const slot = attached && effects.slots.find(item => item.id === attached.slot);
+  if (
+    !slot ||
+    slot.circumstances.persistent ||
+    attachments.some(item => item.slot === slot.id && item.target.id !== prop.id)
+  )
+    return;
+  const selection = addEffectNodeTemplate(effects, addEmptyEffectToProp(effects, prop.id, 'persistent'), 'anim-object');
+  const node = selection && effectNode(effects, selection);
+  if (node) node.payload = structuredClone(clip.payload);
+}
 
 /** A retail gem's complete, self-contained spin / pickup chain, with fresh authoring identities. */
 export function gemEffectTemplate(level: string, doc: EffectsDocument, slotIndex: number): PropEffectTemplate | null {
