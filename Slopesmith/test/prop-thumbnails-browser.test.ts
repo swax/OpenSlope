@@ -112,6 +112,16 @@ try {
     assert((await visiblePixels(page)) > 500, 'a failed queue can run again');
 
     if (!blockExport) {
+      const chosen = page.evaluate(() => window.propThumbnails.chooseGem());
+      await page.getByText('Choose a model for the gem.', { exact: true }).waitFor();
+      assert(await page.getByRole('button', { name: 'Groups', exact: true }).isDisabled());
+      await page.locator('.pl-tile[data-model="3"]').click();
+      assert.equal(await chosen, 'Another crate');
+      assert.deepEqual(
+        await page.evaluate(() => window.propThumbnails.picked),
+        [0],
+        'picking gem art keeps ordinary prop placement disarmed',
+      );
       await page.evaluate(() => window.propThumbnails.loseContext());
       await page.waitForFunction(() => document.querySelectorAll('.pl-thumb[data-state="error"]').length === 4);
       await page.evaluate(() => window.propThumbnails.restoreContext());

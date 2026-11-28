@@ -36,6 +36,7 @@ export const createMaterialCombiner = (...args: Tail<Parameters<typeof reader.cr
   reader.createMaterialCombiner(dataSource(), ...args);
 export const nativeArtSource = (...args: Tail<Parameters<typeof reader.nativeArtSource>>) =>
   reader.nativeArtSource(dataSource(), ...args);
+export const readGemArt = (level: string) => reader.readGemArt(dataSource(), level);
 
 type Tail<T extends unknown[]> = T extends [unknown, ...infer R] ? R : never;
 

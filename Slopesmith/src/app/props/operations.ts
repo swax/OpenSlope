@@ -4,10 +4,21 @@ import { IMPORTED_PROP_LEVEL } from '../../core/props/imported';
 import { isEffectTriggerProp } from '../../core/effects/trigger-volume';
 import type { NativeArt } from '../../core/export/provider';
 import { boostPadPreset, type BoostPadKind } from '../../core/props/boost-pad';
-import { placeGemProp, promoteGem } from '../../core/props/gem';
+import {
+  GEM_PRESETS,
+  genericGemEffect,
+  placeGemProp,
+  promoteGem,
+  type GemArtwork,
+  type GemModel,
+} from '../../core/props/gem';
+import type { PropEffectTemplate } from '../../core/props/effect-defaults';
+import { mapGame, type MapSourceChoice } from '../../core/reference/map-game';
+import { mapSourceId, splitMapSource } from '../../core/reference/map-source';
 import { dropOrphanedAssemblyLights, wholeAssembly } from '../../core/props/assembly';
 import {
   applyBehaviour,
+  baselineBehaviour,
   behaviourRecords,
   groupMemberDefaults,
   instanceBehaviour,
@@ -46,7 +57,7 @@ import { dropScreensForProp } from './screens';
 import { toast } from '../ui/components/toast';
 import { fetchJson, postJson } from '../net/fetch-json';
 import { createPropLevelLoader, type PropLoadOptions } from './level-loader';
-import { pinAssetMap, pinReferenceAsset } from '../net/asset-versions';
+import { assetMapChoices, pinAssetMap, pinReferenceAsset } from '../net/asset-versions';
 import { normalizeReusedReferences } from '../net/reference-reuse';
 import { parseAssetVersion } from '../../core/reference/asset-version';
 
@@ -763,31 +774,65 @@ export function createPropOps(deps: PropOpsDeps) {
     }
   }
 
-  async function prepareGem(value: number) {
-    const art = await fetchJson<NativeArt>('/api/props/native-art');
-    const tier = value >= 5 ? 5 : value >= 3 ? 3 : 2;
-    const source = art.gemTiers.find(item => item.tier === tier);
-    if (!art.gemLevel || !source?.effect) throw new Error('Import a course with this gem’s model and effects first.');
-    const bank = await pinAssetMap(art.gemLevel);
-    const library = await ensurePropLevel(bank);
+  async function prepareGemModel(source: Pick<GemModel, 'level' | 'model'>, template?: PropEffectTemplate) {
+    const level = await pinReferenceAsset(source.level, 'prop', String(source.model));
+    const library = await ensurePropLevel(level);
     const model = library.models.find(item => item.id === source.model);
-    if (!model?.subs.length) throw new Error('The gem model has no geometry.');
-    const defaults = structuredClone(propDefaults(bank, source.model));
-    const level = await pinReferenceAsset(bank, 'prop', String(source.model));
-    await ensurePropLevel(level);
-    pickedDefaults.set(`${level}:${source.model}`, defaults);
+    if (!model?.subs.length) throw new Error('This model has no placeable geometry.');
     return {
-      model: { level, model: source.model, name: model.name },
-      defaults: defaults.behaviour,
-      effect: source.effect,
+      model: { level, model: model.id, name: model.name },
+      defaults: baselineBehaviour(level),
+      effect: template ?? genericGemEffect(!!(model.animation || model.rotation)),
     };
   }
 
+  async function preparePresetModel(level: string, tier: NativeArt['gemTiers'][number]) {
+    const bank = await pinAssetMap(level);
+    const source = await prepareGemModel({ level: bank, model: tier.model }, tier.effect);
+    if (!tier.effect) return source;
+    await ensurePropLevel(bank);
+    const defaults = structuredClone(propDefaults(bank, tier.model));
+    pickedDefaults.set(`${source.model.level}:${tier.model}`, defaults);
+    return { ...source, defaults: defaults.behaviour };
+  }
+
+  // A new/imported map library has a new catalogue. Share its tier scans across previews and drops.
+  const tierScans = new WeakMap<MapSourceChoice, Promise<NativeArt['gemTiers']>>();
+  async function prepareGem(artwork: GemArtwork) {
+    if (typeof artwork !== 'string') return prepareGemModel(artwork);
+    const preset = GEM_PRESETS[artwork];
+    const maps = (await assetMapChoices())
+      .filter(map => mapGame(map) === preset.game)
+      .sort((a, b) => Number(a.variant === 'mod') - Number(b.variant === 'mod'));
+    let failure: unknown;
+    for (const map of maps) {
+      const level = mapSourceId(map.source ?? splitMapSource(map.name).source ?? 'server', map.name);
+      try {
+        let scan = tierScans.get(map);
+        if (!scan) {
+          scan = fetchJson<NativeArt['gemTiers']>(`/api/props/gem-art?level=${encodeURIComponent(level)}`).catch(
+            error => {
+              tierScans.delete(map);
+              throw error;
+            },
+          );
+          tierScans.set(map, scan);
+        }
+        const source = (await scan).find(item => item.tier === preset.tier);
+        if (source) return await preparePresetModel(level, source);
+      } catch (error) {
+        failure = error;
+      }
+    }
+    if (failure) throw failure;
+    throw new Error(`Import a course containing the ${preset.label} crystal or choose a Prop Library model.`);
+  }
+
   /** Resolve the whole row before changing the document; a failed pin never leaves an unversioned gem. */
-  async function placeGems(positions: V3[], value: number): Promise<PlacedProp[]> {
+  async function placeGems(positions: V3[], value: number, artwork: GemArtwork): Promise<PlacedProp[]> {
     const doc = store.mdoc;
     try {
-      const source = await prepareGem(value);
+      const source = await prepareGem(artwork);
       if (store.mdoc !== doc) return [];
       return positions.map(pos => placeGemProp(doc, { pos, value }, source.model, source.defaults, source.effect));
     } catch (e) {
@@ -802,7 +847,11 @@ export function createPropOps(deps: PropOpsDeps) {
     if (!gem) return null;
     const value = gem.value ?? 2;
     try {
-      const source = await prepareGem(value);
+      // Legacy gems follow the original tier donor until the author explicitly changes their artwork.
+      const art = await fetchJson<NativeArt>('/api/props/native-art');
+      const tier = art.gemTiers.find(item => item.tier === (value >= 5 ? 5 : value >= 3 ? 3 : 2));
+      if (!art.gemLevel || !tier) throw new Error('Import a course with this gem’s artwork first.');
+      const source = await preparePresetModel(art.gemLevel, tier);
       if (store.mdoc !== doc || !doc.gems?.includes(gem) || (gem.value ?? 2) !== value) return null;
       return promoteGem(doc, id, source.model, source.defaults, source.effect);
     } catch (e) {
@@ -1082,6 +1131,7 @@ export function createPropOps(deps: PropOpsDeps) {
     reloadImportedProps,
     armProp,
     armBoostPad,
+    prepareGem,
     placeGems,
     editableGem,
     armGroupById,

@@ -21,7 +21,7 @@ process.env.SLOPESMITH_WORKSPACE_ROOT = root;
 process.env.SLOPESMITH_MAPS_ROOT = root;
 const { forgetWorkspaceConfig } = await import('../src/server/workspace-config');
 forgetWorkspaceConfig();
-const { nativeArtSource } = await import('../src/server/routes/props');
+const { nativeArtSource, readGemArt } = await import('../src/server/routes/props');
 
 const model = (name: string, mat = -1) => ({ ModelName: name, ModelObjects: [{ MeshData: [{ MaterialID: mat }] }] });
 /** A level laid out the way an extraction leaves it; material `i` wears `tex<i>.png`. */
@@ -53,6 +53,15 @@ try {
   ]);
   level('FOREST', [model('Mdl_Rail_Metal_01', 1), model('Mdl_Tree_BushyTrunk', 9)]);
   level('PADS', [model('Mdl_SpeedBoost_Gold_2000', 2), model('Mdl_TrickBoost_RedGreen_5000', 3)]);
+  level(
+    'SSX3_ASS1',
+    ['a', 'b', 'c', 'd', 'a_fake'].map(family => model(`mdl_ASS1_multi${family}_1001`)),
+  );
+  const legacyArt = await readGemArt('SSX3_ASS1');
+  check(
+    legacyArt.map(t => `${t.tier}:${t.model}`).join() === '2:0,3:1,5:2,10:3',
+    'SSX 3 art resolves by exact model family on older extractions without pickup metadata',
+  );
   let art = await nativeArtSource();
   check(
     art.railSkins.metal === 'COURSE/tex7.png',

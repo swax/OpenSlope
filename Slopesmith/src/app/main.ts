@@ -1,4 +1,5 @@
 import type { CoursePath, PlacedProp } from '../core/doc/types';
+import type { GemToolSettings } from '../core/props/gem';
 import { takeMountainImportNotice } from './mountain/import-notice';
 import { SURFACE_TYPES } from '../core/doc/types';
 import {
@@ -229,7 +230,22 @@ const surfacePreview = createSurfacePreviewClient({
   },
   fallback: () => scheduleRebuild(),
 });
-const gemTool = { height: 2, spacing: 4, value: 2 }; // gem placement defaults (float height, drag-row gap, tier); the tier picker (GEM_TIERS) lives in ui/tool-panels/tricks
+const gemTool: GemToolSettings = {
+  height: 2,
+  spacing: 4,
+  get artwork() {
+    return store.mdoc.gemDefaults?.artwork ?? 'tricky-yellow';
+  },
+  set artwork(artwork) {
+    store.mdoc.gemDefaults = { artwork, value: this.value };
+  },
+  get value() {
+    return store.mdoc.gemDefaults?.value ?? 2;
+  },
+  set value(value) {
+    store.mdoc.gemDefaults = { artwork: this.artwork, value };
+  },
+};
 // Free-light placement defaults, the same shape as gemTool: what the NEXT hand-placed light drops as, presettable
 // in the Add light panel before the click. A warm point light, bright enough to read, reaching ~30 m — the values
 // newFreeLight used to hard-code. `cone` only reaches the light when the kind is spot (viewport-callbacks).
@@ -294,6 +310,7 @@ const viewportCallbacks = createViewportCallbacks({
   edit,
   brush,
   gemTool,
+  placementArtwork: () => trickTools.placementArtwork(),
   lightTool,
   toggleViewGrid,
   setViewGridStep,
@@ -680,6 +697,9 @@ function renameLibraryModel(level: string, model: number, name: string): void {
   const definition = authored ? findModel(store.mdoc, modelIdFromNumber(model)) : null;
   if (authored && !definition) return;
   if (definition) definition.name = name;
+  const artwork = gemTool.artwork;
+  if (typeof artwork === 'object' && artwork.level === level && artwork.model === model)
+    gemTool.artwork = { ...artwork, name };
   for (const i of placementsOf(level, model)) store.mdoc.props![i].name = name;
   commit(); // the FILE half of an imported rename is not undoable, but the document half is
   scheduleRebuild();
@@ -707,6 +727,11 @@ function removeLibraryModel(level: string, model: number): void {
   }
   if (level === AUTHORED_MODEL_LEVEL) store.mdoc.models = (store.mdoc.models ?? []).filter(entry => entry.id !== id);
   if (store.armedProp?.level === level && store.armedProp.model === model) propOps.disarmProp();
+  const artwork = gemTool.artwork;
+  if (typeof artwork === 'object' && artwork.level === level && artwork.model === model) {
+    gemTool.artwork = 'tricky-yellow';
+    if (store.gemArmed) void trickTools.changeGemArtwork('tricky-yellow');
+  }
   store.selectedProp = null; // the indices it named have moved
   store.multiSel = [];
   commit();
@@ -1932,6 +1957,14 @@ const trickTools = createTrickTools({
   gemTool,
   propLibToggle,
   ensurePropLevel: propOps.ensurePropLevel,
+  prepareGem: propOps.prepareGem,
+  editableGem: propOps.editableGem,
+  selectSpecialProp: specialProps.select,
+  modelName: (level, id) => propLevels.get(level)?.models.find(model => model.id === id)?.name,
+  chooseModel: (choose, current) => {
+    propLib.chooseModel(choose, current);
+    setPropLibWanted(true);
+  },
   armBoostPad: propOps.armBoostPad,
   addSpecialZone: specialProps.add,
   addEffectScenery: kind => {
@@ -2321,6 +2354,10 @@ const { rebuildTools, updatePaintUi, updateCmdSheet } = createToolsPanel({
   usersActive: () => usersMode.active(),
   refreshShowFilters: () => viewShow.refresh(),
   syncAddTrickBtns: trickTools.syncAddTrickBtns,
+  changeGemArtwork: trickTools.changeGemArtwork,
+  changeLegacyGemValue: trickTools.changeLegacyGemValue,
+  pickGemModel: trickTools.pickGemModel,
+  refreshGemGhost: trickTools.refreshGemGhost,
   persistUi,
   cageActive,
   scheduleRebuild,

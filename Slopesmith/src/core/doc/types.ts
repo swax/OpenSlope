@@ -128,6 +128,7 @@ export interface MountainMeta {
   /** Gem pickups placed by hand — collectible trick-score multipliers floated above the course, the gem
    *  half of the Tricks layer alongside the rails (absent in docs saved before gems; docs/014). */
   gems?: Gem[];
+  gemDefaults?: Pick<import('../props/gem').GemToolSettings, 'artwork' | 'value'>;
   /** Authored sun; absent => the project-authored DEFAULT_SUN. Baked into Lightmaps/ on export. */
   sun?: SunLight;
   /** The course's SUN GLARE — the beams that fan across the view when you look toward the sun (docs/049).

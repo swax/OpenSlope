@@ -5,6 +5,7 @@ import { propKindOf } from '../../core/props/kind';
 import { CUSTOM_TEX_LEVEL, makeTexRef } from '../../core/paint/textures';
 import { FAL_GENERATION_HEADER, type FalGenerationProvenance } from '../../core/paint/fal-models';
 import type { GroupDef } from '../../core/reference/groups';
+import type { GemModel } from '../../core/props/gem';
 import { mineSheetFamilies, type SheetFamily } from '../../core/props/sheet-prop';
 import { mineRailPipes, type RailPipeFamily } from '../../core/rails/rails';
 import { fetchJson, postJson } from '../net/fetch-json';
@@ -165,6 +166,7 @@ const MISC_KW = ' misc'; // sentinel: models matching none of the KW_CHIPS keywo
 const GROUPS_KW = ' groups'; // sentinel: the level's mined assemblies (group defs), not a name keyword (docs/015)
 
 export class PropLibrary {
+  private modelPicker?: { choose: (model: GemModel) => void; current: () => boolean; previousFilter: string | null };
   readonly el = document.createElement('div');
   private levelSel = document.createElement('select');
   private sources = new GameMapSelect(this.levelSel, 'Prop library', () => {
@@ -298,6 +300,7 @@ export class PropLibrary {
 
   /** Show / hide the panel — the host re-places the overlays above it via onHeightChange. */
   show() {
+    if (this.modelPicker && !this.modelPicker.current()) this.clearModelPicker();
     this.open = true;
     this.el.style.display = 'flex';
     // First open re-asks for the opening view: `init` runs at boot, before the reference has loaded and
@@ -330,11 +333,34 @@ export class PropLibrary {
   }
   hide() {
     this.open = false;
+    this.clearModelPicker();
     this.el.style.display = 'none';
     this.cb.onHeightChange?.();
   }
   get level(): string {
     return this.props?.level ?? this.levelSel.value;
+  }
+
+  chooseModel(choose: (model: GemModel) => void, current: () => boolean) {
+    const previousFilter = this.modelPicker ? this.modelPicker.previousFilter : this.kwFilter;
+    this.modelPicker = { choose, current, previousFilter };
+    this.chipEls.get(GROUPS_KW)!.disabled = true;
+    this.setKwFilter(null);
+  }
+
+  private clearModelPicker() {
+    if (!this.modelPicker) return;
+    const filter = this.modelPicker.previousFilter;
+    this.modelPicker = undefined;
+    this.chipEls.get(GROUPS_KW)!.disabled = false;
+    this.setKwFilter(filter);
+  }
+
+  private pickModel(level: string, model: number, name: string) {
+    const picker = this.modelPicker;
+    this.clearModelPicker();
+    if (picker?.current()) picker.choose({ level, model, name });
+    else this.cb.onPick(level, model, name);
   }
 
   /** Same-name custom art changed: final thumbnail data URLs also need invalidating, not only GPU textures. */
@@ -538,10 +564,12 @@ export class PropLibrary {
     this.countEl.textContent = `${shown.length}${shown.length !== total ? ` / ${total}` : ''} props`;
     const hint = document.createElement('p');
     hint.className = 'pl-hint';
-    hint.textContent = this.isCustomView
-      ? 'Your own geometry. ▦ tiled props wear one tile and are editable here; ▽ textured props carry their ' +
-        'own UV layout — import one with ＋. Click one to pick it up, then click the mountain to place it.'
-      : 'Click a prop to pick it up, then click the mountain to place it — scroll turns it, ⇧scroll resizes, Esc puts it down.';
+    hint.textContent = this.modelPicker
+      ? 'Choose a model for the gem.'
+      : this.isCustomView
+        ? 'Your own geometry. ▦ tiled props wear one tile and are editable here; ▽ textured props carry their ' +
+          'own UV layout — import one with ＋. Click one to pick it up, then click the mountain to place it.'
+        : 'Click a prop to pick it up, then click the mountain to place it — scroll turns it, ⇧scroll resizes, Esc puts it down.';
     this.body.appendChild(hint);
     const grid = document.createElement('div');
     grid.className = 'pl-tiles';
@@ -552,7 +580,7 @@ export class PropLibrary {
     // A shipped level's pieces-of-one-thing fold into ONE tile each, where the first of their pieces would be: a
     // fence cut into 332 pieces is one thing to pick, not 332 near-identical swatches (docs/071), and neither are
     // the 98 chunks its rail pipes were swept into — which open the rail tool rather than holding a chunk.
-    const foldOf = this.foldsByModel();
+    const foldOf = this.modelPicker ? new Map<number, Fold>() : this.foldsByModel();
     const folded = new Set<Fold>();
     for (const e of shown) {
       const fold = e.lp === this.props ? foldOf.get(e.model.id) : undefined;
@@ -803,7 +831,7 @@ export class PropLibrary {
       this.selLevel = level;
       this.selModel = m.id;
       this.highlight(level, m.id);
-      this.cb.onPick(level, m.id, m.name);
+      this.pickModel(level, m.id, m.name);
     };
     if (own) {
       el.tabIndex = 0; // so the keyboard Menu key / Shift+F10 can raise the same actions
@@ -1152,7 +1180,7 @@ export class PropLibrary {
     await this.adoptImportedChange();
     this.selLevel = last.level;
     this.selModel = last.model;
-    this.cb.onPick(last.level, last.model, last.name);
+    this.pickModel(last.level, last.model, last.name);
     this.body
       .querySelector<HTMLElement>(`.pl-tile[data-level="${last.level}"][data-model="${last.model}"]`)
       ?.scrollIntoView({ block: 'center' });

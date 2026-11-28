@@ -1,5 +1,6 @@
 import { authoredSplineId, splineEffectUses } from '../../../core/effects/authoring';
 import type { Rail } from '../../../core/doc/types';
+import { GEM_PRESETS, type GemTarget } from '../../../core/props/gem';
 import { mphText } from '../../../core/math/units';
 import {
   isMotionPath,
@@ -21,10 +22,26 @@ import { pathHandleActions, placementCancelButton, type ToolsContext } from './w
  * resume / delete actions. Each ends in the shared cancel back to the launcher both tools are entered from.
  */
 
-/** The gem tiers that actually exist in the game — each is a shipped crystal model + its score multiplier.
- *  The Tools pickers offer exactly these, so the editor preview, the Unity import and the ISO's cloned gem
- *  instance all agree on what a placed gem is (docs/014). */
-const GEM_TIERS = { '×2 yellow': 2, '×3 orange': 3, '×5 red': 5 };
+export function gemArtworkControls(ctx: ToolsContext, gui: ToolsContext['gui'], prop?: GemTarget) {
+  const artwork = prop ?? ctx.gemTool.artwork;
+  const options: Record<string, string> = Object.fromEntries(
+    Object.entries(GEM_PRESETS).map(([id, preset]) => [preset.label, id]),
+  );
+  if (typeof artwork !== 'string') {
+    const name =
+      'model' in artwork
+        ? (ctx.propLevels.get(artwork.level)?.models.find(model => model.id === artwork.model)?.name ?? artwork.name)
+        : 'Original gem model';
+    options[`Current · ${name}`] = 'current';
+  }
+  gui
+    .add({ model: typeof artwork === 'string' ? artwork : 'current' }, 'model', options)
+    .name('Model')
+    .onChange((id: keyof typeof GEM_PRESETS | 'current') => {
+      if (id !== 'current') void ctx.changeGemArtwork(id, prop);
+    });
+  gui.add({ pick: () => ctx.pickGemModel(prop) }, 'pick').name('Choose from Prop Library…');
+}
 
 /**
  * The Tricks Tools: the controls for whichever trick object is actually in hand.
@@ -43,11 +60,9 @@ export function buildTrickTools(ctx: ToolsContext) {
   buildRailTools(ctx);
 }
 
-/** Tools for the Gem sub-tool: a selected gem's tier + delete, else the placement defaults (float height, the
- *  drag-row spacing, and the tier new gems get). Tiers are the three shipped crystals (×2 yellow / ×3 orange /
- *  ×5 red) — what you pick is what the editor previews, Unity imports and the ISO clones. */
+/** The same artwork choices apply to new placements and to gems in older mountain documents. */
 function buildGemTools(ctx: ToolsContext) {
-  const { gui, store, viewport, propPreview, gemTool, scheduleRebuild, deleteSelectedGem } = ctx;
+  const { gui, store, propPreview, gemTool, scheduleRebuild, deleteSelectedGem } = ctx;
   propPreview.hide();
   const gem = store.selectedGem === null ? undefined : store.mdoc.gems?.find(entry => entry.id === store.selectedGem);
   if (gem) {
@@ -65,26 +80,24 @@ function buildGemTools(ctx: ToolsContext) {
       };
       section.add(position, 'value').name(`position ${axis} (m)`).listen().onChange(scheduleRebuild);
     }
-    gem.value ??= 2;
-    tip(
-      section.add(gem, 'value', GEM_TIERS).name('tier').onChange(scheduleRebuild),
-      'This gem’s crystal + the trick-score multiplier it awards.',
-    );
+    gemArtworkControls(ctx, section, gem);
+    section
+      .add({ value: gem.value ?? 2 }, 'value', 1, 10, 1)
+      .name('score multiplier')
+      .onFinishChange((value: number) => void ctx.changeLegacyGemValue(gem, value));
     gui.add({ del: () => deleteSelectedGem() }, 'del').name('✕ delete gem');
     placementCancelButton(ctx);
     return;
   }
-  const rearm = () => {
-    if (store.gemArmed) viewport.setGemArmed(true, { value: gemTool.value, height: gemTool.height });
-  };
+  gemArtworkControls(ctx, gui);
   tip(
-    gui.add(gemTool, 'height', 0, 12, 0.1).name('height (m)').onChange(rearm),
+    gui.add(gemTool, 'height', 0, 12, 0.1).name('height (m)').onChange(ctx.refreshGemGhost),
     'How high gems float above the ground.',
   );
   tip(gui.add(gemTool, 'spacing', 1, 20, 0.5).name('row spacing (m)'), 'Gap between gems when you drag a row.');
   tip(
-    gui.add(gemTool, 'value', GEM_TIERS).name('tier').onChange(rearm),
-    'The crystal new gems drop as — and the trick-score multiplier they award.',
+    gui.add(gemTool, 'value', 1, 10, 1).name('score multiplier').onChange(scheduleRebuild),
+    'The multiplier each new gem awards to the rider’s next trick.',
   );
   for (const label of ['Prop settings', 'Effects']) {
     const prop = store.selectedProp === null ? undefined : store.mdoc.props?.[store.selectedProp];

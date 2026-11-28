@@ -1498,29 +1498,38 @@ export async function nativeArtSource(io: MapDataSource): Promise<NativeArt> {
     }
     if (gems?.tiers.length === 4 && keys.every(key => railSkins[key]) && boostPads.speed && boostPads.trick) break;
   }
-  if (gems) {
-    const dir = join(io.root, safeDataName(gems.level));
-    const [effects, instances] = await Promise.all([
-      readEffectsDocument(io, dir),
-      io.readJsonOr<InstancesJson | null>(join(dir, 'Instances.json'), null),
-    ]);
-    if (effects)
-      for (const tier of gems.tiers) {
-        for (const instance of instances?.Instances ?? []) {
-          if (instance.ModelID !== tier.model) continue;
-          const template = gemEffectTemplate(gems.level, effects, instance.EffectSlotIndex ?? -1);
-          if (template) {
-            tier.effect = template;
-            break;
-          }
-        }
-      }
-  }
+  if (gems) await readGemArt(io, gems.level, gems.tiers);
   return { gemLevel: gems?.level ?? '', gemTiers: gems?.tiers ?? [], railSkins, boostPads };
 }
 
+/** Resolve artwork in the specified source bank. A static model can still carry the generic pickup effect. */
+export async function readGemArt(io: MapDataSource, level: string, tiers?: NativeArt['gemTiers']) {
+  const dir = join(io.root, safeDataName(level));
+  if (!tiers) {
+    const source = await io.readJsonOr<ModelsJson | null>(join(dir, 'Models.json'), null);
+    tiers = gemTiersOf(source?.Models ?? [], true);
+  }
+  if (!tiers.length) return tiers;
+  const [effects, instances] = await Promise.all([
+    readEffectsDocument(io, dir),
+    io.readJsonOr<InstancesJson | null>(join(dir, 'Instances.json'), null),
+  ]);
+  if (effects)
+    for (const tier of tiers) {
+      for (const instance of instances?.Instances ?? []) {
+        if (instance.ModelID !== tier.model) continue;
+        const template = gemEffectTemplate(level, effects, instance.EffectSlotIndex ?? -1);
+        if (template) {
+          tier.effect = template;
+          break;
+        }
+      }
+    }
+  return tiers;
+}
+
 /** The gem tier crystals one level ships, by ModelID. */
-function gemTiersOf(models: readonly ModelsJsonModel[]): NativeArt['gemTiers'] {
+function gemTiersOf(models: readonly ModelsJsonModel[], includeLegacySsx3 = false): NativeArt['gemTiers'] {
   const gemTiers: NativeArt['gemTiers'] = [];
   models.forEach((m, id) => {
     const pickup = m.Pickup;
@@ -1529,8 +1538,13 @@ function gemTiersOf(models: readonly ModelsJsonModel[]): NativeArt['gemTiers'] {
       return;
     }
     const nm = m.ModelName ?? '';
-    if (!nm.startsWith('Gem_TrickMultiplier')) return;
-    const tier = nm.includes('YellowX2') ? 2 : nm.includes('OrangeX3') ? 3 : nm.includes('RedX5') ? 5 : 0;
+    let tier = 0;
+    if (nm.startsWith('Gem_TrickMultiplier'))
+      tier = nm.includes('YellowX2') ? 2 : nm.includes('OrangeX3') ? 3 : nm.includes('RedX5') ? 5 : 0;
+    else if (includeLegacySsx3) {
+      const family = /^mdl_[a-z]{3}\d_multi([abcd])(?:_\d+)?$/i.exec(nm);
+      if (family) tier = [2, 3, 5, 10]['abcd'.indexOf(family[1].toLowerCase())];
+    }
     if (tier && !gemTiers.some(t => t.tier === tier)) gemTiers.push({ tier, model: id });
   });
   return gemTiers;
