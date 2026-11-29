@@ -43,8 +43,7 @@ Measured, on a proxy over the canvas:
 old synthetic recipe forged by hand, and the events flow through the genuine pointer router and raycast
 picking. **Fidelity is higher than the synthetic path it replaces, not lower.**
 
-Known limit: `drag` emits only ONE intermediate move, so gestures that need a sampled path — the gem tool's
-drag-to-lay-a-row, freehand sculpt strokes — are still not expressible. Those remain `evaluate_script` work.
+`drag` emits one intermediate move. Use `evaluate_script` for freehand sculpt strokes that need a sampled path.
 
 ## The two rules
 

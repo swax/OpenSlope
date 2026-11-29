@@ -828,16 +828,16 @@ export function createPropOps(deps: PropOpsDeps) {
     throw new Error(`Import a course containing the ${preset.label} crystal or choose a Prop Library model.`);
   }
 
-  /** Resolve the whole row before changing the document; a failed pin never leaves an unversioned gem. */
-  async function placeGems(positions: V3[], value: number, artwork: GemArtwork): Promise<PlacedProp[]> {
+  /** Resolve the artwork before adding the pickup to the current document. */
+  async function placeGem(pos: V3, value: number, artwork: GemArtwork): Promise<PlacedProp | null> {
     const doc = store.mdoc;
     try {
       const source = await prepareGem(artwork);
-      if (store.mdoc !== doc) return [];
-      return positions.map(pos => placeGemProp(doc, { pos, value }, source.model, source.defaults, source.effect));
+      if (store.mdoc !== doc) return null;
+      return placeGemProp(doc, { pos, value }, source.model, source.defaults, source.effect);
     } catch (e) {
-      toast(`Could not place gems: ${e instanceof Error ? e.message : e}`, 'err');
-      return [];
+      toast(`Could not place gem: ${e instanceof Error ? e.message : e}`, 'err');
+      return null;
     }
   }
 
@@ -1132,7 +1132,7 @@ export function createPropOps(deps: PropOpsDeps) {
     armProp,
     armBoostPad,
     prepareGem,
-    placeGems,
+    placeGem,
     editableGem,
     armGroupById,
     disarmProp,

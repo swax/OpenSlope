@@ -440,7 +440,7 @@ export class Viewport {
   // selection seating + the onGizmoChange routing.
   readonly transforms: TransformLayer;
   // the pointer / wheel input dispatch — the gesture state machine (deferred clicks, the box-select marquee,
-  // paint / sculpt strokes + the brush ring, the gem row drag) and the per-mode routing into the layers
+  // paint / sculpt strokes + the brush ring) and the per-mode routing into the layers
   // above — lives in PointerRouter (this.router); the shell keeps the window key / blur listeners.
   readonly router: PointerRouter;
   private _mode: Mode = 'edit';
@@ -1604,11 +1604,7 @@ export class Viewport {
     this.dropLines = createDropLinesLayer(this.stage, {
       points: () => this.dropLinePoints(),
       groundBelow: (x, y, z) => this.terrainBelow(x, y, z),
-      groundVersion: () => {
-        const geometry = this.terrain.geometry;
-        const position = geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
-        return `${geometry.id}:${position?.version ?? 0}`;
-      },
+      groundVersion: () => this.terrainVersion,
     });
 
     // the pointer / wheel input dispatch: wires its own DOM listeners on the canvas + container at
@@ -2189,6 +2185,12 @@ export class Viewport {
     return this.terrainNearest(x, z, nearY)?.y ?? null;
   }
 
+  get terrainVersion(): string {
+    const geometry = this.terrain.geometry;
+    const position = geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+    return `${geometry.id}:${position?.version ?? 0}`;
+  }
+
   /** The height of the first authored surface straight below data-space (x, y, z) — what a drop line lands on — or
    *  null where nothing is beneath. Casts down the cached ride tree, as terrainNearest does. */
   terrainBelow(x: number, y: number, z: number): number | null {
@@ -2626,7 +2628,7 @@ export class Viewport {
     if (this.trailTool?.active) this.trailTool.refresh();
     if (this.clipboardPlacement?.active) this.clipboardPlacement.refresh();
     if (this.props?.propArm) this.props.seatPropGhost();
-    if (this.gems?.gemArmed && !this.gems.gemLine) this.gems.updateGemGhost();
+    if (this.gems?.gemArmed) this.gems.updateGemGhost();
   }
 
   private applyViewGrid() {

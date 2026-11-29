@@ -232,7 +232,6 @@ const surfacePreview = createSurfacePreviewClient({
 });
 const gemTool: GemToolSettings = {
   height: 2,
-  spacing: 4,
   get artwork() {
     return store.mdoc.gemDefaults?.artwork ?? 'tricky-yellow';
   },

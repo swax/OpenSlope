@@ -18,11 +18,39 @@ import { detail, note, texturePreview, tip, typedRange } from '../components/gui
 import { toast } from '../components/toast';
 import { pathHandleActions, placementCancelButton, type ToolsContext } from './widgets';
 
+const GEM_HEIGHT_SLIDER_MAX = 100;
+
 /**
  * The Tricks toolbox (Props mode's rail / gem sub-tools): a selected gem's tier or the gem placement defaults,
  * and a grind rail's height / material / pipe / solid / supports / starts-off controls plus the draw /
  * resume / delete actions. Each ends in the shared cancel back to the launcher both tools are entered from.
  */
+
+/** Hold the same ground surface while adjusting height, even if the slider carries the gem past another deck. */
+function selectedGemHeight({ viewport }: ToolsContext, gem: GemTarget) {
+  let ground = 0;
+  let lastX: number, lastY: number, lastZ: number, lastTerrain: string;
+  function groundAtGem() {
+    const [x, y, z] = gem.pos;
+    const terrain = viewport.terrainVersion;
+    if (x !== lastX || y !== lastY || z !== lastZ || terrain !== lastTerrain) {
+      ground = viewport.terrainBelow(x, y, z) ?? viewport.terrainNearestAt(x, z, y) ?? 0;
+      [lastX, lastY, lastZ] = gem.pos;
+      lastTerrain = terrain;
+    }
+    return ground;
+  }
+  return {
+    get height() {
+      return gem.pos[1] - groundAtGem();
+    },
+    set height(value: number) {
+      if (!Number.isFinite(value)) return;
+      gem.pos[1] = groundAtGem() + value;
+      lastY = gem.pos[1];
+    },
+  };
+}
 
 /** Both sides of placement use the same controls, bound to the next drop or the selected pickup. */
 export function gemSettings(ctx: ToolsContext, prop?: GemTarget, score?: EffectNode['payload']) {
@@ -62,6 +90,15 @@ export function gemSettings(ctx: ToolsContext, prop?: GemTarget, score?: EffectN
       ctx.scheduleRebuild();
     });
   }
+  if (prop) {
+    tip(
+      typedRange(gui.add(selectedGemHeight(ctx, prop), 'height', 0, GEM_HEIGHT_SLIDER_MAX, 0.1), {})
+        .name('height above ground (m)')
+        .listen()
+        .onChange(ctx.scheduleRebuild),
+      'Vertical distance from the terrain at this gem. Outside the terrain, height is measured from map zero.',
+    );
+  }
   return gui;
 }
 
@@ -84,35 +121,24 @@ export function buildTrickTools(ctx: ToolsContext) {
 
 /** The same artwork choices apply to new placements and to gems in older mountain documents. */
 function buildGemTools(ctx: ToolsContext) {
-  const { gui, store, propPreview, gemTool, scheduleRebuild, deleteSelectedGem } = ctx;
+  const { gui, store, propPreview, gemTool, deleteSelectedGem } = ctx;
   propPreview.hide();
   const gem = store.selectedGem === null ? undefined : store.mdoc.gems?.find(entry => entry.id === store.selectedGem);
   gemSettings(ctx, gem);
   if (gem) {
     gui.add({ props: () => ctx.goToGemToolbox(gem.id!, 'props') }, 'props').name('Prop settings');
     gui.add({ effects: () => ctx.goToGemToolbox(gem.id!, 'effects') }, 'effects').name('Effects');
-    const section = ctx.editSection('gem-transform', 'Transform');
-    for (const [index, axis] of ['X', 'Y', 'Z'].entries()) {
-      const position = {
-        get value() {
-          return gem.pos[index];
-        },
-        set value(v: number) {
-          if (Number.isFinite(v)) gem.pos[index] = v;
-        },
-      };
-      section.add(position, 'value').name(`position ${axis} (m)`).listen().onChange(scheduleRebuild);
-    }
     gui.add({ del: deleteSelectedGem }, 'del').name('Delete gem');
     gui.add({ done: ctx.cancelPlacement }, 'done').name('Deselect');
     return;
   }
   const placement = ctx.editSection('gem-placement', 'Placement');
   tip(
-    placement.add(gemTool, 'height', 0, 12, 0.1).name('height above ground (m)').onChange(ctx.refreshGemGhost),
+    typedRange(placement.add(gemTool, 'height', 0, GEM_HEIGHT_SLIDER_MAX, 0.1), { min: 0 })
+      .name('height above ground (m)')
+      .onChange(ctx.refreshGemGhost),
     'How high gems float above the ground.',
   );
-  tip(placement.add(gemTool, 'spacing', 1, 20, 0.5).name('row spacing (m)'), 'Gap between gems when you drag a row.');
   const prop = store.selectedProp === null ? undefined : store.mdoc.props?.[store.selectedProp];
   if (prop?.specialKind === 'gem' && prop.id) {
     const id = prop.id;

@@ -91,7 +91,7 @@ const layers = {
     },
   },
   rails: { railArmed: false, selectedRail: null, selectedNode: null, selectedNodes: [] },
-  gems: { gemArmed: false, gemLine: null },
+  gems: { gemArmed: false },
   rideCtl: { riding: false },
   cameraCtl: { activePointers: new Set(), touchPts: new Map(), orbiting: false, flying: false },
   edgeExtrusion: { active: false, dragging: false, staged: false },

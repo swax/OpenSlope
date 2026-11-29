@@ -63,25 +63,21 @@ export function buildSpecialPropTools(ctx: ToolsContext): boolean {
     effects.disable();
     tip(effects, 'Place the pad first to open its effect graph.');
   }
-  const section = gem
-    ? ctx.editSection('gem-transform', 'Transform')
-    : ctx.editSection(`special-${kind}`, SPECIAL_LABELS[kind]);
+  const section = gem ?? ctx.editSection(`special-${kind}`, SPECIAL_LABELS[kind]);
   if (prop) {
-    section.add(prop, 'name').name('name').onFinishChange(scheduleRebuild);
-    for (const [index, label] of [
-      'position X (m)',
-      gem ? 'position Y (m)' : 'height (m)',
-      'position Z (m)',
-    ].entries()) {
-      const value = {
-        get position() {
-          return prop.pos[index];
-        },
-        set position(v: number) {
-          if (Number.isFinite(v)) prop.pos[index] = v;
-        },
-      };
-      section.add(value, 'position').name(label).listen().onChange(scheduleRebuild);
+    if (!gem) {
+      section.add(prop, 'name').name('name').onFinishChange(scheduleRebuild);
+      for (const [index, label] of ['position X (m)', 'height (m)', 'position Z (m)'].entries()) {
+        const value = {
+          get position() {
+            return prop.pos[index];
+          },
+          set position(v: number) {
+            if (Number.isFinite(v)) prop.pos[index] = v;
+          },
+        };
+        section.add(value, 'position').name(label).listen().onChange(scheduleRebuild);
+      }
     }
     if (isEffectTriggerProp(prop) && kind !== 'teleport-destination') {
       for (const [index, label] of ['width (m)', 'height of box (m)', 'depth (m)'].entries()) {
@@ -96,11 +92,12 @@ export function buildSpecialPropTools(ctx: ToolsContext): boolean {
         section.add(value, 'size', 0.5, 1000, 0.5).name(label).listen().onChange(scheduleRebuild);
       }
     }
-    section
-      .add(prop, 'yaw', 0, 360, 1)
-      .name(kind === 'teleport-destination' ? 'arrival heading (°)' : 'turn (°)')
-      .listen()
-      .onChange(scheduleRebuild);
+    if (!gem)
+      section
+        .add(prop, 'yaw', 0, 360, 1)
+        .name(kind === 'teleport-destination' ? 'arrival heading (°)' : 'turn (°)')
+        .listen()
+        .onChange(scheduleRebuild);
   } else {
     note(section, 'Click the mountain to place. These settings apply to the next pad.');
   }
@@ -192,10 +189,10 @@ export function buildSpecialPropTools(ctx: ToolsContext): boolean {
         ? effectAttachments(store.mdoc.effects).filter(item => item.slot === attachment.slot).length
         : 0;
       if (shares > 1)
-        note(gem ?? section, `This effect is shared by ${shares} props; changing its settings changes them together.`);
+        note(section, `This effect is shared by ${shares} props; changing its settings changes them together.`);
     }
   } else if (kind !== 'teleport-destination') {
-    note(gem ?? section, 'The special effect is missing or detached. Open Effects to inspect or restore it.');
+    note(section, 'The special effect is missing or detached. Open Effects to inspect or restore it.');
   }
   if (kind === 'reset-zone') note(section, 'An invisible catch volume. Riders touching it return to the course.');
   if (kind === 'teleport-destination' && prop) {

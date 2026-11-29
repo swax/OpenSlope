@@ -325,7 +325,7 @@ const layers: any = {
       lineSeat = { id, node };
     },
   },
-  gems: { gemGroup, gemArmed: false, gemLine: null, clearSelection() {} },
+  gems: { gemGroup, gemArmed: false, clearSelection() {} },
   screens: { clearSelection() {} },
   paint: { paintArm: null, cellAtPointer: () => 0, paintSelectAtPointer() {} },
   edgeExtrusion: { active: false },
@@ -622,7 +622,6 @@ meshComponentHit = null;
       ...previous.gems,
       gemArmed: tool === 'gem',
       gemArmOpts: { height: 4 },
-      gemLinePreview: { visible: false },
     };
     pointerRayX = 12.4;
     const noticesBefore = unavailable;
@@ -643,6 +642,17 @@ meshComponentHit = null;
       dom.dispatch('pointerdown', {});
       dom.dispatch('pointerup', {});
       check(placements.length === 1, 'ordinary scenery leaves the terrain available for a gem drop');
+      dom.dispatch('pointerdown', {});
+      dom.dispatch('pointermove', { clientX: 440 });
+      dom.dispatch('pointerup', {});
+      check(placements.length === 1, 'dragging and returning to the press point does not place gems');
+      for (const pointerType of ['mouse', 'touch']) {
+        dom.dispatch('pointerdown', { pointerType });
+        dom.dispatch('pointerup', { pointerType, clientX: 440 });
+        dom.dispatch('pointerdown', { pointerType });
+        dom.dispatch('pointercancel', { pointerType });
+        check(placements.length === 1, `${pointerType} places nothing on a drag or cancellation`);
+      }
       props.lastPlacedProps[7] = undefined;
       placedPropGroup.visible = false;
       pointerRayX = 12.4;

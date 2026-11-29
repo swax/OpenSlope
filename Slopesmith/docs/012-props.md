@@ -86,8 +86,8 @@ corresponding effects are recognized too. Opening either link on an existing gem
 ordinary prop with its native crystal, Showoff-only contact, spin, pickup particles and collection chain.
 The original gem record is replaced, so it is rendered and exported once. **Prop settings** opens the full
 inspector (transform, collision, lighting, sounds and materials), and **Effects** opens the actual attached
-graphs and node controls. The upgrade is undoable. Other legacy gems and the click/drag-row placement tool
-continue to work as before. Changing the score node can now change its award independently of the crystal.
+graphs and node controls. The upgrade is undoable. Changing the score node can change its award
+independently of the crystal.
 
 **Time bonus (unavailable)** explains why it cannot yet create a prop: its native effect encoding and
 export path have not been verified. The launcher does not create a nonfunctional placeholder.

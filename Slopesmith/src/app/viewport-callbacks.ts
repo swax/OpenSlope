@@ -178,18 +178,6 @@ export function createViewportCallbacks(deps: ViewportWiringDeps): ViewportCallb
     store.selectedScreen = null;
     store.selectedRefScreen = null;
   };
-  async function placeGemPositions(positions: V3[]): Promise<void> {
-    const doc = store.mdoc;
-    const placed = await propOps().placeGems(positions, gemTool.value, deps.placementArtwork());
-    if (store.mdoc !== doc || !placed.length) return;
-    if (store.gemArmed && store.currentMode === 'props') {
-      store.selectedGem = null;
-      store.selectedProp = doc.props!.indexOf(placed.at(-1)!);
-      clearScreenState();
-    }
-    scheduleRebuild();
-    rebuildTools();
-  }
   /** An explicit pick starts editing. Recording the last drop above keeps the tool armed for the next drop. */
   function finishGemPlacement() {
     if (!store.gemArmed) return;
@@ -1005,26 +993,17 @@ export function createViewportCallbacks(deps: ViewportWiringDeps): ViewportCallb
     onMoveLineNode(line: string, node: number, pos: V3) {
       propLines().moveNode(line, node, pos);
     },
-    onPlaceGem(pos: V3) {
-      return placeGemPositions([pos]);
-    },
-    onPlaceGemLine(a: V3, b: V3) {
-      const positions: V3[] = [];
-      const dx = b[0] - a[0],
-        dy = b[1] - a[1],
-        dz = b[2] - a[2];
-      const len = Math.hypot(dx, dy, dz);
-      const n = Math.max(1, Math.round(len / Math.max(0.5, gemTool.spacing))); // segments → n+1 gems, endpoints included
-      let last = '';
-      for (let i = 0; i <= n; i++) {
-        const t = i / n;
-        const pos = viewport().snapPoint([a[0] + dx * t, a[1] + dy * t, a[2] + dz * t]);
-        const key = pos.join(',');
-        if (key === last) continue; // coarse snap steps can collapse adjacent samples; place one gem there
-        last = key;
-        positions.push(pos);
+    async onPlaceGem(pos: V3) {
+      const doc = store.mdoc;
+      const gem = await propOps().placeGem(pos, gemTool.value, deps.placementArtwork());
+      if (store.mdoc !== doc || !gem) return;
+      if (store.gemArmed && store.currentMode === 'props') {
+        store.selectedGem = null;
+        store.selectedProp = doc.props!.indexOf(gem);
+        clearScreenState();
       }
-      return placeGemPositions(positions);
+      scheduleRebuild();
+      rebuildTools();
     },
     onSelectGem(id: string | null) {
       store.selectedGem = id;
