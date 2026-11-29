@@ -594,6 +594,11 @@ internal static class Commands
                     ],
                     Flags =
                     [
+                        new("--single-course", """
+                            Build a compact PS2 ISO containing only the authored course. Select its slot
+                            in the retail menu. Optional movies and bonus media are omitted. No executable
+                            patch is required for this mode, and the optional sky-colour patch is skipped.
+                            """),
                         new("--mod-manager", """
                             Produce an SSX Mod Manager ZIP from the same mountain export, using a clean
                             Tricky NTSC-U PS2 source. Course files are decompressed for the manager's loose

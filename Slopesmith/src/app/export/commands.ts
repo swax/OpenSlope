@@ -75,13 +75,15 @@ export function createSnowknifeCommands(folderName: string) {
   };
   const setup = row('Import Garibaldi (only needed once)', commands.prepare, 'setup');
   const iso = row('Build a custom PS2 ISO', commands.iso, 'ISO');
+  const compact = row('Build a single-course ISO', commands.singleCourse, 'single-course ISO');
   const modManager = row('Build an SSX Mod Manager ZIP', commands.modManager, 'mod manager');
-  section.append(title, tools, hint, setup, iso, modManager, feedback);
+  section.append(title, tools, hint, setup, iso, compact, modManager, feedback);
   return {
     element: section,
     setTarget(target: SnowknifeTarget | null) {
       section.hidden = target === null;
       iso.hidden = target !== 'iso';
+      compact.hidden = target !== 'iso';
       modManager.hidden = target !== 'mod-manager';
       modManagerLink.hidden = target !== 'mod-manager';
       feedback.textContent = '';

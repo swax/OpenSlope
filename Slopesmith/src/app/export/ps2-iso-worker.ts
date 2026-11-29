@@ -5,6 +5,7 @@ import { writableDisc, type DiscFile } from './ps2-iso-disc';
 export interface BuildIsoRequest {
   iso: File;
   archive: Blob;
+  singleCourse: boolean;
 }
 export type BuildIsoReply =
   | { type: 'progress'; message: string }
@@ -36,7 +37,7 @@ interface FsNode {
 interface FileSystem {
   lookupPath(path: string): { node: FsNode };
   mkdirTree(path: string): void;
-  readFile(path: string): Uint8Array;
+  readFile(path: string): Uint8Array<ArrayBuffer>;
   writeFile(path: string, content: Uint8Array): void;
 }
 interface Runtime {
@@ -120,7 +121,7 @@ async function startRuntime(log: string[], errors: string[]) {
   return runtime;
 }
 
-async function build({ data: { iso, archive } }: MessageEvent<BuildIsoRequest>) {
+async function build({ data: { iso, archive, singleCourse } }: MessageEvent<BuildIsoRequest>) {
   const log: string[] = [];
   const errors: string[] = [];
   const progress = (message: string) => send({ type: 'progress', message });
@@ -168,14 +169,19 @@ async function build({ data: { iso, archive } }: MessageEvent<BuildIsoRequest>) 
         throw new Error(reason?.trim() || `Snowknife ${args[0]} failed (exit ${exitCode}).`);
       }
     }
+    if (singleCourse) {
+      await run(['help', 'repack']);
+      if (!log.some(line => line.includes('--single-course')))
+        throw new Error('The installed Snowknife runtime needs an update to build single-course ISOs.');
+    }
     progress('Preparing Garibaldi from the source ISO…');
     await run(['import', retail, DISC_SLOT, donor]);
     log.length = 0;
     errors.length = 0;
 
     progress('Building the new ISO…');
-    const output = writableDisc(iso, readSlice);
-    mountDisc(fs, result, output.disc);
+    const output = singleCourse ? undefined : writableDisc(iso, readSlice);
+    if (output) mountDisc(fs, result, output.disc);
     fs.writeFile(archivePath, new Uint8Array(await archive.arrayBuffer()));
     await run([
       'repack',
@@ -187,10 +193,14 @@ async function build({ data: { iso, archive } }: MessageEvent<BuildIsoRequest>) 
       '--texture-type2',
       '--bare-slot',
       '--no-skycolor',
-      '--in-place',
+      singleCourse ? '--single-course' : '--in-place',
     ]);
     progress('Saving the finished ISO…');
-    send({ type: 'done', output: output.output(), log });
+    send({
+      type: 'done',
+      output: output?.output() ?? new Blob([fs.readFile(result)], { type: 'application/octet-stream' }),
+      log,
+    });
   } catch (error) {
     send({ type: 'error', message: error instanceof Error ? error.message : String(error) });
   }

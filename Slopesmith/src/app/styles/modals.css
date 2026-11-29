@@ -62,8 +62,11 @@
   line-height: 1.6;
 }
 .sp-iso-source label,
-.sp-iso-source input {
+.sp-iso-source input[type='file'] {
   display: block;
+}
+.sp-iso-source input[type='checkbox'] {
+  margin-right: 0.5em;
 }
 .sp-iso-source input {
   max-width: 100%;

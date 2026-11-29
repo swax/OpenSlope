@@ -100,6 +100,10 @@ try {
   await dialog.getByLabel('Export for', { exact: true }).selectOption('ps2-iso');
   const buildIso = dialog.getByRole('button', { name: 'Build ISO', exact: true });
   assert(await buildIso.isDisabled());
+  const singleCourse = dialog.getByRole('checkbox', { name: 'Single-course ISO' });
+  assert(!(await singleCourse.isChecked()));
+  await singleCourse.check();
+  assert(await dialog.getByText(/Select Garibaldi in the game/).isVisible());
   assert(await dialog.getByRole('region', { name: 'Snowknife commands', includeHidden: true }).isHidden());
   await dialog.getByLabel('SSX Tricky ISO', { exact: true }).setInputFiles({
     name: 'picked.iso',
@@ -132,6 +136,8 @@ try {
   assert.equal(await dialog.getByRole('checkbox').count(), 0);
   assert.equal(await dialog.getByText('What ships', { exact: true }).count(), 0);
   const isoCommand = await dialog.getByLabel('ISO command', { exact: true }).innerText();
+  const compactCommand = await dialog.getByLabel('single-course ISO command', { exact: true }).innerText();
+  assert.match(compactCommand, /mountain01-single-course\.iso .* --single-course$/);
   assert.equal(
     isoCommand,
     'snowknife repack ssx-tricky.iso GARI Maps/TRICKY_GARI MOUNTAIN01.snowknife.zip ssx-tricky-mountain01.iso --texture-type2 --bare-slot --no-skycolor',
@@ -175,6 +181,7 @@ try {
   assert(bytes.includes(Buffer.from('Patches.json')));
   assert(bytes.includes(Buffer.from('Repack.md')));
   assert(bytes.includes(Buffer.from(isoCommand)), 'The displayed build command also ships inside Repack.md');
+  assert(bytes.includes(Buffer.from(compactCommand)));
   assert(bytes.includes(Buffer.from('Lights.json')), 'Lighting is always exported');
   assert(bytes.includes(Buffer.from('Lightmaps/')), 'Terrain lighting is always baked');
   const aip: CoursePathFile = JSON.parse(
