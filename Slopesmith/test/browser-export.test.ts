@@ -248,6 +248,9 @@ try {
   const tileHash = createHash('sha256').update(tile).digest('hex');
   const mountain = blankMountain('PORTABLE');
   mountain.quadTex = { 0: 'Custom/snow.png' };
+  mountain.mapVersion = '02-alpha';
+  mountain.titleImage = 'Custom/snow.png';
+  mountain.screenshots = ['Custom/snow.png'];
   const bundle: ProjectBundle = {
     kind: 'slopesmith-project',
     schema: 1,
@@ -259,7 +262,7 @@ try {
     blobs: { [tileHash]: Buffer.from(tile).toString('base64') },
     isoAliases: { SourceLevel: 'GARI' },
   };
-  const portable = createMountainArchive(bundle);
+  const portable = createMountainArchive(bundle, { projectId: 'local-123', exportDate: '2026-08-10T14:00:00.000Z' });
   const checkpoint = createMountainArchive(bundle, { filenameStem: mountain.name, checkpoint: true });
   const mountainZip = join(work, portable.filename);
   writeFileSync(mountainZip, Buffer.from(await portable.blob.arrayBuffer()));
@@ -269,8 +272,21 @@ try {
       checkpoint.filename === 'PORTABLE-checkpoint-r7-20260809T123456Z.slopesmith.zip' &&
       roundMountain.document.name === 'PORTABLE' &&
       roundMountain.revision === 7 &&
-      roundMountain.takenAt === bundle.takenAt,
+      roundMountain.takenAt === bundle.takenAt &&
+      roundMountain.document.mapVersion === '02-alpha' &&
+      roundMountain.document.titleImage === 'Custom/snow.png' &&
+      roundMountain.document.screenshots?.[0] === 'Custom/snow.png',
     'mountain ZIP: the editable document and revision round-trip',
+  );
+  const portableZipText = Buffer.from(await portable.blob.arrayBuffer()).toString('utf8');
+  const media = JSON.stringify('assets/textures/' + tileHash + '.png');
+  check(
+    portableZipText.includes('"projectId": "local-123"') &&
+      portableZipText.includes('"exportDate": "2026-08-10T14:00:00.000Z"') &&
+      portableZipText.includes('"version": "02-alpha"') &&
+      portableZipText.includes('"titleImage": ' + media) &&
+      portableZipText.includes('"screenshots": [\n    ' + media),
+    'mountain ZIP: release fields and image entry paths are inspectable in the manifest',
   );
   check(roundMountain.isoAliases?.SourceLevel === 'GARI', 'mountain ZIP: ISO reference aliases survive a backup');
   check(

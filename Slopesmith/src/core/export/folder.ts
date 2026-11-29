@@ -70,6 +70,7 @@ import { authoredOrigin, MAP_ORIGIN_FILE } from './origin';
 import { textFile, type ExportFile, type ExportFolder } from './files';
 import type { ExportProvider, ModelRef } from './provider';
 import { railHasTube, railTubeTexture } from '../rails/rails';
+import { DEFAULT_MAP_VERSION, isMapImage } from '../doc/map-media';
 
 /**
  * What a custom WAV is being staged FOR. The same file in both roles is two different encodings of one set
@@ -80,6 +81,7 @@ type CustomSoundRole = 'hit' | 'emitter';
 
 /** The folder an authored level ships as, and the name it ships under. */
 export interface ExportFolderOptions {
+  projectId?: string;
   /** Bake terrain lightmaps + write Lights.json (default true). Off ships no lighting, so an ISO repack keeps
    *  the target level's original lights verbatim. */
   lighting?: boolean;
@@ -113,6 +115,7 @@ export async function buildExportFolder(
   opts?: ExportFolderOptions,
 ): Promise<ExportFolder> {
   const name = exportFolderName(doc);
+  const exportDate = new Date().toISOString();
   const remove: string[] = [];
   const out: ExportFile[] = [];
   const logLines: string[] = [];
@@ -1053,6 +1056,17 @@ export async function buildExportFolder(
     textureSources[ref] = { level: source.level, name: source.name, ...(local ? { staged: local } : {}) };
   }
   const provenance = classifyExportProvenance(doc, textureSources);
+  remove.push('MapMedia');
+  const stageImage = async (ref: string, path: string) => {
+    const { level, name } = parseTexRef(ref);
+    out.push({ path, bytes: await provider.referenceTexture(level, name) });
+    return path;
+  };
+  const titleImage = isMapImage(doc.titleImage) ? await stageImage(doc.titleImage, 'MapMedia/title.png') : undefined;
+  const screenshots: string[] = [];
+  for (const ref of (Array.isArray(doc.screenshots) ? doc.screenshots : []).filter(isMapImage)) {
+    screenshots.push(await stageImage(ref, `MapMedia/screenshot-${screenshots.length + 1}.png`));
+  }
   const manifest: SlopesmithExportManifest = {
     schema: 1,
     kind: 'slopesmith-export',
@@ -1060,6 +1074,11 @@ export async function buildExportFolder(
     title: doc.title?.trim() || doc.name.trim() || name,
     author: doc.author?.trim() ?? '',
     description: doc.description?.trim() ?? '',
+    ...(opts?.projectId && { projectId: opts.projectId }),
+    version: doc.mapVersion?.trim() || DEFAULT_MAP_VERSION,
+    exportDate,
+    ...(titleImage && { titleImage }),
+    ...(screenshots.length > 0 && { screenshots }),
     documentVersion: doc.version,
     boardSound: normalizeBoardSound(doc.boardSound),
     provenance,

@@ -100,8 +100,9 @@ async function exportCourse(course: PublicCourse, snowknife: boolean) {
       ? await publicJson<ProjectBundle>(`/api/projects/${encodeURIComponent(course.id)}/download?assets=bytes`)
       : await publicBundle(course);
   if (!bundle) throw new Error('This mountain is no longer saved on this device.');
+  const projectId = course.localProjectId ?? course.id;
   if (!snowknife) {
-    const download = createMountainArchive(bundle);
+    const download = createMountainArchive(bundle, { projectId, exportDate: new Date().toISOString() });
     const url = URL.createObjectURL(download.blob);
     const a = element('a', '');
     a.href = url;
@@ -122,7 +123,7 @@ async function exportCourse(course: PublicCourse, snowknife: boolean) {
       existingFile: async () => false,
       request: source.request,
     });
-    await target.land(await buildExportFolder(bundle.document, provider, { lighting: true, aiPaths: true }));
+    await target.land(await buildExportFolder(bundle.document, provider, { lighting: true, aiPaths: true, projectId }));
   } finally {
     source.dispose();
   }

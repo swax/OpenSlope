@@ -43,6 +43,7 @@ import { askName, confirmAction } from '../ui/components/prompts';
 import { contextMenu } from '../ui/components/controls';
 import { toast } from '../ui/components/toast';
 import type { TexturePick } from './texture-pick';
+import { imageFileToPng } from '../net/image-file';
 
 export type { TexturePick } from './texture-pick';
 
@@ -936,28 +937,4 @@ function pickImageFile(): Promise<File | null> {
     input.oncancel = () => resolve(null);
     input.click();
   });
-}
-
-/** Draw an image file to a canvas — shrunk so neither edge exceeds `max` — and hand back PNG bytes. The
- *  browser does the format decode (PNG / JPG / WebP…), so the server only ever stores one kind of file. */
-async function imageFileToPng(file: File, max: number): Promise<Blob> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    await new Promise<void>((ok, err) => {
-      img.onload = () => ok();
-      img.onerror = () => err(new Error(`not a readable image: ${file.name}`));
-      img.src = url;
-    });
-    const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return await new Promise<Blob>((ok, err) =>
-      canvas.toBlob(b => (b ? ok(b) : err(new Error('PNG encode failed'))), 'image/png'),
-    );
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }

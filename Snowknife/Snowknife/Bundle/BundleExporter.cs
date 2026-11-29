@@ -34,8 +34,16 @@ public static class BundleExporter
             Title = authored?.Title,
             Author = authored?.Author,
             Description = authored?.Description,
+            ProjectId = authored?.ProjectId,
+            Version = authored?.Version,
+            ExportDate = authored?.ExportDate,
+            TitleImage = authored?.TitleImage,
+            Screenshots = authored?.Screenshots is { Length: > 0 } screenshots ? screenshots : null,
             Provenance = ContentProvenance.Read(levelDir),
         };
+        if (authored?.TitleImage is string titleImage) authored.CopyMedia(titleImage, bundleDir);
+        if (authored != null)
+            foreach (string screenshot in authored.Screenshots) authored.CopyMedia(screenshot, bundleDir);
         Log.Info($"Content provenance: {manifest.Provenance.PublicDistribution}"
             + (manifest.Provenance.Reasons.Count > 0
                 ? $" ({string.Join(", ", manifest.Provenance.Reasons)})" : ""));

@@ -28,6 +28,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="BCnEncoder.Net" Version="2.3.0" />
     <PackageReference Include="DiscUtils.Iso9660" Version="0.16.13" />
     <PackageReference Include="JsonSchema.Net" Version="9.4.1" />
     <!-- Used directly by two dozen files; named here instead of borrowed through SSX-Library's reference so a
@@ -40,6 +41,9 @@
     <EmbeddedResource Include="schemas\**\*.schema.json" />
     <EmbeddedResource Include="Repack\ssx-mod-manager-target.json" />
     <EmbeddedResource Include="Repack\tricky-disc-targets.json" />
+    <EmbeddedResource Include="Repack\Fonts\BarlowCondensed-SemiBold.ttf" />
+    <None Include="..\..\LICENSES\BarlowCondensed-OFL.txt" Link="licenses\BarlowCondensed-OFL.txt"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

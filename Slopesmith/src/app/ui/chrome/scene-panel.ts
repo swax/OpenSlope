@@ -56,6 +56,8 @@ import type { RefAiPath } from '../../../core/reference/terrain';
 import { createAiPathInspector } from './ai-path-inspector';
 import { authoredAiDisplayPaths, deleteAiPathNode, insertAiPathNode } from '../../../core/doc/ai-paths';
 import { DEFAULT_AI_SEED } from '../../../core/doc/course';
+import { DEFAULT_MAP_VERSION } from '../../../core/doc/map-media';
+import { createSceneMapMedia } from './scene-map-media';
 export type { SceneSel } from './scene-navigation';
 
 /**
@@ -80,6 +82,7 @@ export type { SceneSel } from './scene-navigation';
 export type ScenePanelDeps = {
   camera: SceneCameraDeps;
   getDoc: () => EditDoc;
+  isWritable?: () => boolean;
   getSelected: () => number | null; // the selected knot on the run
   setSelected: (i: number | null) => void;
   getSelectedKnots: () => number[]; // Info marquee selection for bulk course-point deletion
@@ -202,6 +205,7 @@ export function createScenePanel(deps: ScenePanelDeps) {
     [
       ['title', 'Title'],
       ['author', 'Author'],
+      ['mapVersion', 'Version'],
       ['description', 'Description'],
     ] as const
   ).map(([field, caption]) => {
@@ -212,6 +216,7 @@ export function createScenePanel(deps: ScenePanelDeps) {
     label.append(caption, input);
     mapDetailsFolder.$children.appendChild(label);
     input.onchange = () => {
+      if (deps.isWritable?.() === false) return;
       const doc = getDoc();
       const value = input.value.trim();
       input.value = value;
@@ -222,13 +227,23 @@ export function createScenePanel(deps: ScenePanelDeps) {
     };
     return { field, input };
   });
+  const refreshMapMedia = createSceneMapMedia(
+    mapDetailsFolder.$children,
+    getDoc,
+    () => deps.isWritable?.() !== false,
+    scheduleRebuild,
+    deps.camera.capture,
+  );
   function refreshMapDetails(before?: EditDoc) {
     const doc = getDoc();
     mapDetailsFolder.title(mountainName());
     for (const { field, input } of mapDetailInputs) {
       if (field === 'title') input.placeholder = doc.name;
+      if (field === 'mapVersion') input.placeholder = DEFAULT_MAP_VERSION;
+      input.disabled = deps.isWritable?.() === false;
       if (!before || before[field] !== doc[field]) input.value = doc[field] ?? '';
     }
+    refreshMapMedia();
   }
   const refFolder = sceneGui.addFolder('Reference'); // landing view: read-only comparison picker
   const sunFolder = sceneGui.addFolder(mountainName()); // Lighting: authored sun
@@ -356,7 +371,7 @@ export function createScenePanel(deps: ScenePanelDeps) {
       value: 'mapDetails',
       label: 'Map Details',
       icon: '✎',
-      title: 'Edit the title, author and description used in map exports.',
+      title: 'Edit the credits, version and images used in map exports.',
     },
     {
       value: 'info',

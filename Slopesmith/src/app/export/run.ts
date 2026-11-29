@@ -2,6 +2,7 @@ import type { EditDoc } from '../../core/doc/doc-edit';
 import { buildExportFolder, exportFolderName } from '../../core/export/folder';
 import { browserExportProvider } from './provider';
 import { downloadTarget, type ExportTarget } from './landing';
+import { clientProjectId } from '../net/client';
 
 export interface BrowserExportResult {
   folderName: string;
@@ -20,7 +21,11 @@ export async function exportMapFolder(doc: EditDoc, target: ExportTarget): Promi
     folderName: target.folderName,
     existingFile: path => target.existingFile(path),
   });
-  const folder = await buildExportFolder(doc, provider, { lighting: true, aiPaths: true });
+  const folder = await buildExportFolder(doc, provider, {
+    lighting: true,
+    aiPaths: true,
+    projectId: clientProjectId(),
+  });
   const landed = await target.land(folder);
   return {
     folderName: target.folderName,

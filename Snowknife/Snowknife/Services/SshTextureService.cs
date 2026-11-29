@@ -102,18 +102,19 @@ internal sealed class SshTextureService
     // Encode a custom RGBA image (PNG) into a single verbatim-appendable SHPS page (Slopesmith docs/011 Phase 3).
     // Type 5 remains the proven default. `type2` mirrors retail GARI terrain pages: an unswizzled type-2
     // index matrix followed by an unswizzled, 256-entry type-33 RGBA palette. The library quantizes images
-    // over 256 colours before writing. Both formats use the game's half-bright GS colour/alpha convention.
+    // over 256 colours before writing. Terrain uses half-bright RGB; front-end art can retain full RGB
+    // while still storing the indexed GS alpha channel in the half range.
     //
     // The image is conformed to the GS power-of-two ladder first (GsTextureLadder), because the caller hands
     // over an arbitrary PNG and a page's edges are what the hardware addresses it by. `ceiling` is how big a
     // page this bank's headroom leaves; repack derives it from the whole set it is installing, while the
     // ladder's own top rung means "snap to the ladder, cap nothing". A PNG already on the ladder is encoded
     // from its own bytes, untouched.
-    public byte[] EncodeCustomPage(string pngPath, bool type2 = false, int ceiling = GsTextureLadder.MaxEdge)
+    public byte[] EncodeCustomPage(string pngPath, bool type2 = false, int ceiling = GsTextureLadder.MaxEdge, bool halfBright = true)
     {
         string source = GsTextureLadder.Conform(pngPath, ceiling, out string? conformed);
         byte[] blob;
-        try { blob = Encode(source, type2); }
+        try { blob = Encode(source, type2, halfBright); }
         finally { if (conformed != null) { try { File.Delete(conformed); } catch { } } }
 
         // Half-bright to match original terrain pages [Trailmap: 210-textures-ssh]: the GS treats 128 as 1.0 and DOUBLES at
@@ -121,7 +122,7 @@ internal sealed class SshTextureService
         // alpha = 128. So store every channel as (c+1)/2 (255 -> 128), the inverse of the decode brighten -
         // otherwise a full-range page double-brightens + mis-blends under accurate emulation. The type-5 image
         // chunk is first: 16-byte header (type@0, width@4, height@6 LE i16), RGBA payload from +16.
-        if (!type2 && blob.Length > 16 && blob[0] == (byte)OldShapeHandler.MatrixType.FullColor)
+        if (halfBright && !type2 && blob.Length > 16 && blob[0] == (byte)OldShapeHandler.MatrixType.FullColor)
         {
             int w = blob[4] | (blob[5] << 8), ht = blob[6] | (blob[7] << 8);
             int end = Math.Min(blob.Length, 16 + w * ht * 4);
@@ -132,7 +133,7 @@ internal sealed class SshTextureService
 
     // The library builds a page only as a one-image bank on disk, so the page's chunk chain is read back out
     // of a scratch .ssh.
-    private static byte[] Encode(string pngPath, bool type2)
+    private static byte[] Encode(string pngPath, bool type2, bool halfBright)
     {
         var h = new OldShapeHandler { Format = "G278" }; // ConsoleVersion defaults to OldPS2 -> "SHPS" magic
         var matrixType = type2 ? OldShapeHandler.MatrixType.EightBit : OldShapeHandler.MatrixType.FullColor;
@@ -141,7 +142,7 @@ internal sealed class SshTextureService
         {
             // Retail terrain palettes store RGB and alpha in the GS half range (max 127/128). DarkenImage
             // handles RGB; AlphaFix makes WriteColourTable halve alpha after RGBA-aware quantization.
-            h.DarkenImage(0);
+            if (halfBright) h.DarkenImage(0);
             var image = h.ShapeImages[0];
             image.AlphaFix = true;
             h.ShapeImages[0] = image;

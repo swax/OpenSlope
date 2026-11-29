@@ -313,6 +313,7 @@ internal sealed class RepackService
             Path.GetFullPath(iso).Equals(Path.GetFullPath(outIso), StringComparison.OrdinalIgnoreCase)))
         { Log.Error("--single-course needs a separate output ISO and cannot use --in-place or --mod-manager."); return 1; }
         ModManagerPackage.Metadata? modMetadata = null;
+        string exportName = MapArchiveInput.DisplayName(customDir);
         if (modManager)
         {
             if (selectedPatches.Noclip || selectedPatches.HudText || args.Contains("--in-place"))
@@ -320,13 +321,14 @@ internal sealed class RepackService
             if (!Path.GetExtension(outIso).Equals(".zip", StringComparison.OrdinalIgnoreCase)
                 || Path.GetFullPath(iso).Equals(Path.GetFullPath(outIso), StringComparison.OrdinalIgnoreCase))
             { Log.Error("--mod-manager needs a separate .zip output path."); return 1; }
-            modMetadata = ModManagerPackage.ParseMetadata(args, MapArchiveInput.DisplayName(customDir));
             ModManagerPackage.RequireCompatibleSource(_iso, iso);
         }
         else if (args.Any(arg => arg.StartsWith("--mod-", StringComparison.Ordinal)))
         { Log.Error("--mod-name, --mod-author and --mod-version require --mod-manager."); return 1; }
         using var mapInput = MapArchiveInput.Open(customDir);
         customDir = mapInput.MapDirectory;
+        var manifest = SlopesmithExport.Load(customDir);
+        if (modManager) modMetadata = ModManagerPackage.ParseMetadata(args, exportName, manifest);
         bool textureType2 = args.Contains("--texture-type2");
         // Inherit the slot but not its prop population - see HideDonorInstances.
         bool bareSlot = args.Contains("--bare-slot");
@@ -351,7 +353,8 @@ internal sealed class RepackService
         Directory.CreateDirectory(tmp);
         try
         {
-            var package = modMetadata == null ? null : new ModManagerPackage(Path.Combine(tmp, "mod"), modMetadata, level);
+            var package = modMetadata == null ? null : new ModManagerPackage(Path.Combine(tmp, "mod"), modMetadata, level,
+                plan == null ? manifest : null);
             string export = MapArchiveInput.DisplayName(args[4]);
             bool nested = args.Contains("--in-place") || collected != null;
             if (nested) RepackConsole.Section($"{level}  ←  {export}");
@@ -359,6 +362,13 @@ internal sealed class RepackService
             RepackConsole.Section(plan == null ? "Prepare source" : "Inspect source");
             if (textureType2) RepackConsole.Detail("Custom textures: type-2, 8-bit indexed (opt-in)");
             if (soundRate > 0) RepackConsole.Detail($"Custom sounds: converted to {soundRate} Hz (asked for, in place of the bank's own)");
+            var menuFiles = new Dictionary<string, string>();
+            if (plan == null)
+            {
+                string? loadingArt = CourseLoadingArt.Build(_iso, _big, _refpack, _ssh, iso, level, manifest, tmp, package);
+                if (loadingArt != null) menuFiles.Add(CourseLoadingArt.Archive, loadingArt);
+                CourseVenueArt.Prepare(_iso, _big, _refpack, _ssh, iso, level, manifest, tmp, singleCourse, package, menuFiles);
+            }
             var compact = singleCourse ? new SingleCourseDisc(_iso, iso, level, tmp) : null;
             string mutableIso = outIso;
             if (compact != null && plan == null)
@@ -412,7 +422,6 @@ internal sealed class RepackService
             // Slopesmith.json. That sidecar is what turns such a ref into a bank decision; SlopesmithExport
             // holds the table. A ref carrying its own bank ("DONOR/NNNN.png") is resolved by its shape below,
             // and an export shipping no manifest resolves every ref that way.
-            var manifest = SlopesmithExport.Load(customDir);
             if (manifest != null) Log.Info($"  texture provenance: {SlopesmithExport.FileName} ({manifest.Count} source(s))");
             bool IsTargetPage(string name) => System.Text.RegularExpressions.Regex.IsMatch(name, @"^\d{4}\.png$")
                                            && int.TryParse(name.AsSpan(0, 4), out int page) && page < slots;
@@ -1152,10 +1161,12 @@ internal sealed class RepackService
                     if (rc != 0) return rc;
                 }
             }
+            foreach (var (path, file) in CourseMenuText.Build(_iso, compact == null && package == null ? outIso : iso,
+                level, manifest, tmp, package))
+                menuFiles.Add(path, file);
             if (package != null) package.Write(outIso);
             else
             {
-                var menuFiles = CourseMenuText.Build(_iso, compact == null ? outIso : iso, level, manifest, tmp);
                 if (compact != null) compact.Write(outIso, newBig, menuFiles);
                 else foreach (var (path, file) in menuFiles) _iso.ReplaceFile(outIso, path, file);
             }

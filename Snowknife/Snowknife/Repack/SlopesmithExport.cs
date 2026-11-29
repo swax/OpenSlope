@@ -1,4 +1,7 @@
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 
 namespace Snowknife.Repack;
 
@@ -61,11 +64,21 @@ internal sealed class SlopesmithExport
     private static readonly char[] PathChars = { '/', '\\' };
 
     private readonly Dictionary<string, (string Level, string Name, string? Staged)> _textures;
+    private readonly string _directory;
     public string? Title { get; private init; }
     public string? Author { get; private init; }
     public string? Description { get; private init; }
+    public string? ProjectId { get; private init; }
+    public string? Version { get; private init; }
+    public string? ExportDate { get; private init; }
+    public string? TitleImage { get; private init; }
+    public string[] Screenshots { get; private init; } = [];
 
-    private SlopesmithExport(Dictionary<string, (string, string, string?)> textures) => _textures = textures;
+    private SlopesmithExport(string directory, Dictionary<string, (string, string, string?)> textures)
+    {
+        _directory = directory;
+        _textures = textures;
+    }
 
     /// <summary>How many <c>TexturePath</c> sources the manifest carries.</summary>
     public int Count => _textures.Count;
@@ -77,7 +90,12 @@ internal sealed class SlopesmithExport
         if (!File.Exists(path)) return null;
 
         JObject root;
-        try { root = JObject.Parse(File.ReadAllText(path)); }
+        try
+        {
+            using var input = File.OpenText(path);
+            using var reader = new JsonTextReader(input) { DateParseHandling = DateParseHandling.None };
+            root = JObject.Load(reader);
+        }
         catch (Exception e)
         { Log.Warn($"  WARN: {FileName} is unreadable ({e.Message}) — texture refs resolve on their own shape"); return null; }
 
@@ -93,15 +111,46 @@ internal sealed class SlopesmithExport
             if (string.IsNullOrEmpty(level) || string.IsNullOrEmpty(name)) continue;
             textures[entry.Key] = (level, name, StringField(texture, "staged"));
         }
-        return new SlopesmithExport(textures)
+        var export = new SlopesmithExport(customDir, textures)
         {
             Title = StringField(root, "title")?.Trim(),
             Author = StringField(root, "author")?.Trim(),
             Description = StringField(root, "description")?.Trim(),
+            ProjectId = StringField(root, "projectId")?.Trim(),
+            Version = StringField(root, "version")?.Trim(),
+            ExportDate = StringField(root, "exportDate")?.Trim(),
+            TitleImage = StringField(root, "titleImage"),
+            Screenshots = (root["screenshots"] as JArray ?? new JArray())
+                .Where(token => token.Type == JTokenType.String).Select(token => (string)token!).ToArray(),
         };
+        foreach (string image in export.Screenshots.Prepend(export.TitleImage).OfType<string>()) export.MediaPath(image);
+        return export;
     }
 
     private static string? StringField(JObject obj, string key) => obj[key] is { Type: JTokenType.String } value ? (string?)value : null;
+
+    public string MediaPath(string relativePath)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(relativePath, @"\AMapMedia/[a-zA-Z0-9_-]+\.png\z"))
+            throw new InvalidDataException($"Invalid map image path in {FileName}: {relativePath}");
+        return Path.Combine(_directory, relativePath);
+    }
+
+    public Image<Rgba32> LoadMediaImage(string relativePath)
+    {
+        string path = MediaPath(relativePath);
+        var info = Image.Identify(path);
+        if (info.Width > 4096 || info.Height > 4096)
+            throw new InvalidDataException($"Map image {relativePath} must be at most 4096 pixels on each edge.");
+        return Image.Load<Rgba32>(path);
+    }
+
+    public void CopyMedia(string relativePath, string destinationRoot, string? destinationPath = null)
+    {
+        string destination = Path.Combine(destinationRoot, destinationPath ?? relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        File.Copy(MediaPath(relativePath), destination, overwrite: true);
+    }
 
     /// <summary>
     /// Resolve one portable (non-qualified) <c>TexturePath</c>. False leaves the ref to resolve on its own

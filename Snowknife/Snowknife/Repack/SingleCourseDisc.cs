@@ -88,7 +88,7 @@ internal sealed class SingleCourseDisc(IsoService iso, string source, string lev
         {
             string name = iso.CleanName(video.Name);
             if (name.StartsWith('J') || !name.EndsWith(".SSS", StringComparison.OrdinalIgnoreCase)) continue;
-            replacements[@"DATA\VIDEO\" + name] = () => VenuePreview(video);
+            replacements.TryAdd(@"DATA\VIDEO\" + name, () => VenuePreview(video));
         }
 
         string building = Path.GetFullPath(output) + ".building-" + Guid.NewGuid().ToString("N");

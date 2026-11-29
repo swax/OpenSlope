@@ -4,6 +4,7 @@ import { copyFile } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { basename, dirname, extname, join } from 'node:path';
 import type { EditDoc } from '../core/doc/doc-edit';
+import { mapImageRefs } from '../core/doc/map-media';
 import { effectNodeSoundFile } from '../core/effects/authoring';
 import { parseTexRef, CUSTOM_TEX_LEVEL } from '../core/paint/textures';
 import { IMPORTED_PROP_LEVEL, type ImportedPropRecord } from '../core/props/imported';
@@ -182,6 +183,7 @@ function collectDocumentAssets(document: EditDoc, wanted: WantedAssets): void {
     if (name) wanted.textures.add(name);
   };
   for (const ref of Object.values(document.quadTex ?? {})) texture(ref);
+  for (const ref of mapImageRefs(document)) texture(ref);
   // A placement names WAVs on itself and on each group member (docs/069); a model's saved defaults can too.
   const sounds = (behaviour: PropBehaviour) => {
     for (const record of behaviourRecords(behaviour)) {

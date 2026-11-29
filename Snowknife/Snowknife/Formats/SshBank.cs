@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 namespace Snowknife.Formats;
 
 /// <summary>
@@ -63,6 +65,40 @@ public sealed class SshBank
         string want = name.Length > 4 ? name[..4] : name.PadLeft(4, '0');
         for (int i = 0; i < Count; i++) if (Dir[i].Name == want) return i;
         return -1;
+    }
+
+    /// <summary>Replace the image and palette of an un-swizzled 256×256 type-2 sprite in place.</summary>
+    internal void ReplaceIndexed256Pixels(string name, ReadOnlySpan<byte> authoredPage)
+    {
+        const int header = 16, pixels = 256 * 256, paletteBytes = 256 * 4;
+        const int paletteHeader = header + pixels, paletteStart = paletteHeader + header;
+
+        static int ChunkSize(ReadOnlySpan<byte> chunk) => chunk[1] | chunk[2] << 8 | chunk[3] << 16;
+        static int PaletteSize(ReadOnlySpan<byte> page)
+        {
+            if (page.Length < paletteStart || page[0] != 2 || ChunkSize(page) != paletteHeader ||
+                BinaryPrimitives.ReadUInt16LittleEndian(page[4..]) != 256 ||
+                BinaryPrimitives.ReadUInt16LittleEndian(page[6..]) != 256 ||
+                page[12] != 0 || page[13] != 0 ||
+                page[paletteHeader] != 33 || page[paletteHeader + 12] != 0 || page[paletteHeader + 13] != 0)
+                return 0;
+            int size = ChunkSize(page[paletteHeader..]) - header;
+            return size is > 0 and <= paletteBytes && size <= page.Length - paletteStart ? size : 0;
+        }
+
+        int slot = IndexOfName(name);
+        if (slot < 0) throw new InvalidDataException($"Missing front-end texture {name}.");
+        var (offset, length) = Extent(slot);
+        var retail = Bytes.AsSpan(offset, length);
+        int authoredPalette = PaletteSize(authoredPage);
+        if (PaletteSize(retail) != paletteBytes || authoredPalette == 0)
+            throw new InvalidDataException($"Unrecognized front-end texture or replacement page for {name}.");
+
+        // Keep both chunk headers and the retail sprite's name, placement and UV data.
+        authoredPage.Slice(header, pixels).CopyTo(retail.Slice(header, pixels));
+        var palette = retail.Slice(paletteStart, paletteBytes);
+        palette.Clear();
+        authoredPage.Slice(paletteStart, authoredPalette).CopyTo(palette);
     }
 
     private static int Align16(int n) => (n + 15) & ~15;

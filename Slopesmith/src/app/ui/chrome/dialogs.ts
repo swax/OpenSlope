@@ -490,9 +490,9 @@ export function createDialogs(deps: DialogDeps) {
   /** Hand one self-contained mountain bundle to the browser as a ZIP download. */
   function downloadMountainBundle(
     bundle: ProjectBundle,
-    options: { filenameStem?: string; checkpoint?: boolean } = {},
+    options: { filenameStem?: string; checkpoint?: boolean; projectId?: string } = {},
   ): string {
-    const archive = createMountainArchive(bundle, options);
+    const archive = createMountainArchive(bundle, { ...options, exportDate: new Date().toISOString() });
     const url = URL.createObjectURL(archive.blob);
     const link = document.createElement('a');
     link.href = url;
@@ -520,8 +520,9 @@ export function createDialogs(deps: DialogDeps) {
   async function exportMountain() {
     toast(`Exporting ${getDoc().name || 'mountain'}…`, 'info', 0);
     try {
+      const projectId = currentProject()?.id;
       const bundle = await exportMountainBundle();
-      mountainExportResult(bundle, downloadMountainBundle(bundle));
+      mountainExportResult(bundle, downloadMountainBundle(bundle, { projectId }));
     } catch (error) {
       toast('Mountain export failed — see details', 'err');
       log(`MOUNTAIN EXPORT FAILED\n${error instanceof Error ? (error.stack ?? error.message) : error}`);
@@ -952,7 +953,7 @@ export function createDialogs(deps: DialogDeps) {
                     const bundle = await exportCheckpoint(checkpoint.file);
                     mountainExportResult(
                       bundle,
-                      downloadMountainBundle(bundle, { filenameStem: open.name, checkpoint: true }),
+                      downloadMountainBundle(bundle, { filenameStem: open.name, checkpoint: true, projectId: open.id }),
                     );
                   }),
               },

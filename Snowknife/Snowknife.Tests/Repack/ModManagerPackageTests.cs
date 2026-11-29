@@ -134,6 +134,47 @@ public class ModManagerPackageTests
         Assert.Throws<ArgumentException>(() => ModManagerPackage.ParseMetadata([.. prefix, "--mod-name="], "MOUNTAIN"));
     }
 
+    [Fact]
+    public void SlopesmithMediaAndReleaseMetadataArePackedUnderManagerPaths()
+    {
+        using var temp = new TempDir();
+        temp.Write("map/Slopesmith.json", """
+            {"schema":1,"kind":"slopesmith-export","textures":{},"projectId":"slope-42",
+             "title":"Glacier Ridge","author":"Ada","description":"Ride the ridge.","version":"02-beta",
+             "exportDate":"2026-11-29T12:00:00.000Z","titleImage":"MapMedia/title.png",
+             "screenshots":["MapMedia/screenshot-1.png"]}
+            """);
+        temp.Write("map/MapMedia/title.png", "title image");
+        temp.Write("map/MapMedia/screenshot-1.png", "screenshot image");
+        var map = SlopesmithExport.Load(temp.File("map"))!;
+        string[] args = ["repack", "source.iso", "GARI", "map", "export", "out.zip", "--mod-manager"];
+        var metadata = ModManagerPackage.ParseMetadata(args, "MOUNTAIN", map);
+        Assert.Equal(new("Glacier Ridge", "Ada", "02-beta"), metadata);
+        var package = new ModManagerPackage(temp.File("mod"), metadata, "GARI", map);
+        package.AddLocale(@"DATA\LANG\ENGLISH.LOC", new Dictionary<int, string>
+        {
+            [3277] = "Ride the ridge.", [3613] = "Glacier Ridge",
+        });
+        string output = temp.File("release.zip");
+        package.Write(output);
+        using var zip = ZipFile.OpenRead(output);
+        using var reader = new Newtonsoft.Json.JsonTextReader(new StreamReader(zip.GetEntry("ModInfo.json")!.Open()))
+            { DateParseHandling = Newtonsoft.Json.DateParseHandling.None };
+        var info = JObject.Load(reader);
+        Assert.Equal("slope-42", (string?)info["ProjectId"]);
+        Assert.Equal("02-beta", (string?)info["Version"]);
+        Assert.Equal("2026-11-29T12:00:00.000Z", (string?)info["ExportDate"]);
+        Assert.Equal("Ride the ridge.\n\nv02-beta - 2026-11-29", (string?)info["Description"]);
+        Assert.Equal("Icon.png", (string?)info["TitleImage"]);
+        Assert.Equal("title image", Encoding.UTF8.GetString(ReadEntry(zip, "Icon.png")));
+        string screenshot = (string)info["Screenshots"]![0]!;
+        Assert.Equal("screenshot image", Encoding.UTF8.GetString(ReadEntry(zip, screenshot)));
+        Assert.Equal("loc insert,mod\\payload\\locale\\english.txt,game\\data\\lang\\english.loc",
+            Encoding.UTF8.GetString(ReadEntry(zip, "ModInstructions.txt")));
+        Assert.Equal("###3277###Ride the ridge.###3613###Glacier Ridge",
+            Encoding.UTF8.GetString(ReadEntry(zip, "payload/locale/english.txt")));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

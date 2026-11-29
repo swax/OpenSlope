@@ -545,6 +545,23 @@ body.os-xr-editing .pl-head {
   resize: vertical;
   min-height: 3.5em;
 }
+.sp-map-detail-field[hidden] {
+  display: none;
+}
+.sp-map-media-list {
+  display: grid;
+  gap: 6px;
+}
+.sp-map-media-list > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sp-map-media-list img {
+  width: 72px;
+  height: 44px;
+  object-fit: contain;
+}
 .sp-map-detail-field :focus-visible {
   outline: 1px solid #88c7ed;
 }

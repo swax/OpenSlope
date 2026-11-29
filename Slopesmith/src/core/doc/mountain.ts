@@ -1,4 +1,5 @@
 import { normalizeAiPaths } from './ai-paths';
+import { isMapImage } from './map-media';
 import type {
   CoursePath,
   CourseKnot,
@@ -279,6 +280,9 @@ export function meshFromNet(net: GridNet, meta: Omit<MountainMeta, 'kind' | 'spa
     title,
     author,
     description,
+    mapVersion,
+    titleImage,
+    screenshots,
     course,
     baseSurface,
     props,
@@ -308,6 +312,9 @@ export function meshFromNet(net: GridNet, meta: Omit<MountainMeta, 'kind' | 'spa
     ...(title && { title }),
     ...(author && { author }),
     ...(description && { description }),
+    ...(mapVersion && { mapVersion }),
+    ...(titleImage && { titleImage }),
+    ...(screenshots?.length && { screenshots }),
     spacing: net.spacing,
     course,
     baseSurface,
@@ -1735,9 +1742,12 @@ export function migrateMountain(raw: unknown): QuadMeshDoc {
   const d = raw as Record<string, unknown>;
   if (!d || typeof d !== 'object') return defaultMountain();
 
-  for (const field of ['title', 'author', 'description']) {
+  for (const field of ['title', 'author', 'description', 'mapVersion']) {
     if (typeof d[field] !== 'string') delete d[field];
   }
+  if (!isMapImage(d.titleImage)) delete d.titleImage;
+  if (Array.isArray(d.screenshots)) d.screenshots = [...new Set(d.screenshots.filter(isMapImage))];
+  else delete d.screenshots;
 
   // the document form: pass through, just settle its run.
   if (Array.isArray(d.vertices) && Array.isArray(d.quads)) {
@@ -1930,6 +1940,9 @@ export function migrateMountain(raw: unknown): QuadMeshDoc {
       ...(typeof d.title === 'string' && { title: d.title }),
       ...(typeof d.author === 'string' && { author: d.author }),
       ...(typeof d.description === 'string' && { description: d.description }),
+      ...(typeof d.mapVersion === 'string' && { mapVersion: d.mapVersion }),
+      ...(isMapImage(d.titleImage) && { titleImage: d.titleImage }),
+      ...(Array.isArray(d.screenshots) && { screenshots: d.screenshots.filter(isMapImage) }),
       course,
       baseSurface,
       props,
