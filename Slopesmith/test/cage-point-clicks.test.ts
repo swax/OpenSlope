@@ -83,7 +83,7 @@ const layers = {
   patchTool: { active: false },
   weldTool: { active: false },
   createEdge: { armed: false, pickCoincidentVertices: () => null, pickEdgeCrossing: () => null },
-  gems: { gemLine: null },
+  gems: { gemArmed: false },
 } as unknown as Parameters<typeof createPointerRouter>[2];
 const access = {
   mode: () => 'edit',

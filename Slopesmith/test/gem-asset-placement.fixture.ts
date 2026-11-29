@@ -91,6 +91,9 @@ configureWorkspace(true, async url => {
   return new Response('', { status: 404 });
 });
 const viewport = {
+  terrainVersion: 'fixture',
+  terrainBelow: (_x: number, y: number) => (y >= 25 ? 25 : y >= 20 ? 20 : null),
+  terrainNearestAt: () => 20,
   railSkins: {},
   registerPropModels() {},
   setRailSkins() {},
@@ -118,7 +121,7 @@ const ops = createPropOps({
   groupDefIdx: new Map(),
   propLevels,
 } as unknown as Parameters<typeof createPropOps>[0]);
-const gemTool: GemToolSettings = { height: 2, spacing: 4, value: 3, artwork: 'tricky-orange' };
+const gemTool: GemToolSettings = { height: 2, value: 3, artwork: 'tricky-orange' };
 const header = document.createElement('div');
 document.body.append(header);
 let gui: GUI | undefined;
@@ -194,7 +197,7 @@ const callbacks = createViewportCallbacks({
 const drop = document.createElement('button');
 drop.textContent = 'Drop gem';
 drop.onclick = () => {
-  void callbacks.onPlaceGem!([10, 2, 30]);
+  void callbacks.onPlaceGem!([10, 20 + gemTool.height, 30]);
 };
 document.body.append(drop);
 (window as unknown as { gemPlacement: unknown }).gemPlacement = {

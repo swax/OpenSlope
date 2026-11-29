@@ -121,7 +121,7 @@ let rebuilds = 0;
 const callbacks = createViewportCallbacks({
   store,
   edit: { viewportCallbacks: {} },
-  gemTool: { height: 2, spacing: 4, value: 3 },
+  gemTool: { height: 2, value: 3 },
   placementArtwork: () => 'tricky-yellow',
   propOps: () => ops,
   viewport: () => viewport,
@@ -140,9 +140,9 @@ assert.deepEqual(first.pos, [10, 2, 30]);
 assert.equal(first.modePresence, 'showoff');
 assert.equal(store.selectedProp, store.mdoc.props!.indexOf(first));
 assert.equal(specialPropNode(store.mdoc.effects, first, 'gem')?.payload.MultiplierScore, 3);
-await callbacks.onPlaceGemLine!([0, 2, 0], [8, 2, 0]);
-assert.equal(store.mdoc.props!.length, 4);
-assert.equal(rebuilds, 2, 'one save/undo edit per click or complete row');
+await callbacks.onPlaceGem!([8, 2, 0]);
+assert.equal(store.mdoc.props!.length, 2);
+assert.equal(rebuilds, 2, 'one save/undo edit per click');
 assert(store.mdoc.props!.every(prop => prop.level === assets[0].id));
 specialPropNode(store.mdoc.effects, first, 'gem')!.payload.MultiplierScore = 5;
 assert(
@@ -156,13 +156,16 @@ assert(
   'save/reload retains the exact model identity',
 );
 for (const value of [2, 5]) {
-  const [prop] = await ops.placeGems([[value, 2, 0]], value, value === 2 ? 'tricky-yellow' : 'tricky-red');
+  const prop = await ops.placeGem([value, 2, 0], value, value === 2 ? 'tricky-yellow' : 'tricky-red');
+  assert(prop);
   assert.equal(prop.level, assets.find(asset => asset.key === String(200 + value))!.id);
 }
-const [ssx3Gem] = await ops.placeGems([[1, 2, 0]], 7, 'ssx3-black');
+const ssx3Gem = await ops.placeGem([1, 2, 0], 7, 'ssx3-black');
+assert(ssx3Gem);
 assert.equal(ssx3Gem.level, black.id);
 assert.equal(specialPropNode(store.mdoc.effects, ssx3Gem, 'gem')?.payload.MultiplierScore, 7);
-const [crate] = await ops.placeGems([[3, 2, 0]], 4, { level: '@import', model: 0, name: 'Crate' });
+const crate = await ops.placeGem([3, 2, 0], 4, { level: '@import', model: 0, name: 'Crate' });
+assert(crate);
 assert.equal(crate.name, 'Crate');
 assert.equal(specialPropNode(store.mdoc.effects, crate, 'gem')?.payload.MultiplierScore, 4);
 assert(crate.nativeCollision?.playerCollision);
@@ -177,28 +180,18 @@ assert.equal(await ops.editableGem('gem:legacy'), null);
 manifestMissing = true;
 clearAssetCatalogue();
 const beforeFailure = JSON.stringify(store.mdoc);
-assert.deepEqual(
-  await ops.placeGems(
-    [
-      [1, 2, 3],
-      [4, 5, 6],
-    ],
-    2,
-    'tricky-yellow',
-  ),
-  [],
-);
-assert.equal(JSON.stringify(store.mdoc), beforeFailure, 'failed pinning cannot partially place a row');
+assert.equal(await ops.placeGem([1, 2, 3], 2, 'tricky-yellow'), null);
+assert.equal(JSON.stringify(store.mdoc), beforeFailure, 'failed pinning leaves the document intact');
 manifestMissing = false;
 artWait = new Promise(resolve => {
   releaseArt = resolve;
 });
-const pending = ops.placeGems([[50, 2, 30]], 2, 'tricky-yellow');
+const pending = ops.placeGem([50, 2, 30], 2, 'tricky-yellow');
 const abandoned = store.mdoc;
 store.mdoc = migrateMountain(defaultMountain());
 releaseArt!();
-assert.deepEqual(await pending, []);
+assert.equal(await pending, null);
 assert.equal(JSON.stringify(abandoned), beforeFailure, 'switching maps cancels a pending placement');
 console.log(
-  'Gem placement: asset2 clicks/rows/tiers, save/reload, independent effects, legacy conversion, failure and stale-map isolation PASS',
+  'Gem placement: single pickups, asset identities, save/reload, independent effects, legacy conversion and stale-map isolation PASS',
 );

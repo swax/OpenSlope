@@ -30,7 +30,6 @@ export type GemArtwork = keyof typeof GEM_PRESETS | GemModel;
 export interface GemToolSettings {
   artwork: GemArtwork;
   height: number;
-  spacing: number;
   value: number;
 }
 
@@ -113,7 +112,7 @@ export function placeGemProp(
     nativeCollision: { mode: 2, playerCollision: true, responseMass: 0, playerBounce: false, bounceAmount: 0 },
   };
   const effect = structuredClone(template);
-  // Each gem owns its multiplier, including the members of a newly placed row.
+  // Each gem owns its multiplier.
   effect.key = `${template.key}:${prop.id}`;
   for (const node of effect.circumstances.collision ?? [])
     if (node.semanticType === 'score.multiplier') node.payload.MultiplierScore = gem.value ?? 2;

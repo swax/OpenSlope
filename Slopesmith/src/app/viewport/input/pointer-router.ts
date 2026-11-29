@@ -127,7 +127,7 @@ export interface RouterHostHooks {
  * The viewport's pointer / wheel input dispatch: the one place a raw DOM gesture becomes an editor action.
  * It owns the gesture state machine — the deferred clicks that become drags (props / Edit / touch-nav), the
  * box-select marquee, the paint / sculpt strokes and their brush footprint ring, the deferred RMB tile-rotate,
- * MMB paint-sample / prop-copy taps, and the gem row drag — routing each event through the mode's layers
+ * and MMB paint-sample / prop-copy taps, routing each event through the mode's layers
  * (ride > camera > armed tools > selection). The layers own their scene objects and commits; the host owns
  * the mode, the mesh substrate and the whole-reference selection the router reaches back into
  * (`RouterAccess` / `RouterHostHooks`).
@@ -150,7 +150,7 @@ export function createPointerRouter(
   /** Unconsumed desktop look buttons; LMB turns the avatar and RMB only orbits the camera. */
   let rideLookButtons = 0;
   // props select mode defers the LMB press: a still click selects on release, a drag becomes the marquee
-  let propClickPending: { x: number; y: number; shift: boolean; ctrl: boolean } | null = null;
+  let propClickPending: { x: number; y: number; shift: boolean; ctrl: boolean; gem: boolean } | null = null;
   // Info uses the same click-or-marquee contract for authored course knots.
   let infoClickPending: { x: number; y: number; shift: boolean } | null = null;
   // mountain Edit (cage on) defers the LMB press the same way: a still click selects a control point / edge /
@@ -780,12 +780,12 @@ export function createPointerRouter(
     return access.snapPoint([point.x, point.y + layers.gems.gemArmOpts.height, -point.z]);
   }
 
-  /** Both input paths pick existing gems first. On terrain, a touch tap drops one and a mouse press starts a row. */
-  function pickOrPlaceGem(e?: PointerEvent) {
+  /** A click or tap selects an existing pickup or drops one on authored terrain. */
+  function pickOrPlaceGem(surfaces: 'authored' | true) {
     const pick = layers.scenePicking.pick({
       gems: true,
       authoredPropFilter: i => specialPropKind(layers.props.lastPlacedProps[i], access.meshDoc()?.effects) === 'gem',
-      surfaces: e ? 'authored' : true, // mouse rows follow the authored terrain even with a reference overlaid
+      surfaces,
     });
     if (pick?.target === 'prop' && pick.source === 'authored') {
       selectProp(pick.propIndex);
@@ -800,45 +800,7 @@ export function createPointerRouter(
       stage.cb.onSelectGem?.(null);
       return;
     }
-    const p = gemPlacementPoint(pick.hit.point);
-    if (!e) {
-      stage.cb.onPlaceGem?.(p); // touch tap
-      return;
-    }
-    layers.gems.gemLine = { start: p, end: p };
-    (e.target as Element).setPointerCapture?.(e.pointerId);
-  }
-
-  /** Gem-row drag move: track the current ground end + draw the preview line. */
-  function gemPointerMove(e: PointerEvent) {
-    if (!layers.gems.gemLine) return;
-    stage.castAt(e);
-    const ground = stage.pickSurface(access.terrain()); // per pointer move — accelerated
-    if (!ground) return;
-    layers.gems.gemLine.end = gemPlacementPoint(ground.point);
-    const a = layers.gems.gemLine.start,
-      b = layers.gems.gemLine.end;
-    layers.gems.gemLinePreview.geometry.setFromPoints([
-      new THREE.Vector3(a[0], a[1], a[2]),
-      new THREE.Vector3(b[0], b[1], b[2]),
-    ]);
-    layers.gems.gemLinePreview.visible = true;
-    layers.gems.updateGemGhost(); // the ghost tracks the row's far end while dragging
-  }
-
-  /** Gem-row drag release: a stationary release drops one gem; a dragged release lays a spaced row. */
-  function gemPointerUp(e: PointerEvent) {
-    const line = layers.gems.gemLine;
-    layers.gems.gemLine = null;
-    layers.gems.gemLinePreview.visible = false;
-    (e.target as Element).releasePointerCapture?.(e.pointerId);
-    if (!line) return;
-    const a = line.start,
-      b = line.end;
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-    if (len < 3)
-      stage.cb.onPlaceGem?.(a); // barely moved → a single gem
-    else stage.cb.onPlaceGemLine?.(a, b); // dragged → a spaced row between the ends
+    stage.cb.onPlaceGem?.(gemPlacementPoint(pick.hit.point));
   }
 
   /** Props-mode middle-click copy: pick up whatever prop is under the cursor — a placed
@@ -857,7 +819,7 @@ export function createPointerRouter(
    *  from it, as in Edit and Effects mode — a free light too — and a click off everything keeps the set being
    *  built. */
   function pickOrPlaceProp(toggle = false, additiveRail = false) {
-    if (layers.gems.gemArmed) return pickOrPlaceGem();
+    if (layers.gems.gemArmed) return pickOrPlaceGem(true);
     // rail drawing: a terrain click appends a height-adjusted, grid-snapped node; nothing else
     // is pickable while laying a rail, so the flow stays a straight chain of clicks.
     if (layers.rails.railArmed) {
@@ -1466,15 +1428,15 @@ export function createPointerRouter(
       (e.target as Element).setPointerCapture?.(e.pointerId);
       return;
     }
-    // Gem tool (mouse): drag-aware — a press selects a gem or begins a row on the terrain (committed on release).
-    if (access.mode() === 'props' && layers.gems.gemArmed) {
-      pickOrPlaceGem(e);
-      return;
-    }
-    // props select mode (nothing armed): defer the press — a still click selects on release (pointerUp),
-    // a drag past the tap threshold rubber-bands a multi-selection instead (see pointerMove).
+    // Commit prop selection and gem placement on a click. Only selection can become a marquee.
     if (access.mode() === 'props' && !layers.props.propArm && !layers.rails.railArmed && !layers.lights.lightArmed) {
-      propClickPending = { x: e.clientX, y: e.clientY, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey };
+      propClickPending = {
+        x: e.clientX,
+        y: e.clientY,
+        shift: e.shiftKey,
+        ctrl: e.ctrlKey || e.metaKey,
+        gem: layers.gems.gemArmed,
+      };
       (e.target as Element).setPointerCapture?.(e.pointerId);
       return;
     }
@@ -2062,10 +2024,6 @@ export function createPointerRouter(
       return;
     }
     if (layers.edgeExtrusion.staged && layers.edgeExtrusion.mode === 'pull') return;
-    if (layers.gems.gemLine) {
-      gemPointerMove(e);
-      return;
-    } // dragging a gem row
     // a deferred single-finger touch that moves past the tap threshold is an orbit-drag, not a tap-to-select
     if (touchNav) {
       if (Math.hypot(e.clientX - touchNav.x, e.clientY - touchNav.y) > 4) {
@@ -2091,6 +2049,10 @@ export function createPointerRouter(
     // a deferred props-mode press that moves past the tap threshold becomes the box-select marquee
     if (propClickPending) {
       if (Math.hypot(e.clientX - propClickPending.x, e.clientY - propClickPending.y) > 4) {
+        if (propClickPending.gem) {
+          propClickPending = null;
+          return;
+        }
         const r = stage.container.getBoundingClientRect();
         marqueeKind = 'props';
         marqueeSelectionMode = propClickPending.ctrl ? 'remove' : propClickPending.shift ? 'add' : 'replace';
@@ -2186,7 +2148,7 @@ export function createPointerRouter(
         stage.castAt(e);
         layers.props.updateGhost();
       } // the held prop's ghost rides the hover
-      else if (layers.gems.gemArmed && !layers.gems.gemLine) {
+      else if (layers.gems.gemArmed) {
         stage.castAt(e);
         layers.gems.updateGemGhost();
       } // so does the gem tool's crystal
@@ -2273,14 +2235,12 @@ export function createPointerRouter(
       return;
     }
     if (layers.edgeExtrusion.staged && layers.edgeExtrusion.mode === 'pull') return;
-    if (layers.gems.gemLine) {
-      gemPointerUp(e);
-      return;
-    } // finished a gem-row drag (or a stationary single gem)
     // a deferred single-finger touch that never dragged is a tap: select what's under it, like a mouse click
     if (touchNav) {
+      const tap = e.type !== 'pointercancel' && Math.hypot(e.clientX - touchNav.x, e.clientY - touchNav.y) <= 4;
       touchNav = null;
       (e.target as Element).releasePointerCapture?.(e.pointerId);
+      if (!tap) return;
       stage.castAt(e);
       selectAtPointer(e.shiftKey, e.ctrlKey || e.metaKey);
       return;
@@ -2295,11 +2255,14 @@ export function createPointerRouter(
     }
     // a deferred props-mode press that never dragged is a click: select what's under it now
     if (propClickPending) {
-      const { ctrl, shift } = propClickPending;
+      const { x, y, ctrl, shift, gem } = propClickPending;
       propClickPending = null;
       (e.target as Element).releasePointerCapture?.(e.pointerId);
+      if (e.type === 'pointercancel' || gem !== layers.gems.gemArmed) return;
       stage.castAt(e);
-      pickOrPlaceProp(ctrl, shift);
+      if (gem) {
+        if (access.mode() === 'props' && Math.hypot(e.clientX - x, e.clientY - y) <= 4) pickOrPlaceGem('authored');
+      } else pickOrPlaceProp(ctrl, shift);
       return;
     }
     // a deferred Edit-mode press that never dragged is a click: select the corner / knot / nub (Shift = range)

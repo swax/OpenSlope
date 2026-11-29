@@ -328,10 +328,9 @@ Two per-rail checkboxes in the Tools panel (`Rail.solid` / `Rail.supports`, both
 ## Gems
 
 Gems are the collectible half of the trick layer — the trick-score multipliers a rider strings between rails
-and over kickers. The **Gem** tool places them: **click** drops one gem, **drag** lays a **spaced row** between
-the two ground points (the natural way gems come — a string down a rail or over a jump). Gems store on
-`MountainDoc.gems: Gem[]` (`{ pos, value? }`) in the same editor/data space as the rails, with the float height
-baked into `pos.y`.
+and over kickers. Click or tap the terrain with **Add gem** to place one pickup at a time. New pickups are
+ordinary props with a score multiplier effect. Older maps also store pickups in `MountainDoc.gems`.
+Both store the final height in the gem's position.
 
 - **`viewport.setGems(gems, selIdx)`** builds a spinning marker per gem under `gemGroup` (data coords, so
   they ride the chirality flip) — the **native tiered crystal** (`Gem_TrickMultiplier_YellowX2 / OrangeX3 /
@@ -342,15 +341,10 @@ baked into `pos.y`.
   template's recovered `AnimObject` law (45 clip frames/second over its 60-frame full-turn curve); the selected
   gem is emissive-brightened + larger. `gemTier(value)` buckets a Value exactly like the ISO packer
   (≤2 yellow, ≤4 orange, else red), so preview and disc always agree.
-- **Placement** — on mouse, a press begins a drag-aware gesture (`gemPointerDown/Move/Up`): a translucent
-  **ghost of the pending tier's crystal** rides the cursor at the drop height (spinning, like the prop
-  ghost), a faint preview line tracks a drag, and release drops one gem (barely moved) or a row spaced by
-  the Gem tool's `spacing` (`onPlaceGem` / `onPlaceGemLine`). On touch, a tap drops one (`pickOrPlaceProp`).
-  Clicking a gem selects it — the translate gizmo (`gizmoKind` `'gem'`) moves it, Del removes it.
-- **Tools** (`buildGemTools`) — with a gem selected, its **tier** (×2 yellow / ×3 orange / ×5 red — the three
-  crystals that exist in the game); otherwise the placement defaults: float **height**, drag-row **spacing**,
-  and the **tier** new gems drop as. The tier drives the crystal you see AND the exported `Value`, so what
-  you pick is what Unity imports and the ISO clones.
+- **Placement** shows a translucent preview at the chosen height and grid snap. Clicking an existing gem
+  selects it for editing. The translate gizmo moves it, and Delete removes it.
+- **Gem settings** let you choose a Tricky or SSX 3 preset or a model from the Prop Library, set its score
+  multiplier, and adjust its height above ground. Selecting a pickup edits that gem.
 
 Gems are doc data, so they persist through save / load / undo like the rails.
 
@@ -421,8 +415,7 @@ Rails and gems are surfaced as one **Tricks** concept with two faces (`app/main.
 A doc with a 4-node metal rail + a 2-node wood rail exports two splines: style 13 with three C0-continuous
 cubic segments and style 12 with one, control points matching `railBezierSegments · toRaw`, first/last control
 points anchored on the node chain, both grindable styles `PathBundle` promotes. A single-node rail exports no
-`Splines.json`. A doc round-trips through save / load with its rails **and gems** intact; the gem-row math
-spaces `round(len/spacing)+1` gems endpoint-to-endpoint, floated by the tool height. `tsc` + `vite build` clean.
+`Splines.json`. Saving and reloading a map preserves its rails and individual gems.
 
 The native-art pipeline was verified end-to-end (by a throwaway script under the gitignored `temp/`, not
 distributed): a mountain with one rail + three
@@ -446,5 +439,5 @@ both, and a drawn rail previews as the red/white swept tube. The importer compil
   post placed 78–116× per level); stamping them under authored rails would ground the tube visually.
 - **Per-node rail height** — a node can already be dragged vertically; a per-node standoff (vs the one rail
   height) would let a rail dip and rise along a feature without hand-dragging each point.
-- **Snap** a rail's first/last node — or a gem row — to a run knot or a kicker lip, so the trick layer lines up
+- **Snap** a rail's first/last node or a gem to a run knot or a kicker lip, so the trick layer lines up
   with the line the course already draws.

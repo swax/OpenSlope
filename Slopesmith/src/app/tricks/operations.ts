@@ -28,7 +28,7 @@ import { section as toolSection } from '../effects/editor-widgets';
 
 /**
  * The trick tools (docs/014): rails + gems. Arming a tool drops into Props mode, where clicks place — a rail
- * grows node by node until Enter / Esc finishes it, gems drop one per click or a spaced row per drag; the
+ * grows node by node until Enter / Esc finishes it, gems drop one per click, and the
  * deletes retire the selection. The native trick art (the gem crystals + each rail material's default skin)
  * resolves off shipped models. Owns the Add rail pipe / Add gem / Add light launchers docked under Prop Library.
  */
@@ -253,8 +253,7 @@ export function createTrickTools(deps: TrickToolsDeps) {
     rebuildTools();
   }
 
-  /** Arm the Gem tool (top-bar Gem button / the Tools Gem tab): place gems on the course — click drops one, drag
-   *  lays a spaced row. Enters Props mode, disarms the other tools, turns the Tricks layer on so you can see them. */
+  /** Enter Props mode and show the Tricks layer for single-gem placement. */
   function armGem() {
     if (!store.tricksVisible) toggleTricks();
     store.armedProp = null;
@@ -278,7 +277,7 @@ export function createTrickTools(deps: TrickToolsDeps) {
       scheduleRebuild();
       rebuildTools();
     }
-    toast('click to drop a gem — drag to lay a row', 'info');
+    toast('Click the ground to place a gem', 'info');
     void resolveArtwork(gemTool.artwork, undefined, false);
   }
 
@@ -443,7 +442,7 @@ export function createTrickTools(deps: TrickToolsDeps) {
   const addGemBtn = propToolBtn(
     VIEW_ICON.addGem,
     'Add gem',
-    'Click the ground to place a gem, drag to lay a row, or click a placed gem to edit its model and score multiplier.',
+    'Click the ground to place a gem. Click a placed gem to edit its settings.',
     () => armGem(),
   );
   const addSpeedBoostBtn = propToolBtn(

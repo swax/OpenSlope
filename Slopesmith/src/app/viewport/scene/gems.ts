@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Gem, V3 } from '../../../core/doc/types';
+import type { Gem } from '../../../core/doc/types';
 import type { RaceMode } from '../../../core/doc/race';
 import { gemTier, RAW_TO_EDITOR } from '../constants';
 import type { PropAssets } from './prop-assets';
@@ -22,16 +22,15 @@ const GEM_SPIN_RADIANS_PER_SECOND = THREE.MathUtils.degToRad(179.82031 * 1.5);
  * Gem pickups (docs/014): the collectible half of the Tricks layer, one spinning marker per gem, under
  * `stage.worldRoot` in data coords. Markers render the NATIVE tiered crystal (the donor's Gem_TrickMultiplier_*
  * model, registered via setModels) so the editor shows the exact crystal the ISO packer clones; until that
- * geometry lands, a tier-tinted octahedron stands in. Placed by click (one) or drag (a spaced row) — the
- * shell's gem-tool pointer handlers drive `gemLine` / the ghost and call back into `seatGem` / `clearSelection`.
+ * geometry lands, a tier-tinted octahedron stands in. The pointer router updates the placement ghost
+ * and calls back into `seatGem` / `clearSelection`.
  * Reads the shared prop-model geometry cache (`propGeom`) the props layer populates.
  */
 export function createGemsLayer(stage: Stage, assets: PropAssets) {
   const gemGroup = new THREE.Group();
   let gems: Gem[] = [];
   let selectedGem: string | null = null; // the selected gem's stable id (docs/039)
-  let gemArmed = false; // the Gem tool is active: a click drops a gem / a drag a row
-  let gemLine: { start: V3; end: V3 } | null = null; // in-progress drag-to-row (final authored positions)
+  let gemArmed = false;
   let gemGhost: THREE.Group | null = null; // translucent drop preview riding the cursor while armed
   let gemArmOpts: GemArmOptions = { value: 2, height: 2 };
 
@@ -50,14 +49,7 @@ export function createGemsLayer(stage: Stage, assets: PropAssets) {
   ]);
   const gemSelMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x557766 });
 
-  // the faint line drawn while dragging a gem row (data coords)
-  const gemLinePreview = new THREE.Line(
-    new THREE.BufferGeometry(),
-    new THREE.LineBasicMaterial({ color: 0x3fe0d0, transparent: true, opacity: 0.8, depthWrite: false }),
-  );
-
-  /** Arm / disarm the Gem tool: while armed, a props-mode click drops a gem and a drag lays a spaced row,
-   *  with a translucent ghost of the pending tier's crystal riding the cursor at the drop height. */
+  /** Show the pending gem's translucent ghost at the drop height while placement is armed. */
   function setArmed(on: boolean, opts?: GemArmOptions) {
     gemArmed = on;
     if (opts) gemArmOpts = opts;
@@ -87,7 +79,6 @@ export function createGemsLayer(stage: Stage, assets: PropAssets) {
   function setVisible(on: boolean) {
     visible = on;
     applyVisibility();
-    if (!on) gemLinePreview.visible = false;
   }
 
   /** Test setup's native object-set gate. Gems are present only for Showoff; null restores the editor view. */
@@ -269,8 +260,6 @@ export function createGemsLayer(stage: Stage, assets: PropAssets) {
   stage.worldRoot.add(gemGroup); // gem pickups, data coords like the rails (the other half of the trick layer)
   gemMoveHandle.visible = false;
   stage.scene.add(gemMoveHandle); // scene-root anchor, Z negated by hand like the other nodes
-  gemLinePreview.visible = false;
-  stage.worldRoot.add(gemLinePreview);
 
   return {
     get gemGroup() {
@@ -284,15 +273,6 @@ export function createGemsLayer(stage: Stage, assets: PropAssets) {
     },
     get gemArmed() {
       return gemArmed;
-    },
-    get gemLine() {
-      return gemLine;
-    },
-    set gemLine(v: { start: V3; end: V3 } | null) {
-      gemLine = v;
-    },
-    get gemLinePreview() {
-      return gemLinePreview;
     },
     get gemGhost() {
       return gemGhost;

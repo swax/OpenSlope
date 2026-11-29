@@ -594,8 +594,6 @@ export interface ViewportCallbacks {
   ): void;
   /** Gem tool: a click dropped one gem at this final height-adjusted, snapped data-space point. */
   onPlaceGem?(pos: V3): void;
-  /** Gem tool: a drag laid a row between these final height-adjusted, snapped endpoints. */
-  onPlaceGemLine?(a: V3, b: V3): void;
   /** A placed gem was selected (its stable id), or cleared with null. */
   onSelectGem?(id: string | null): void;
   /** A placed gem was dragged to a new data-space position. */

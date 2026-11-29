@@ -318,7 +318,7 @@ export type Store = {
   lineDrawing: boolean; // a prop line is being laid: ground clicks append nodes
   selectedGem: string | null; // id (`gem:NNNN`) of the selected gem, for the same reason
   selectedScreen: string | null; // id (`screen:NNNN`) of the selected video screen (docs/051)
-  gemArmed: boolean; // the Gem tool is active: click drops a gem, drag lays a row
+  gemArmed: boolean; // click terrain to place a gem
   trickTool: 'rail' | 'gem' | null; // which trick sub-tool is active (null = not authoring tricks)
 
   // Mesh-native Create Edge tool. The first click is transient; later clicks commit free edges and continue.
