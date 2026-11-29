@@ -155,6 +155,9 @@ public class ModManagerPackageTests
     [InlineData("out.zip", "--mod-manager", "--patches", "noclip")]
     [InlineData("out.zip", "--mod-manager", "--patches", "hud-text")]
     [InlineData("out.zip", "--mod-manager", "--in-place")]
+    [InlineData("out.zip", "--single-course", "--mod-manager")]
+    [InlineData("out.iso", "--single-course", "--in-place")]
+    [InlineData("missing.iso", "--single-course")]
     [InlineData("out.iso", "--mod-name", "Name")]
     public void IncompatibleOutputOptionsAreRejectedBeforeReadingInputs(string output, params string[] flags)
     {

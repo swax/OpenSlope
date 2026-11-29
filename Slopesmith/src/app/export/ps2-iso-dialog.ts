@@ -19,9 +19,19 @@ export function createPs2IsoExport(getDoc: () => EditDoc, log: (message: string)
   file.type = 'file';
   file.accept = '.iso';
   label.append(labelText, file);
+  const sizeLabel = document.createElement('label');
+  const singleCourse = document.createElement('input');
+  singleCourse.type = 'checkbox';
+  sizeLabel.append(singleCourse, 'Single-course ISO');
+  const sizeHint = document.createElement('p');
+  sizeHint.textContent = 'Keep only this mountain and the files needed to ride it. Select Garibaldi in the game.';
+  sizeHint.hidden = true;
+  singleCourse.onchange = () => {
+    sizeHint.hidden = !singleCourse.checked;
+  };
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
-  element.append(source, label, status);
+  element.append(source, label, sizeLabel, sizeHint, status);
 
   let saved: File | undefined;
   let lookingUp = false;
@@ -70,10 +80,11 @@ export function createPs2IsoExport(getDoc: () => EditDoc, log: (message: string)
     const controller = (active = new AbortController());
     const { signal } = controller;
     file.disabled = true;
+    singleCourse.disabled = true;
     try {
       const map = structuredClone(getDoc());
       const folderName = exportFolderName(map);
-      const filename = `ssx-tricky-${folderName.toLowerCase()}.iso`;
+      const filename = `ssx-tricky-${folderName.toLowerCase()}${singleCourse.checked ? '-single-course' : ''}.iso`;
       status.textContent = 'Preparing the map for Snowknife…';
       const result = await exportMapFolder(map, {
         folderName,
@@ -82,7 +93,11 @@ export function createPs2IsoExport(getDoc: () => EditDoc, log: (message: string)
         async land(folder) {
           signal.throwIfAborted();
           const archive = zipStoreOnly(folderName, folder.files);
-          const result = await repack({ iso, archive }, signal, text => (status.textContent = text));
+          const result = await repack(
+            { iso, archive, singleCourse: singleCourse.checked },
+            signal,
+            text => (status.textContent = text),
+          );
           signal.throwIfAborted();
           downloadBlob(result.output, filename);
           return result.log.join('\n');
@@ -105,6 +120,7 @@ export function createPs2IsoExport(getDoc: () => EditDoc, log: (message: string)
     } finally {
       active = undefined;
       file.disabled = false;
+      singleCourse.disabled = false;
     }
   }
 

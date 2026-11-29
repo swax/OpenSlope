@@ -57,6 +57,8 @@ internal sealed class RepackService
     // listed slot's plan together instead, which is where two courses contending for one bank shows.
     public int RepackMany(string[] args)
     {
+        if (args.Contains("--single-course"))
+        { Log.Error("--single-course is a repack option. Specify one course slot with repack."); return 1; }
         if (!args.Contains("--json")) return RepackMany(args, null);
         if (!args.Contains("--dry-run"))
         { Log.Error("repack-many: --json describes a plan, so it needs --dry-run."); return 1; }
@@ -306,6 +308,10 @@ internal sealed class RepackService
         if (Path.GetFullPath(customDir).Equals(Path.GetFullPath(outIso), StringComparison.OrdinalIgnoreCase))
         { Log.Error("repack output must differ from the input map archive or folder."); return 1; }
         bool modManager = args.Contains("--mod-manager");
+        bool singleCourse = args.Contains("--single-course");
+        if (singleCourse && (modManager || args.Contains("--in-place") ||
+            Path.GetFullPath(iso).Equals(Path.GetFullPath(outIso), StringComparison.OrdinalIgnoreCase)))
+        { Log.Error("--single-course needs a separate output ISO and cannot use --in-place or --mod-manager."); return 1; }
         ModManagerPackage.Metadata? modMetadata = null;
         if (modManager)
         {
@@ -325,6 +331,7 @@ internal sealed class RepackService
         // Inherit the slot but not its prop population - see HideDonorInstances.
         bool bareSlot = args.Contains("--bare-slot");
         var plan = args.Contains("--dry-run") ? new RepackPlan(level, MapArchiveInput.DisplayName(args[4]), textureType2) : null;
+        if (singleCourse) plan?.Note("single-course", $"Only the authored {level} course will be packed on the output disc.");
         var started = System.Diagnostics.Stopwatch.StartNew();
         using var prettyOutput = RepackConsole.NormalizeSharedServiceOutput();
         // Every drop and fallback the pipeline announces is also a line of the plan's Findings section.
@@ -352,7 +359,15 @@ internal sealed class RepackService
             RepackConsole.Section(plan == null ? "Prepare source" : "Inspect source");
             if (textureType2) RepackConsole.Detail("Custom textures: type-2, 8-bit indexed (opt-in)");
             if (soundRate > 0) RepackConsole.Detail($"Custom sounds: converted to {soundRate} Hz (asked for, in place of the bank's own)");
-            if (!modManager && !args.Contains("--in-place") && plan == null)
+            var compact = singleCourse ? new SingleCourseDisc(_iso, iso, level, tmp) : null;
+            string mutableIso = outIso;
+            if (compact != null && plan == null)
+            {
+                RepackConsole.Detail("Preparing single-course disc");
+                compact.Prepare(File.Exists(Path.Combine(customDir, "Music", "track.wav")));
+                mutableIso = compact.Scratch;
+            }
+            else if (!modManager && !args.Contains("--in-place") && plan == null)
             {
                 RepackConsole.Detail("Copying source ISO");
                 File.Copy(iso, outIso, overwrite: true);
@@ -383,7 +398,7 @@ internal sealed class RepackService
                 if (Directory.Exists(Path.Combine(levelDir, d))) CopyDir(Path.Combine(levelDir, d), Path.Combine(work, d));
             string patches = File.ReadAllText(Path.Combine(customDir, "Patches.json"));
             int patchCount = ((JArray)JObject.Parse(patches)["Patches"]!).Count;
-            int terrainCapacity = _elf.EnsureTerrainCapacity(plan != null || modManager ? iso : outIso,
+            int terrainCapacity = _elf.EnsureTerrainCapacity(plan != null || modManager ? iso : mutableIso,
                 patchCount, package, dryRun: plan != null);
             if (terrainCapacity != 0) return terrainCapacity;
             if (TerrainRenderBuffer.RequiredPages(patchCount) > 0)
@@ -816,7 +831,7 @@ internal sealed class RepackService
             // which is why it cannot live in the export, and the bank injection at the end of the pipeline
             // needs the same answer, which is why the map is carried forward rather than recomputed.
             var soundEventRemap = haveAuthoredSounds && !args.Contains("--no-sound-routing")
-                ? CustomSoundRouting.Apply(_iso, modManager ? iso : outIso, level, customDir, work, tmp, donorInstances, soundRate)
+                ? CustomSoundRouting.Apply(_iso, modManager ? iso : mutableIso, level, customDir, work, tmp, donorInstances, soundRate)
                 : new Dictionary<int, int>();
 
             // Type-1/2 ExternalSound records are 0x30 bytes and carry U7..U11, which the fixed intermediate row
@@ -1101,7 +1116,7 @@ internal sealed class RepackService
                 RepackConsole.Detail("Extracting the rebuilt course as loose level files");
                 package.AddCourse(newBig);
             }
-            else
+            else if (compact == null)
             {
                 RepackConsole.Detail("Replacing the rebuilt level archive");
                 _iso.ReplaceFile(outIso, bigInIso, newBig);
@@ -1110,25 +1125,25 @@ internal sealed class RepackService
             // Authored hit sounds: rebuild the level's course bank inside AUDIO.BIG (donor-fill slots the
             // target bank leaves empty, encode custom WAVs into their reserved slots). Non-fatal: a failure
             // keeps the retail banks and the ISO stays playable.
-            try { CourseBankInject.Apply(_iso, modManager ? iso : outIso, level, customDir, work, tmp, soundRate, soundEventRemap, package); }
-            catch (Exception e) when (!modManager)
+            try { CourseBankInject.Apply(_iso, modManager ? iso : mutableIso, level, customDir, work, tmp, soundRate, soundEventRemap, package); }
+            catch (Exception e) when (!modManager && !singleCourse)
             { RepackConsole.Warning($"Authored sound-bank injection failed ({e.Message}) — the ISO keeps the retail banks."); }
 
             // Optional static race track: Slopesmith stages Music/track.wav. Encode it as stereo 36 kHz
             // EA-XA slices in the first PathFinder song's retail short-stream layout; keep its MPF unchanged.
             // Non-fatal for the same reason as custom SFX: geometry packing remains independently useful.
-            try { CustomMusicInject.Apply(_iso, modManager ? iso : outIso, level, customDir, tmp, package); }
-            catch (Exception e) when (!modManager)
+            try { CustomMusicInject.Apply(_iso, modManager ? iso : mutableIso, level, customDir, tmp, package); }
+            catch (Exception e) when (!modManager && !singleCourse)
             { RepackConsole.Warning($"Custom race-music injection failed ({e.Message}) — the ISO keeps its current race music."); }
 
             if (selectedPatches.Noclip)
-            { int rc = _elf.Apply(outIso, "noclip", "noclip-fly-mode", revert: false); if (rc != 0) return rc; }
+            { int rc = _elf.Apply(mutableIso, "noclip", "noclip-fly-mode", revert: false); if (rc != 0) return rc; }
             // One flag does both halves on purpose: the patch is inert without the nodes and the nodes are
             // inert without the patch, so letting them be selected separately would only make it possible to
             // build an image that quietly shows nothing.
             if (selectedPatches.HudText)
-            { int rc = _elf.Apply(outIso, "debug-text", "debug-text", revert: false); if (rc != 0) return rc; }
-            if (!modManager && !args.Contains("--no-skycolor"))
+            { int rc = _elf.Apply(mutableIso, "debug-text", "debug-text", revert: false); if (rc != 0) return rc; }
+            if (!modManager && !singleCourse && !args.Contains("--no-skycolor"))
             {
                 string? top = SkyTopColor(customDir);
                 if (top != null)
@@ -1138,6 +1153,7 @@ internal sealed class RepackService
                 }
             }
             if (package != null) package.Write(outIso);
+            compact?.Write(outIso, newBig);
             if (!args.Contains("--in-place"))
                 RepackConsole.Success(modManager ? $"Packaged {level} for SSX Mod Manager" : $"Repacked {level}", outIso, started.Elapsed);
             return 0;

@@ -31,9 +31,12 @@ export function snowknifeBuildCommands(
 ) {
   const source = paths.archive ?? paths.exportDir;
   const repack = ['snowknife', 'repack', 'ssx-tricky.iso', DISC_SLOT, arg(paths.levelData), arg(source)];
+  const image = (suffix: string) =>
+    `${repack.join(' ')} ${arg(`ssx-tricky-${name.toLowerCase()}${suffix}.iso`)} --texture-type2 --bare-slot --no-skycolor`;
   return {
     prepare: `snowknife import ssx-tricky.iso ${DISC_SLOT} ${arg(paths.levelData)}`,
-    iso: `${repack.join(' ')} ${arg(`ssx-tricky-${name.toLowerCase()}.iso`)} --texture-type2 --bare-slot --no-skycolor`,
+    iso: image(''),
+    singleCourse: `${image('-single-course')} --single-course`,
     modManager: `${repack.join(' ')} ${arg(`${name.toLowerCase()}.zip`)} --mod-manager --texture-type2 --bare-slot`,
   };
 }
@@ -137,6 +140,14 @@ export function discRecipeFiles(name: string, paths: DiscRecipePaths): { files: 
     'This command passes `--no-skycolor` and selects no optional executable feature. Dense courses receive',
     'the required terrain-buffer fix automatically. The course data is replaced in the new image; the clean',
     'source image is read only.',
+    '',
+    '## Build a single-course ISO',
+    '',
+    'Choose Garibaldi in the retail menu to ride this smaller image. It contains only this map.',
+    '',
+    '```',
+    commands.singleCourse,
+    '```',
     '',
     '## Package for SSX Mod Manager',
     '',

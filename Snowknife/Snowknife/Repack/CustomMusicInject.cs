@@ -115,25 +115,11 @@ internal static class CustomMusicInject
 
         string mapText = File.ReadAllText(mapInfPath);
         string infText = File.ReadAllText(musicInfPath);
-        var map = MusicExporter.ParseInf(mapText);
-        var inf = MusicExporter.ParseInf(infText);
-        string? mapSection = map.Keys.FirstOrDefault(k =>
-            k.StartsWith(level, StringComparison.OrdinalIgnoreCase) ||
-            level.StartsWith(k, StringComparison.OrdinalIgnoreCase));
-        if (mapSection == null) throw new InvalidDataException($"MUSICMAP.INF has no course section for {level}");
-        string? shortName = map[mapSection].FirstOrDefault(e =>
-            e.Key.Equals("SONG", StringComparison.OrdinalIgnoreCase)).Value;
-        if (string.IsNullOrWhiteSpace(shortName))
-            throw new InvalidDataException($"MUSICMAP.INF [{mapSection}] has no SONG");
-
-        string? songSection = inf.Keys.FirstOrDefault(k => k.Contains(shortName, StringComparison.OrdinalIgnoreCase));
-        if (songSection == null) throw new InvalidDataException($"MUSIC.INF has no song matching {shortName}");
-        var song = inf[songSection];
+        var (mapSection, shortName, songSection, song) = LeadSong(level, mapText, infText);
         string? mpfName = song.FirstOrDefault(e => e.Key.Equals("PATHDATA", StringComparison.OrdinalIgnoreCase)).Value;
         string? musName = song.FirstOrDefault(e => e.Key.Equals("MUSDATA", StringComparison.OrdinalIgnoreCase)).Value;
         if (string.IsNullOrWhiteSpace(mpfName) || string.IsNullOrWhiteSpace(musName))
             throw new InvalidDataException($"MUSIC.INF [{songSection}] lacks PATHDATA/MUSDATA");
-
         var (_, donorMpf) = BigfRebuilder.ReadMember(musicBigPath, mpfName);
         var (_, donorMus) = BigfRebuilder.ReadMember(musicBigPath, musName);
         var (pcm, sourceRate, sourceChannels) = ReadAndResampleWav(wavPath);
@@ -443,6 +429,26 @@ internal static class CustomMusicInject
         }
         double snr = noise == 0 ? double.PositiveInfinity : 10 * Math.Log10(signal / noise);
         Log.Info($"  EA-XA encode verified: {encoded.Length:N0} bytes, {snr:0.0} dB round-trip SNR.");
+    }
+
+    internal static (string Section, string Name, string SongSection, List<(string Key, string Value)> Entries)
+        LeadSong(string level, string mapText, string infText)
+    {
+        var map = MusicExporter.ParseInf(mapText);
+        var inf = MusicExporter.ParseInf(infText);
+        string? mapSection = map.Keys.FirstOrDefault(k =>
+            k.StartsWith(level, StringComparison.OrdinalIgnoreCase) ||
+            level.StartsWith(k, StringComparison.OrdinalIgnoreCase));
+        if (mapSection == null) throw new InvalidDataException($"MUSICMAP.INF has no course section for {level}");
+        string? shortName = map[mapSection].FirstOrDefault(e =>
+            e.Key.Equals("SONG", StringComparison.OrdinalIgnoreCase)).Value;
+        if (string.IsNullOrWhiteSpace(shortName))
+            throw new InvalidDataException($"MUSICMAP.INF [{mapSection}] has no SONG");
+
+        string? songSection = inf.Keys.FirstOrDefault(k => k.Contains(shortName, StringComparison.OrdinalIgnoreCase));
+        if (songSection == null) throw new InvalidDataException($"MUSIC.INF has no song matching {shortName}");
+        var song = inf[songSection];
+        return (mapSection, shortName, songSection, song);
     }
 
     private static string RestrictPlaylist(string text, string section, string song)

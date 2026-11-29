@@ -75,11 +75,26 @@ The positional arguments are:
 
 `repack` performs the full pipeline: it reads the target archive from the ISO, overlays the authored data, resolves textures, rebuilds the PBD and world grid, regenerates dependent members when required, assembles a replacement BIG, and writes it into the new image.
 
+## Build a single-course ISO
+
+In Slopesmith choose **File → Export… → Build PS2 ISO**, check **Single-course ISO**, and build. Open the downloaded ISO in PCSX2 and choose **Garibaldi** in the retail course selector.
+
+For a local Snowknife build, use the same map ZIP and imported slot you would use for a full ISO.
+
+```powershell
+snowknife repack ssx-tricky.iso GARI Maps/TRICKY_GARI MyMountain.snowknife.zip my-mountain-single-course.iso --single-course --texture-type2 --bare-slot
+```
+
+Snowknife reads donor assets from the source disc before packing the authored course. The output keeps the boot files, front end, riders, gameplay effects, and any music or sounds the map supplies. It drops the other courses, retail soundtrack, streamed commentary, and bonus videos. The retail menu still lists its usual venues. Choose the slot used at export. For a fresh profile, Garibaldi is available immediately in Single Event.
+
+Minimization uses disc data and skips the sky-colour executable patch. An ordinary course can use the original executable byte-for-byte. Dense terrain still receives Snowknife’s existing capacity fix, and explicitly requested inspection patches still apply.
+
 ## Common options
 
 | Option | Effect |
 |---|---|
 | `--dry-run` | Run the plan without producing the output ISO |
+| `--single-course` | Pack a small ISO with only the selected playable course |
 | `--mod-manager` | Write a mod-manager ZIP instead of an ISO; requires Tricky NTSC-U PS2 |
 | `--mod-name <text>` / `--mod-author <text>` / `--mod-version <text>` | Package metadata; used with `--mod-manager` |
 | `--json` | Emit the dry-run record as JSON on stdout |

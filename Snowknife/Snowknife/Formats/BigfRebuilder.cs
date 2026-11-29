@@ -43,6 +43,18 @@ internal static class BigfRebuilder
             resolved[hits[0].Path] = data;
         }
 
+        Write(input, outputPath, entries, resolved);
+    }
+
+    // Seek over discarded streams on the source disc. Speech and music each exceed 400 MB.
+    internal static void SelectMembers(Stream input, string outputPath, Func<string, bool> keep)
+    {
+        var entries = ReadTable(input).Where(entry => keep(BigfPaths.FileName(entry.Path))).ToList();
+        Write(input, outputPath, entries, new Dictionary<string, byte[]>());
+    }
+
+    private static void Write(Stream input, string outputPath, List<Entry> entries, Dictionary<string, byte[]> resolved)
+    {
         int headerSize = 16 + entries.Sum(e => 8 + System.Text.Encoding.ASCII.GetByteCount(e.Path) + 1);
         var offsets = new long[entries.Count];
         long cursor = headerSize;
@@ -89,10 +101,9 @@ internal static class BigfRebuilder
             while (left > 0)
             {
                 int take = (int)Math.Min(left, buffer.Length);
-                int read = input.Read(buffer, 0, take);
-                if (read != take) throw new EndOfStreamException($"truncated BIGF member {entries[i].Path}");
-                output.Write(buffer, 0, read);
-                left -= read;
+                input.ReadExactly(buffer, 0, take);
+                output.Write(buffer, 0, take);
+                left -= take;
             }
         }
         output.SetLength(cursor);
