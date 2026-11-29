@@ -580,20 +580,22 @@ function buildLightsJson(sun: SunLight, rawMin: V3, rawMax: V3, signLights: Plac
     };
   });
   return {
+    // The Xbox renderer uses slot 0 for ambient and slot 1 for the sun on every prop. Snowknife
+    // builds the light lists in the spatial grid from this same ordering.
     Lights: [
-      {
-        LightName: 'Slopesmith Sun',
-        Type: 0,
-        Colour: [st[0] * sun.sun, st[1] * sun.sun, st[2] * sun.sun],
-        Direction: dir,
-        Position: center,
-        ...common,
-      },
       {
         LightName: 'Slopesmith Ambient',
         Type: 3,
         Colour: [sk[0] * sun.ambient, sk[1] * sun.ambient, sk[2] * sun.ambient],
         Direction: [1, 0, 0],
+        Position: center,
+        ...common,
+      },
+      {
+        LightName: 'Slopesmith Sun',
+        Type: 0,
+        Colour: [st[0] * sun.sun, st[1] * sun.sun, st[2] * sun.sun],
+        Direction: dir,
         Position: center,
         ...common,
       },

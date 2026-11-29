@@ -159,6 +159,10 @@ console.log('\n== SpriteRes carries an authored glint out of the editor ==');
   // it cheap and leaves the light records (the point of the check) untouched.
   const files = buildMountainLevel(doc, authoredFreeLights(doc.lights));
   const written = JSON.parse(files.text['Lights.json']) as { Lights: { LightName: string; SpriteRes: number }[] };
+  check(
+    written.Lights.map(light => light.LightName).join(',') === 'Slopesmith Ambient,Slopesmith Sun,flare,plain',
+    'export puts ambient and sun in the engine slots before the authored local lights',
+  );
   const byName = new Map(written.Lights.map(l => [l.LightName, l.SpriteRes]));
   check(byName.get('flare') === 32, `the glinting light exports SpriteRes 32 (got ${byName.get('flare')})`);
   check(byName.get('plain') === 0, "a light with no glint exports 0 — Snowknife's gate then skips it");
