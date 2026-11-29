@@ -77,6 +77,12 @@ The positional arguments are:
 
 ## Build a single-course ISO
 
+Full and single-course US and European ISOs show the custom map's credits when you highlight its
+retail slot in **Select Venue**. The slot heading keeps its retail name. The help line shows the
+title, author and description, and the loading screen shows the title. For the game's display,
+Snowknife fits the title and author to 32 characters each and the combined line to 120 characters.
+The full text travels in the bundle manifest.
+
 In Slopesmith choose **File → Export… → Build PS2 ISO**, check **Single-course ISO**, and build. Open the downloaded ISO in PCSX2 and choose **Garibaldi** in the retail course selector.
 
 For a local Snowknife build, use the same map ZIP and imported slot you would use for a full ISO.

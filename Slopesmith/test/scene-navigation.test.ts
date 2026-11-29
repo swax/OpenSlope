@@ -11,18 +11,23 @@ import {
 } from '../src/app/ui/chrome/scene-navigation';
 import { check, failures } from './check';
 
-const categories: SceneSel[] = ['info', 'lighting', 'godrays', 'sound', 'skybox', 'course', 'aiPaths', 'camera'];
+const categories: SceneSel[] = [
+  'mapDetails',
+  'info',
+  'lighting',
+  'godrays',
+  'sound',
+  'skybox',
+  'course',
+  'aiPaths',
+  'camera',
+];
 for (const category of categories) {
   const visible = sceneFolderVisibility(category, false);
   const active = (Object.entries(visible) as Array<[keyof typeof visible, boolean]>)
     .filter(([key, on]) => key !== 'selection' && on)
     .map(([key]) => key);
-  check(
-    active.length === 1 && active[0] === category,
-    category === 'info'
-      ? 'Reference selects exactly its reference-mountain picker'
-      : `${category} selects exactly its Mountain / Reference folder pair`,
-  );
+  check(active.length === 1 && active[0] === category, `${category} selects its own Scene controls`);
 }
 
 check(

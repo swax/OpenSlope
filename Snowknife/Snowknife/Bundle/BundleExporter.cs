@@ -27,9 +27,13 @@ public static class BundleExporter
         if (Directory.Exists(bundleDir)) Directory.Delete(bundleDir, recursive: true);
         Directory.CreateDirectory(bundleDir);
 
+        var authored = Repack.SlopesmithExport.Load(levelDir);
         var manifest = new BundleManifest
         {
             Level = levelName.ToLowerInvariant(),
+            Title = authored?.Title,
+            Author = authored?.Author,
+            Description = authored?.Description,
             Provenance = ContentProvenance.Read(levelDir),
         };
         Log.Info($"Content provenance: {manifest.Provenance.PublicDistribution}"

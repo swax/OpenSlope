@@ -42,7 +42,7 @@ internal sealed class SingleCourseDisc(IsoService iso, string source, string lev
     {
         using var src = File.OpenRead(source);
         string? boot = iso.ReadBootExecutableName(src);
-        if (boot is not ("SLUS_203.26" or "SLES_505.45"))
+        if (boot is null || !TrickyDiscTargets.Languages.ContainsKey(boot))
             throw new InvalidDataException("Single-course export needs a US or European SSX Tricky PS2 disc.");
         using var cd = iso.OpenIso(src);
         using var image = new Image();
@@ -60,7 +60,7 @@ internal sealed class SingleCourseDisc(IsoService iso, string source, string lev
         image.Builder.Build(Scratch);
     }
 
-    public void Write(string output, string courseArchive)
+    public void Write(string output, string courseArchive, IReadOnlyDictionary<string, string>? menuFiles = null)
     {
         using var src = File.OpenRead(source);
         using var cd = iso.OpenIso(src);
@@ -80,6 +80,8 @@ internal sealed class SingleCourseDisc(IsoService iso, string source, string lev
         replacements[@"DATA\CONFIG\SPEECH.INF"] = () => new MemoryStream("# No commentary streams on this disc.\r\n"u8.ToArray());
         replacements[@"DATA\CONFIG\INTROMUS.INF"] = () => new MemoryStream("# No stock race intro.\r\n"u8.ToArray());
         replacements[$@"DATA\MODELS\{level}.BIG"] = () => File.OpenRead(courseArchive);
+        if (menuFiles != null)
+            foreach (var (path, file) in menuFiles) replacements[path] = () => File.OpenRead(file);
         // The retail selector opens each highlighted venue's preview while navigating to the target.
         // Its SSSF frames are independently decodable, so one frame per venue is sufficient.
         foreach (var video in cd.GetDirectoryInfo(@"DATA\VIDEO").GetFiles())

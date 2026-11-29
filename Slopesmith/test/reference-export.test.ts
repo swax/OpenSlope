@@ -101,6 +101,10 @@ try {
 
   const manifest = await readSlopesmithExportManifest(out);
   check(existsSync(join(out, SLOPESMITH_EXPORT_MANIFEST)), 'an export writes Slopesmith.json');
+  check(
+    manifest?.title === doc.name && manifest.author === '' && manifest.description === '',
+    'legacy mountains export under their own name with empty credits',
+  );
   // How a map is RACED can only travel in the sidecar: retail decides both numbers by the disc slot, so no
   // native file has a field for either (core/doc/race). A mountain that set neither says neither, and inherits
   // whatever slot it is packed onto.
@@ -111,12 +115,22 @@ try {
 
   const raced = defaultMountain();
   raced.name = 'RACED_REF';
+  raced.title = 'Glacier Ridge';
+  raced.author = 'Ada & Renée';
+  raced.description = 'Follow the blue gates.';
   raced.laps = 3;
   raced.showoffSeconds = 150;
   raced.boardSound = { enabled: false, volume: 0.35, glide: 0.4, carve: 0.5, transients: 0.6, cues: 0.7 };
   const racedOut = join(root, raced.name);
   await exportLevel(raced, { outDir: racedOut, lighting: false });
   const racedManifest = await readSlopesmithExportManifest(racedOut);
+  check(
+    racedManifest?.level === raced.name &&
+      racedManifest.title === raced.title &&
+      racedManifest.author === raced.author &&
+      racedManifest.description === raced.description,
+    'map credits survive the export independently of its folder name',
+  );
   check(
     racedManifest?.laps === 3 && racedManifest?.showoffSeconds === 150,
     'an authored lap count and showoff clock ride out in Slopesmith.json for snowknife to prefer',

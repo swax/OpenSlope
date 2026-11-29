@@ -25,6 +25,12 @@ carries the invocation: `Repack.md` spells out `texture-plan`, `repack --dry-run
 `repack-many.json` is the same build in `repack-many`'s manifest schema, already naming this export and
 selecting retail-shaped type-2 pages so a prop-heavy build does not cross the measured type-5 GS-VRAM edge.
 
+Under **Scene → Map Details**, set the title, author and description. A blank title uses the
+project name. The Snowknife ZIP carries these strings as `title`, `author` and `description` in
+`Slopesmith.json`. Running `snowknife gltf` writes their full text to the top-level `Title`, `Author`
+and `Description` fields of `gltf/manifest.json`. Consumers can continue using `Level` as the map ID
+and fall back to it for older bundles.
+
 | File | Status for the bake | Slopesmith writes |
 |---|---|---|
 | `Patches.json` | **required** | one record per grid cell |

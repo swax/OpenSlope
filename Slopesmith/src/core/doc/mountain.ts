@@ -276,6 +276,9 @@ export function meshFromNet(net: GridNet, meta: Omit<MountainMeta, 'kind' | 'spa
   };
   const {
     name,
+    title,
+    author,
+    description,
     course,
     baseSurface,
     props,
@@ -302,6 +305,9 @@ export function meshFromNet(net: GridNet, meta: Omit<MountainMeta, 'kind' | 'spa
     kind: 'mountain',
     version: 5,
     name,
+    ...(title && { title }),
+    ...(author && { author }),
+    ...(description && { description }),
     spacing: net.spacing,
     course,
     baseSurface,
@@ -1729,6 +1735,10 @@ export function migrateMountain(raw: unknown): QuadMeshDoc {
   const d = raw as Record<string, unknown>;
   if (!d || typeof d !== 'object') return defaultMountain();
 
+  for (const field of ['title', 'author', 'description']) {
+    if (typeof d[field] !== 'string') delete d[field];
+  }
+
   // the document form: pass through, just settle its run.
   if (Array.isArray(d.vertices) && Array.isArray(d.quads)) {
     const doc = raw as QuadMeshDoc;
@@ -1917,6 +1927,9 @@ export function migrateMountain(raw: unknown): QuadMeshDoc {
     ensurePropLineIds(propLines);
     return {
       name: typeof d.name === 'string' ? d.name : 'MOUNTAIN01',
+      ...(typeof d.title === 'string' && { title: d.title }),
+      ...(typeof d.author === 'string' && { author: d.author }),
+      ...(typeof d.description === 'string' && { description: d.description }),
       course,
       baseSurface,
       props,

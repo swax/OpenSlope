@@ -60,8 +60,8 @@ export type { SceneSel } from './scene-navigation';
 
 /**
  * The Scene-mode toolbox (right dock): a small category launcher above one focused comparison at a time.
- * Reference is the landing view; each focused section switches between Mountain and Reference below shared
- * controls. Escape returns from any focused category to Reference, mirroring the
+ * Reference is the landing view. Map Details edits the authored map. Comparison sections switch between
+ * Mountain and Reference below shared controls. Escape returns from any focused category to Reference, mirroring the
  * way a selected Edit detail returns to its launcher.
  * rebuildTools swaps this whole block in/out per mode, so there's one panel and no per-mode gating here.
  *
@@ -197,6 +197,39 @@ export function createScenePanel(deps: ScenePanelDeps) {
     sharedHost: cameraPreviewFolder.$children,
     getSpace: getSceneTarget,
   });
+  const mapDetailsFolder = sceneGui.addFolder(mountainName());
+  const mapDetailInputs = (
+    [
+      ['title', 'Title'],
+      ['author', 'Author'],
+      ['description', 'Description'],
+    ] as const
+  ).map(([field, caption]) => {
+    const label = document.createElement('label');
+    label.className = 'sp-map-detail-field';
+    const input = field === 'description' ? document.createElement('textarea') : document.createElement('input');
+    if (field === 'description') input.setAttribute('rows', '3');
+    label.append(caption, input);
+    mapDetailsFolder.$children.appendChild(label);
+    input.onchange = () => {
+      const doc = getDoc();
+      const value = input.value.trim();
+      input.value = value;
+      if (value === (doc[field] ?? '')) return;
+      if (value) doc[field] = value;
+      else delete doc[field];
+      scheduleRebuild();
+    };
+    return { field, input };
+  });
+  function refreshMapDetails(before?: EditDoc) {
+    const doc = getDoc();
+    mapDetailsFolder.title(mountainName());
+    for (const { field, input } of mapDetailInputs) {
+      if (field === 'title') input.placeholder = doc.name;
+      if (!before || before[field] !== doc[field]) input.value = doc[field] ?? '';
+    }
+  }
   const refFolder = sceneGui.addFolder('Reference'); // landing view: read-only comparison picker
   const sunFolder = sceneGui.addFolder(mountainName()); // Lighting: authored sun
   const lightFolder = sceneGui.addFolder(referenceHeader()); // Lighting: recovered reference study
@@ -292,6 +325,7 @@ export function createScenePanel(deps: ScenePanelDeps) {
     lightingPreviewFolder,
     sharedSoundFolder,
     cameraPreviewFolder,
+    mapDetailsFolder,
     refFolder,
     sunFolder,
     lightFolder,
@@ -318,6 +352,12 @@ export function createScenePanel(deps: ScenePanelDeps) {
     icon: string;
     title: string | (() => string);
   }> = [
+    {
+      value: 'mapDetails',
+      label: 'Map Details',
+      icon: '✎',
+      title: 'Edit the title, author and description used in map exports.',
+    },
     {
       value: 'info',
       label: referenceHeader,
@@ -428,7 +468,7 @@ export function createScenePanel(deps: ScenePanelDeps) {
     const visible = sceneFolderVisibility(sceneSel, getSelected() !== null || getSelectedKnots().length > 0);
     const mountain = getSceneTarget() === 'authored';
     const reference = !mountain;
-    targetRow.hidden = visible.info;
+    targetRow.hidden = visible.info || visible.mapDetails;
     targets.refresh();
     coursePreviewFolder.show(visible.course);
     aiPreviewFolder.show(visible.aiPaths);
@@ -437,6 +477,7 @@ export function createScenePanel(deps: ScenePanelDeps) {
     cameraPreviewFolder.show(visible.camera);
     cameraFolder.title(mountain ? mountainName() : referenceHeader());
     cameraFolder.show(visible.camera);
+    mapDetailsFolder.show(visible.mapDetails);
     refFolder.show(visible.info);
     sunFolder.show(visible.lighting && mountain);
     lightFolder.show(visible.lighting && reference);
@@ -530,6 +571,7 @@ export function createScenePanel(deps: ScenePanelDeps) {
   function rebuildScene() {
     for (const folder of [sunFolder, godRayFolder, soundFolder, skyFolder, courseFolder]) folder.title(mountainName());
     void buildSoundDetail();
+    refreshMapDetails();
     buildCourseDetail();
     aiPathInspector.rebuild();
     buildAuthoredAiPaths();
@@ -597,6 +639,7 @@ export function createScenePanel(deps: ScenePanelDeps) {
       for (const folder of [sunFolder, godRayFolder, soundFolder, skyFolder, courseFolder])
         folder.title(mountainName());
     if (sound(before) !== sound(doc)) void buildSoundDetail();
+    refreshMapDetails(before);
     if (course(before) !== course(doc)) buildCourseDetail();
     if (canonicalJson([before.aiPaths, before.autoAiPaths]) !== canonicalJson([doc.aiPaths, doc.autoAiPaths]))
       buildAuthoredAiPaths();

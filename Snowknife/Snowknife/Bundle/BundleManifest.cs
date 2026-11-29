@@ -17,6 +17,9 @@ public sealed class BundleManifest
 {
     public int BundleVersion { get; set; } = 3;
     public string Level { get; set; } = "";
+    public string? Title { get; set; }
+    public string? Author { get; set; }
+    public string? Description { get; set; }
     public ProvenanceInfo? Provenance { get; set; }
     public SpaceInfo Space { get; set; } = new();
     public RecenterInfo Recenter { get; set; } = new();

@@ -526,6 +526,28 @@ body.os-xr-editing .pl-head {
 #dock-right .sp-scene-gui .sp-scene-card > .lil-title::before {
   display: none;
 }
+.sp-map-detail-field {
+  display: grid;
+  gap: 4px;
+  margin: 6px var(--padding) 9px;
+}
+.sp-map-detail-field :is(input, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 5px 7px;
+  color: #eaf6ff;
+  background: #102333;
+  border: 1px solid #34506b;
+  border-radius: 3px;
+  font: inherit;
+}
+.sp-map-detail-field textarea {
+  resize: vertical;
+  min-height: 3.5em;
+}
+.sp-map-detail-field :focus-visible {
+  outline: 1px solid #88c7ed;
+}
 /* Shared controls stay above the Mountain / Reference detail switch. */
 #dock-right .sp-scene-target {
   padding: 6px var(--padding);

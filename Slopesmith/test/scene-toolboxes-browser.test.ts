@@ -63,6 +63,26 @@ try {
   };
   assert(await category('Reference: Garibaldi').count());
   assert(!(await targets.isVisible()), 'The reference picker does not show the detail switch');
+  await category('Map Details').click();
+  assert(!(await targets.isVisible()));
+  await page.getByLabel('Title', { exact: true }).fill('Glacier Ridge');
+  await page.getByLabel('Author', { exact: true }).fill('Ada');
+  const description = page.getByLabel('Description', { exact: true });
+  await description.fill('Follow the blue gates through the trees.');
+  await category('Course').click();
+  assert(!(await description.isVisible()));
+  await category('Map Details').click();
+  assert.deepEqual(await page.evaluate(() => (window as any).sceneToolboxes.state().credits), [
+    'Glacier Ridge',
+    'Ada',
+    'Follow the blue gates through the trees.',
+  ]);
+  mkdirSync(new URL('../../temp', import.meta.url), { recursive: true });
+  await page.mouse.move(880, 1080);
+  await page.locator('#dock-right').screenshot({
+    path: fileURLToPath(new URL('../../temp/scene-map-details.png', import.meta.url)),
+    animations: 'disabled',
+  });
   for (const [name, common] of [
     ['Course', 'Overlays'],
     ['AI Paths', 'Display'],
@@ -77,12 +97,11 @@ try {
     await choose('Reference');
     await beforeSwitch(`.sp-scene-card:visible:has(> .lil-title:text-is("${common}"))`);
   }
-  mkdirSync(new URL('../../temp', import.meta.url), { recursive: true });
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.mouse.move(880, 1080);
   await page.screenshot({ path: fileURLToPath(new URL('../../temp/scene-toolboxes.png', import.meta.url)) });
   assert.deepEqual(errors, []);
-  console.log('PASS: real Scene toolbox layout keeps shared controls above all seven Mountain/Reference switches');
+  console.log('PASS: Map Details edits and the layout of all seven Mountain/Reference comparisons');
 } finally {
   await browser.close();
 }

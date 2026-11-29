@@ -9,6 +9,9 @@
   "properties": {
     "BundleVersion": { "const": 3 },
     "Level": { "type": "string", "minLength": 1 },
+    "Title": { "type": "string" },
+    "Author": { "type": "string" },
+    "Description": { "type": "string" },
     "Provenance": { "$ref": "#/$defs/provenance" },
     "Space": { "$ref": "#/$defs/space" },
     "Recenter": { "$ref": "#/$defs/recenter" },

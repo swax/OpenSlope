@@ -1,5 +1,6 @@
-/** The Scene toolbox's focused comparison categories. `info` is the Reference landing view. */
-export type SceneSel = 'info' | 'lighting' | 'godrays' | 'sound' | 'skybox' | 'course' | 'aiPaths' | 'camera';
+/** The Scene toolbox categories. `info` is the Reference landing view. */
+export type SceneSel =
+  'mapDetails' | 'info' | 'lighting' | 'godrays' | 'sound' | 'skybox' | 'course' | 'aiPaths' | 'camera';
 export type SceneTarget = 'authored' | 'reference';
 
 export type SceneBoundsVisibility = {
@@ -8,6 +9,7 @@ export type SceneBoundsVisibility = {
 };
 
 export type SceneFolderVisibility = {
+  mapDetails: boolean;
   info: boolean;
   lighting: boolean;
   godrays: boolean;
@@ -19,9 +21,10 @@ export type SceneFolderVisibility = {
   camera: boolean;
 };
 
-/** One category owns exactly one Mountain / Reference folder pair; Course may add a selected-knot card. */
+/** Each category shows its own controls. Course can also show the selected knot. */
 export function sceneFolderVisibility(selected: SceneSel, hasCourseSelection: boolean): SceneFolderVisibility {
   return {
+    mapDetails: selected === 'mapDetails',
     info: selected === 'info',
     lighting: selected === 'lighting',
     godrays: selected === 'godrays',

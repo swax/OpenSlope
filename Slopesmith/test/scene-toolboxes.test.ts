@@ -26,7 +26,39 @@ try {
     button.click();
   };
   const cameraX = () => document.querySelector<HTMLInputElement>('[aria-label="Camera position X"]')!;
-  assert(category('Reference: Garibaldi'));
+  const details = category('Map Details');
+  assert.equal(details.nextElementSibling, category('Reference: Garibaldi'));
+  details.click();
+  assert.equal(state().category, 'mapDetails');
+  assert.deepEqual(state().cards, ['Alpine']);
+  assert(targets.parentElement!.hidden);
+  const fields = [
+    ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('.sp-map-detail-field :is(input, textarea)'),
+  ];
+  assert.deepEqual(
+    fields.map(input => input.labels![0].textContent),
+    ['Title', 'Author', 'Description'],
+  );
+  const [title, author, description] = fields;
+  assert.equal(title.placeholder, 'Alpine');
+  assert.equal(description.tagName, 'TEXTAREA');
+  const edit = (input: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    input.value = value;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  edit(title, 'Glacier Ridge');
+  edit(author, 'Ada');
+  edit(description, 'Follow the gates.\nWatch the trees.');
+  assert.deepEqual(state().credits, ['Glacier Ridge', 'Ada', 'Follow the gates.\nWatch the trees.']);
+  author.value = 'Draft credit';
+  toolbox.syncTitle('Summit Run');
+  assert.equal(title.value, 'Summit Run');
+  assert.equal(author.value, 'Draft credit', 'an incoming title change preserves the in-progress author edit');
+  edit(author, 'Draft credit');
+  edit(title, '  ');
+  assert.equal(state().credits[0], undefined);
+  assert.equal(title.value, '');
+  assert.equal(title.placeholder, 'Alpine');
   for (const name of ['Course', 'AI Paths', 'Sound', 'Lighting', 'Skybox', 'God Rays', 'Camera']) {
     category(name).click();
     assert.equal(state().target, 'authored');
