@@ -11,6 +11,7 @@ import {
 } from '../../core/project/transfer';
 import { crc32 } from '../export/crc32';
 import { zipStoreOnly } from '../export/zip';
+import { DEFAULT_MAP_VERSION, isMapImage } from '../../core/doc/map-media';
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -26,6 +27,8 @@ export interface MountainArchiveDownload {
 export interface MountainArchiveOptions {
   filenameStem?: string;
   checkpoint?: boolean;
+  projectId?: string;
+  exportDate?: string;
 }
 
 const filenameStem = (name: string): string =>
@@ -94,10 +97,26 @@ export function createMountainArchive(
     files.set(file, bytes);
     return { ...asset, hash: asset.hash.toLowerCase(), file };
   });
+  const textureFiles = new Map(
+    assets.filter(asset => asset.kind === 'texture').map(asset => [asset.name.toLowerCase(), asset.file]),
+  );
+  const imagePath = (ref: string | undefined) =>
+    isMapImage(ref) ? textureFiles.get(ref.slice('Custom/'.length).toLowerCase()) : undefined;
+  const doc = bundle.document;
+  const titleImage = imagePath(doc.titleImage);
+  const screenshots = (doc.screenshots ?? []).map(imagePath).filter((path): path is string => path !== undefined);
   const manifest: MountainArchiveManifest = {
     kind: 'slopesmith-mountain',
     schema: MOUNTAIN_ARCHIVE_SCHEMA,
     name: bundle.name || bundle.document.name || root,
+    title: doc.title?.trim() || doc.name.trim() || root,
+    ...(doc.author?.trim() && { author: doc.author.trim() }),
+    ...(doc.description?.trim() && { description: doc.description.trim() }),
+    ...(options.projectId && { projectId: options.projectId }),
+    version: doc.mapVersion?.trim() || DEFAULT_MAP_VERSION,
+    exportDate: options.exportDate ?? bundle.takenAt,
+    ...(titleImage && { titleImage }),
+    ...(screenshots.length > 0 && { screenshots }),
     revision: bundle.revision,
     takenAt: bundle.takenAt,
     document: 'mountain.slope.json',

@@ -3,6 +3,7 @@ import type { EditDoc } from '../doc/doc-edit';
 import { AUTHORED_MODEL_LEVEL } from '../doc/models';
 import { IMPORTED_PROP_LEVEL } from '../props/imported';
 import { behaviourRecords } from '../props/defaults';
+import { mapImageRefs, type MapReleaseMetadata } from '../doc/map-media';
 
 export const SLOPESMITH_EXPORT_MANIFEST = 'Slopesmith.json';
 export const SLOPESMITH_EXPORT_SCHEMA = 1;
@@ -34,7 +35,7 @@ export interface SlopesmithTextureSource {
  *  sidecar retains which extracted map supplied it — for `repack`, which decides the page's disc treatment
  *  from it, and for reopening the folder as a reference (docs/036). It carries the patch identity the same
  *  file cannot hold either. */
-export interface SlopesmithExportManifest {
+export interface SlopesmithExportManifest extends MapReleaseMetadata {
   schema: 1;
   kind: 'slopesmith-export';
   level: string;
@@ -131,6 +132,7 @@ export function classifyExportProvenance(
     if (doc.skybox.source.kind === 'custom') supplied.add('user-sky');
   }
   if (typeof doc.raceMusic === 'string') supplied.add('user-music');
+  if (mapImageRefs(doc).length) supplied.add('user-map-image');
 
   const reasons = [...retail, ...supplied].sort();
   const retailDerived = retail.size > 0;

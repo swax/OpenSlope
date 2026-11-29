@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { chromiumExecutable } from './browser-test-support';
+import { encodePng } from '../src/server/routes/png';
 
 const bundle = await build({
   entryPoints: [fileURLToPath(new URL('./scene-toolboxes.fixture.ts', import.meta.url))],
@@ -43,13 +44,22 @@ try {
   const css = ['base', 'dock', 'toolbar']
     .map(name => readFileSync(new URL(`../src/app/styles/${name}.css`, import.meta.url), 'utf8'))
     .join('\n');
-  await page.route('http://scene.test/**', route =>
-    route.fulfill(
-      new URL(route.request().url()).pathname.startsWith('/api/')
+  const png = encodePng({ w: 2, h: 2, data: new Uint8Array(16).fill(255) });
+  let uploads = 0;
+  await page.route('http://scene.test/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/texture-upload') {
+      assert.equal(url.searchParams.get('purpose'), 'map-media');
+      assert(route.request().postDataBuffer()?.subarray(0, 8).equals(png.subarray(0, 8)));
+      return route.fulfill({ json: { name: `${url.searchParams.get('name')}-${++uploads}.png` } });
+    }
+    if (url.pathname === '/api/texture') return route.fulfill({ contentType: 'image/png', body: png });
+    return route.fulfill(
+      url.pathname.startsWith('/api/')
         ? { contentType: 'application/json', body: '{"songs":[]}' }
         : { contentType: 'text/html', body: `<!doctype html><style>${css}body{margin:0;background:#152331}</style>` },
-    ),
-  );
+    );
+  });
   await page.goto('http://scene.test/');
   await page.addScriptTag({ type: 'module', content: bundle.outputFiles[0].text });
   await page.waitForFunction(() => (window as any).sceneToolboxes);
@@ -76,6 +86,19 @@ try {
     'Glacier Ridge',
     'Ada',
     'Follow the blue gates through the trees.',
+  ]);
+  const file = { name: 'mountain.png', mimeType: 'image/png', buffer: png };
+  await page.getByLabel('Title image', { exact: true }).setInputFiles(file);
+  await page.getByRole('img', { name: 'Title image' }).waitFor();
+  await page.getByLabel('Screenshots', { exact: true }).setInputFiles([file, { ...file, name: 'second.png' }]);
+  await page.getByRole('img', { name: 'Screenshot 2' }).waitFor();
+  assert.deepEqual(await page.evaluate(() => (window as any).sceneToolboxes.state().media), [
+    'Custom/map-title-1.png',
+    ['Custom/map-screenshot-2.png', 'Custom/map-screenshot-3.png'],
+  ]);
+  await page.getByRole('button', { name: 'Remove screenshot 1' }).click();
+  assert.deepEqual(await page.evaluate(() => (window as any).sceneToolboxes.state().media[1]), [
+    'Custom/map-screenshot-3.png',
   ]);
   mkdirSync(new URL('../../temp', import.meta.url), { recursive: true });
   await page.mouse.move(880, 1080);

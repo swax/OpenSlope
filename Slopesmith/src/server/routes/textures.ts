@@ -256,16 +256,16 @@ const customTileTaken = async (stem: string) => pathExists(join(customTextureDir
 
 /**
  * Store an image the user loaded as a paintable tile under the open mountain's `assets/textures/`. The bytes are decoded
- * and re-encoded — normalising every 8-bit PNG flavour to plain RGBA and shrinking anything over
- * MAX_CUSTOM_TEX — so a stored custom tile is the same kind of file the extracted levels carry. Returns the
+ * and re-encoded as RGBA PNG, with a larger size limit available for map images. Returns the
  * stored file name, which is `name_2.png` and up when the name was already taken.
  */
 export async function saveCustomTexture(
   name: string,
   bytes: Buffer,
   generation?: FalGenerationProvenance,
+  maxEdge = MAX_CUSTOM_TEX,
 ): Promise<string> {
-  const png = encodePng(shrinkToFit(decodePng(bytes), MAX_CUSTOM_TEX));
+  const png = encodePng(shrinkToFit(decodePng(bytes), maxEdge));
   const { name: stem } = await storeUnderFreeName({
     library: customTextureDir(),
     name: name.replace(PNG, ''),

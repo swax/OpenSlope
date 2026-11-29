@@ -1,6 +1,6 @@
 /** Authored-export reference contract: logical texture provenance and qualified refs.
  * Uses an isolated reference root. Run: `npx tsx test/reference-export.test.ts` */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { check, failures, recordFailure } from './check';
@@ -118,11 +118,15 @@ try {
   raced.title = 'Glacier Ridge';
   raced.author = 'Ada & Renée';
   raced.description = 'Follow the blue gates.';
+  raced.mapVersion = '2.01-beta';
+  raced.titleImage = 'Custom/candy.png';
+  raced.screenshots = ['Custom/view.png'];
+  writeFileSync(join(custom, 'view.png'), png);
   raced.laps = 3;
   raced.showoffSeconds = 150;
   raced.boardSound = { enabled: false, volume: 0.35, glide: 0.4, carve: 0.5, transients: 0.6, cues: 0.7 };
   const racedOut = join(root, raced.name);
-  await exportLevel(raced, { outDir: racedOut, lighting: false });
+  await exportLevel(raced, { outDir: racedOut, lighting: false, projectId: 'mountain-abc' });
   const racedManifest = await readSlopesmithExportManifest(racedOut);
   check(
     racedManifest?.level === raced.name &&
@@ -130,6 +134,17 @@ try {
       racedManifest.author === raced.author &&
       racedManifest.description === raced.description,
     'map credits survive the export independently of its folder name',
+  );
+  check(
+    racedManifest?.projectId === 'mountain-abc' &&
+      racedManifest.version === '2.01-beta' &&
+      !!racedManifest.exportDate &&
+      new Date(racedManifest.exportDate).toISOString() === racedManifest.exportDate &&
+      racedManifest.titleImage === 'MapMedia/title.png' &&
+      racedManifest.screenshots?.[0] === 'MapMedia/screenshot-1.png' &&
+      readFileSync(join(racedOut, racedManifest.titleImage)).equals(png) &&
+      readFileSync(join(racedOut, racedManifest.screenshots[0])).equals(png),
+    'release metadata names the source project and the actual PNGs staged in the export',
   );
   check(
     racedManifest?.laps === 3 && racedManifest?.showoffSeconds === 150,
@@ -160,8 +175,9 @@ try {
     'the export blocks public staging when it combines retail and user-supplied texture bytes',
   );
   check(
-    racedManifest?.provenance?.publicDistribution === 'allowed' && racedManifest.provenance.reasons.length === 0,
-    'a procedural authored-only export is machine-classified for public staging',
+    racedManifest?.provenance?.publicDistribution === 'rights-review-required' &&
+      racedManifest.provenance.reasons.includes('user-map-image'),
+    'a procedural export that carries supplied title art requires rights review for public staging',
   );
   check(
     existsSync(join(out, 'Textures', 'DONOR_0012.png')) && existsSync(join(out, 'Textures', 'Custom_candy.png')),

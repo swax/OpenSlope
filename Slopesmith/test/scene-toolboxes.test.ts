@@ -37,10 +37,13 @@ try {
   ];
   assert.deepEqual(
     fields.map(input => input.labels![0].textContent),
-    ['Title', 'Author', 'Description'],
+    ['Title', 'Author', 'Version', 'Description', 'Title image', 'Screenshots'],
   );
-  const [title, author, description] = fields;
+  const [title, author, version, description, titleImage, screenshots] = fields;
   assert.equal(title.placeholder, 'Alpine');
+  assert.equal(version.placeholder, '1.0.0');
+  assert.equal((titleImage as HTMLInputElement).accept, 'image/*');
+  assert.equal((screenshots as HTMLInputElement).multiple, true);
   assert.equal(description.tagName, 'TEXTAREA');
   const edit = (input: HTMLInputElement | HTMLTextAreaElement, value: string) => {
     input.value = value;
@@ -48,8 +51,10 @@ try {
   };
   edit(title, 'Glacier Ridge');
   edit(author, 'Ada');
+  edit(version, '02-beta');
   edit(description, 'Follow the gates.\nWatch the trees.');
   assert.deepEqual(state().credits, ['Glacier Ridge', 'Ada', 'Follow the gates.\nWatch the trees.']);
+  assert.equal(state().mapVersion, '02-beta');
   author.value = 'Draft credit';
   toolbox.syncTitle('Summit Run');
   assert.equal(title.value, 'Summit Run');

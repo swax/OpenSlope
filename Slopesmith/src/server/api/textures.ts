@@ -1,4 +1,5 @@
 import { generateFal3dMesh, generateFalInpaint, generateFalPanorama, generateFalTexture } from '../routes/fal';
+import { MAP_IMAGE_MAX_EDGE } from '../../core/doc/map-media';
 import { countImportedTextureUsers, retargetImportedTexture } from '../routes/imported-props';
 import { responseCache } from '../response-cache';
 import {
@@ -137,7 +138,12 @@ export const textureRoutes: Record<string, ApiHandler> = {
   // An upload never lands on a name that is taken (docs/038), so `name` in the answer is the name it really
   // got — "cliff" the first time, "cliff_2" the next — and the client paints with that.
   '/api/texture-upload': manageTexture(async (q, body, req) => ({
-    name: await saveCustomTexture(q.get('name') ?? 'texture', body, readFalGenerationHeader(req)),
+    name: await saveCustomTexture(
+      q.get('name') ?? 'texture',
+      body,
+      readFalGenerationHeader(req),
+      q.get('purpose') === 'map-media' ? MAP_IMAGE_MAX_EDGE : undefined,
+    ),
   })),
 
   // Custom-tile management (docs/005): GET /api/texture-usage?name= -> what a delete or a replace would

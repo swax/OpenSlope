@@ -129,6 +129,8 @@ panel.selectScene('info');
     return {
       category: panel.getSceneSel(),
       credits: [store.mdoc.title, store.mdoc.author, store.mdoc.description],
+      mapVersion: store.mdoc.mapVersion,
+      media: [store.mdoc.titleImage, store.mdoc.screenshots],
       target: panel.getSceneTarget(),
       view,
       skyTarget: sky.getActiveGodRayWorld(),

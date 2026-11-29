@@ -109,6 +109,10 @@ export interface MountainMeta {
   title?: string;
   author?: string;
   description?: string;
+  /** User-facing release version. The document's numeric version is its file format. */
+  mapVersion?: string;
+  titleImage?: string;
+  screenshots?: string[];
   /** The net's nominal corner pitch (detail), metres. Sizes brushes, knot widths and the export's tiling. */
   spacing: number;
   /** The mountain's one run. Guaranteed present past `migrateMountain` — the export needs it. */

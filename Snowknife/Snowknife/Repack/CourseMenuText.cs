@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Snowknife.Services;
@@ -7,23 +8,27 @@ namespace Snowknife.Repack;
 
 internal static class CourseMenuText
 {
-    // kFEHelp_<venue> in Select Venue, k<venue>_namenocaps on the loading screen.
+    // kFEHelp_<venue> in Select Venue, k<venue>_namenocaps and k<venue>_description for loading.
     // The US CONSTANT.LOC names these IDs. The three European languages use the same table.
-    private static readonly Dictionary<string, (int Help, int Name)> Venues = new()
+    private static readonly Dictionary<string, (int Help, int Name, int Description)> Venues = new()
     {
-        ["GARI"] = (3277, 3613), ["SNOW"] = (3278, 3688), ["ELYSIUM"] = (3279, 3576),
-        ["MESA"] = (3280, 3646), ["MERQUER"] = (3281, 3645), ["ALOHA"] = (3282, 3573),
-        ["PIPE"] = (3283, 3685), ["MEGAPLE"] = (3284, 3689), ["ALASKA"] = (3285, 3693),
-        ["UNTRACK"] = (3286, 3692),
+        ["GARI"] = (3277, 3613, 238), ["SNOW"] = (3278, 3688, 523), ["ELYSIUM"] = (3279, 3576, 42),
+        ["MESA"] = (3280, 3646, 320), ["MERQUER"] = (3281, 3645, 314), ["ALOHA"] = (3282, 3573, 12),
+        ["PIPE"] = (3283, 3685, 496), ["MEGAPLE"] = (3284, 3689, 547), ["ALASKA"] = (3285, 3693, 3221),
+        ["UNTRACK"] = (3286, 3692, 576),
     };
 
-    public static Dictionary<string, string> Build(IsoService iso, string image, string level, SlopesmithExport? map, string temp)
+    public static Dictionary<string, string> Build(IsoService iso, string image, string level, SlopesmithExport? map,
+                                                    string temp, ModManagerPackage? package = null)
     {
         var files = new Dictionary<string, string>();
         if (map == null || !Venues.TryGetValue(level, out var venue)) return files;
-        string title = MenuText(map.Title, 32), author = MenuText(map.Author, 32);
+        string title = MenuText(package?.Release.Name ?? map.Title, 32);
+        string author = MenuText(package?.Release.Author ?? map.Author, 32);
         string description = MenuText(map.Description, 120);
-        if (title.Length == 0 && author.Length == 0 && description.Length == 0) return files;
+        string release = ReleaseLine(package?.Release.Version ?? map.Version, package?.ExportDate ?? map.ExportDate);
+        if (title.Length == 0 && author.Length == 0 && description.Length == 0 && release.Length == 0) return files;
+        string loadingDescription = AppendRelease(description, release, 120);
         using var stream = File.OpenRead(image);
         string? boot = iso.ReadBootExecutableName(stream);
         if (boot is null || !TrickyDiscTargets.Languages.TryGetValue(boot, out var languages)) return files;
@@ -33,16 +38,44 @@ internal static class CourseMenuText
             string by = language switch { "FRENCH" => "par", "GERMAN" => "von", _ => "by" };
             string credit = author.Length == 0 ? title : (title + " " + by + " " + author).TrimStart();
             string help = credit.Length == 0 || description.Length == 0 ? credit + description : credit + ". " + description;
+            var entries = new Dictionary<int, string>
+            {
+                [venue.Help] = AppendRelease(help, release, 120),
+                [venue.Name] = title,
+                [venue.Description] = loadingDescription,
+            };
             string path = $@"DATA\LANG\{language}.LOC";
+            if (package != null)
+            {
+                package.AddLocale(path, entries);
+                continue;
+            }
             var file = iso.FindIsoFile(cd, path) ?? throw new InvalidDataException($"Course menu needs {path}.");
             using var input = file.OpenRead();
             var data = new byte[input.Length];
             input.ReadExactly(data);
             string output = Path.Combine(temp, language + ".loc");
-            File.WriteAllBytes(output, Replace(data, venue.Help, MenuText(help, 120), venue.Name, title));
+            File.WriteAllBytes(output, Replace(data, entries));
             files.Add(path, output);
         }
         return files;
+    }
+
+    internal static string ReleaseLine(string? version, string? exportDate)
+    {
+        version = MenuText(version, 24);
+        string date = DateTimeOffset.TryParse(exportDate, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dateTime)
+            ? dateTime.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "";
+        if (version.Length == 0) return date;
+        string label = version.StartsWith('v') && version.Length > 1 && char.IsDigit(version[1]) ? version : "v" + version;
+        return date.Length == 0 ? label : label + " - " + date;
+    }
+
+    internal static string AppendRelease(string text, string release, int limit)
+    {
+        if (release.Length == 0) return MenuText(text, limit);
+        if (text.Length == 0) return release;
+        return MenuText(text, limit - release.Length - 3) + " (" + release + ")";
     }
 
     private static string MenuText(string? text, int limit)
@@ -52,7 +85,7 @@ internal static class CourseMenuText
         return clean.Length <= limit ? clean : clean[..(limit - 3)].TrimEnd() + "...";
     }
 
-    internal static byte[] Replace(byte[] source, int helpId, string help, int titleId, string title)
+    internal static byte[] Replace(byte[] source, IReadOnlyDictionary<int, string> entries)
     {
         // Retail LOCH + LOCL. Append strings and redirect just their offsets: other IDs can
         // share a string, and repack-many may already have edited another course in this file.
@@ -65,19 +98,17 @@ internal static class CourseMenuText
             throw new InvalidDataException("Unrecognized Tricky course menu language table.");
         using var output = new MemoryStream();
         output.Write(source);
-        void Set(int id, string value)
+        Span<byte> word = stackalloc byte[4];
+        foreach (var (id, value) in entries)
         {
-            if (value.Length == 0) return;
+            if (value.Length == 0) continue;
             int offset = checked((int)output.Length - locl);
             output.Position = table + id * 4;
-            Span<byte> word = stackalloc byte[4];
             BinaryPrimitives.WriteInt32LittleEndian(word, offset);
             output.Write(word);
             output.Position = output.Length;
             output.Write(Encoding.Unicode.GetBytes(value + "\0\0"));
         }
-        Set(helpId, help);
-        Set(titleId, title);
         var result = output.ToArray();
         BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(locl + 4), result.Length - locl);
         return result;

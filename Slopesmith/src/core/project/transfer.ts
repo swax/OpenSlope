@@ -1,4 +1,5 @@
 import type { EditDoc } from '../doc/doc-edit';
+import type { MapReleaseMetadata } from '../doc/map-media';
 
 /** Custom asset families that can travel with an editable mountain. */
 export type BundleAssetKind = 'texture' | 'sound' | 'music' | 'sky' | 'prop';
@@ -40,10 +41,13 @@ export const MOUNTAIN_ARCHIVE_MANIFEST = 'manifest.json';
 export interface MountainArchiveAsset extends BundleAsset {
   file: string;
 }
-export interface MountainArchiveManifest {
+export interface MountainArchiveManifest extends MapReleaseMetadata {
   kind: 'slopesmith-mountain';
   schema: number;
   name: string;
+  title?: string;
+  author?: string;
+  description?: string;
   revision: number;
   /** When the exported revision was captured; for a checkpoint, when that checkpoint was taken. */
   takenAt: string;

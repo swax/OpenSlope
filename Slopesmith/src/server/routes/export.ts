@@ -196,6 +196,7 @@ export async function exportLevel(
     outDir?: string;
     lighting?: boolean;
     aiPaths?: boolean;
+    projectId?: string;
   },
 ): Promise<ExportResult> {
   const name = exportFolderName(doc);
@@ -208,6 +209,7 @@ export async function exportLevel(
     const folder = await buildExportFolder(doc, nodeExportProvider(dir), {
       lighting: opts?.lighting,
       aiPaths: opts?.aiPaths,
+      projectId: opts?.projectId,
     });
     await prepareServerAssetVersions(doc);
     await writeExportFolder(dir, folder);

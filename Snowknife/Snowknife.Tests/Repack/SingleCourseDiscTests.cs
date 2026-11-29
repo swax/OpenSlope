@@ -10,9 +10,10 @@ namespace Snowknife.Tests.Repack;
 public class SingleCourseDiscTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PacksOnlyTheBuiltCourseAndItsPlaybackDependencies(bool authoredMusic)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void PacksOnlyTheBuiltCourseAndItsPlaybackDependencies(bool authoredMusic, bool customVenue)
     {
         using var temp = new TempDir();
         const string missing = "unused-retail-media-marker";
@@ -65,7 +66,12 @@ public class SingleCourseDiscTests
         byte[] course = new byte[5001];
         course[^1] = 123;
         string output = temp.File("compact.iso");
-        compact.Write(output, temp.Write("authored.big", course));
+        byte[] newPreview = [.. frame[..^1], 99];
+        compact.Write(output, temp.Write("authored.big", course), customVenue ? new Dictionary<string, string>
+        {
+            [@"DATA\VIDEO\GARI.SSS"] = temp.Write("authored.sss", newPreview),
+            [@"DATA\MODELS\SSXFE.BIG"] = temp.Write("authored-menu.big", "new menu"u8.ToArray()),
+        } : null);
 
         using var image = File.OpenRead(output);
         using var cd = iso.OpenIso(image);
@@ -79,10 +85,10 @@ public class SingleCourseDiscTests
         Assert.Equal(elf, iso.ReadBootExecutableName(image));
         Assert.Equal("retail executable"u8.ToArray(), Read(elf));
         Assert.Equal(course, Read(@"DATA\MODELS\GARI.BIG"));
-        Assert.Equal("menu"u8.ToArray(), Read(@"DATA\MODELS\SSXFE.BIG"));
+        Assert.Equal((customVenue ? "new menu"u8 : "menu"u8).ToArray(), Read(@"DATA\MODELS\SSXFE.BIG"));
         Assert.Null(iso.FindLevelBig(cd, "MESA"));
         Assert.Null(iso.FindIsoFile(cd, @"DATA\VIDEO\TRACKS.MPC"));
-        Assert.Equal(frame, Read(@"DATA\VIDEO\GARI.SSS"));
+        Assert.Equal(customVenue ? newPreview : frame, Read(@"DATA\VIDEO\GARI.SSS"));
         Assert.Equal(frame, Read(@"DATA\VIDEO\MESA.SSS"));
         Assert.Equal("finish board"u8.ToArray(), Read(@"DATA\VIDEO\JGARI.SSS"));
         Assert.Null(iso.FindIsoFile(cd, @"DATA\VIDEO\SSXINTRO.MPC"));

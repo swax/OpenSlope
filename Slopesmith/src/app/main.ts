@@ -12,6 +12,7 @@ import {
 } from '../core/doc/mountain';
 import { surfOf, texOf, orientOf, clearTex, setOrient, turnOrient, type EditDoc } from '../core/doc/doc-edit';
 import { seatRunOnTerrain } from '../core/doc/course';
+import { mapImageRefs } from '../core/doc/map-media';
 import type { LevelProps } from '../core/reference/props';
 import type { GroupDef } from '../core/reference/groups';
 import { TextureLibrary } from './paint/library';
@@ -577,7 +578,7 @@ function countDocTexRefs(ref: string): number {
     0,
   );
   const fog = (store.mdoc.particleVolumes ?? []).filter(volume => volume.texture === ref).length;
-  return painted + models + fog;
+  return painted + models + fog + mapImageRefs(doc).filter(image => image === ref).length;
 }
 
 /**
@@ -592,6 +593,17 @@ function countDocTexRefs(ref: string): number {
 function retargetDocTex(from: string, to: string | null): void {
   const doc = activeDoc();
   let changed = 0;
+  if (doc.titleImage === from) {
+    if (to) doc.titleImage = to;
+    else delete doc.titleImage;
+    changed++;
+  }
+  if (doc.screenshots?.includes(from)) {
+    if (to) doc.screenshots = doc.screenshots.map(ref => (ref === from ? to : ref));
+    else doc.screenshots = doc.screenshots.filter(ref => ref !== from);
+    if (!doc.screenshots.length) delete doc.screenshots;
+    changed++;
+  }
   for (const [q, ref] of Object.entries(doc.quadTex ?? {})) {
     if (ref !== from) continue;
     if (to) doc.quadTex![Number(q)] = to;
@@ -1615,6 +1627,7 @@ const {
     },
   },
   getDoc: activeDoc,
+  isWritable: () => projectSync.isWritable(),
   getSelected: () => store.selected,
   setSelected: i => {
     store.selected = i;

@@ -36,12 +36,13 @@ import {
   vertexRegister,
 } from '../src/core/doc/registers';
 import { canonicalJson } from '../src/core/doc/canonical';
-import { encodePng } from '../src/server/routes/png';
+import { decodePng, encodePng } from '../src/server/routes/png';
 import type { EditDoc } from '../src/core/doc/doc-edit';
 import { setQuadsLocked } from '../src/core/mesh/locks';
 import { ensureWorkspace, forgetWorkspaceConfig, workspaceConfig } from '../src/server/workspace-config';
 import { migrateLegacyProjectAssets, withProjectAssets } from '../src/server/project-assets';
-import { duplicateProject, downloadProject } from '../src/server/project-transfer';
+import { duplicateProject, downloadDocument, downloadProject } from '../src/server/project-transfer';
+import { MAP_IMAGE_MAX_EDGE } from '../src/core/doc/map-media';
 import { readCharacterModelBytes, characterLibraryDir } from '../src/server/routes/characters';
 import { listImportedProps, saveImportedProp } from '../src/server/routes/imported-props';
 import { readTextureBytes, saveCustomTexture } from '../src/server/routes/textures';
@@ -189,8 +190,19 @@ try {
       materials: [],
     }),
   );
-  await saveProject(assetOne.project.id, assetOne.project.revision, {
+  const mediaName = await withProjectAssets(assetOne, () =>
+    saveCustomTexture(
+      'map-title',
+      encodePng({ w: 800, h: 2, data: new Uint8Array(800 * 2 * 4).fill(255) }),
+      undefined,
+      MAP_IMAGE_MAX_EDGE,
+    ),
+  );
+  const savedWithMedia = await saveProject(assetOne.project.id, assetOne.project.revision, {
     ...assetOne.document,
+    titleImage: `Custom/${mediaName}`,
+    screenshots: [`Custom/${mediaName}`],
+    mapVersion: '02-beta',
     props: [
       {
         level: IMPORTED_PROP_LEVEL,
@@ -202,6 +214,14 @@ try {
       },
     ],
   });
+  const mediaBundle = await withProjectAssets(savedWithMedia, () =>
+    downloadDocument(savedWithMedia.document, savedWithMedia.project, true),
+  );
+  check(
+    mediaBundle.assets.some(asset => asset.kind === 'texture' && asset.name === mediaName) &&
+      mediaBundle.document.mapVersion === '02-beta',
+    'revision transfers include images named only by Map Details',
+  );
   // Reproduce the dangerous condition from a server upgraded out of Maps/Custom: a different global prop
   // happens to have the same model number as this mountain's local record.
   const legacyPropsDir = join(root, 'Custom', 'Props');
@@ -229,6 +249,11 @@ try {
   );
   const copied = await duplicateProject(assetOne.project.id, undefined, 'ASSET_ONE_COPY');
   const copiedBytes = await withProjectAssets(copied.snapshot, () => readTextureBytes('Custom', 'same-name.png'));
+  const copiedMedia = await withProjectAssets(copied.snapshot, () => readTextureBytes('Custom', mediaName));
+  check(
+    copied.snapshot.document.titleImage === `Custom/${mediaName}` && decodePng(copiedMedia).w === 800,
+    'copying a map retains its title image reference and resolution',
+  );
   check(
     copiedBytes.equals(firstBytes) &&
       copied.snapshot.project.name === 'ASSET_ONE_COPY' &&

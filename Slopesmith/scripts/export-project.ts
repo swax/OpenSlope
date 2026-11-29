@@ -47,7 +47,7 @@ console.log(
 );
 
 const { dir, log } = await withProjectAssets(snapshot, () =>
-  exportLevel(doc as unknown as EditDoc, { lighting: LIGHTING, aiPaths: AI_PATHS }),
+  exportLevel(doc as unknown as EditDoc, { lighting: LIGHTING, aiPaths: AI_PATHS, projectId: snapshot.project.id }),
 );
 console.log(log);
 console.log(`\n  exported to ${dir} in ${((Date.now() - started) / 1000).toFixed(1)} s`);

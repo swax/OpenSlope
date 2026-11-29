@@ -19,27 +19,51 @@ internal sealed class ModManagerPackage
     internal static string SupportedExecutable { get; } = ReadSupportedExecutable();
 
     internal sealed record Metadata(string Name, string Author, string Version);
+    internal Metadata Release { get; }
+    internal string ExportDate { get; }
 
-    public ModManagerPackage(string root, Metadata metadata, string slot)
+    public ModManagerPackage(string root, Metadata metadata, string slot, SlopesmithExport? map = null)
     {
         _root = root;
+        Release = metadata;
         Directory.CreateDirectory(root);
-        File.WriteAllText(Path.Combine(root, "ModInfo.json"), new JObject
+        ExportDate = map?.ExportDate ?? DateTimeOffset.UtcNow.ToString("O");
+        string description = string.IsNullOrWhiteSpace(map?.Description)
+            ? $"Custom course replacing {slot}. Requires SSX Tricky NTSC-U PS2."
+            : map.Description;
+        string release = CourseMenuText.ReleaseLine(metadata.Version, ExportDate);
+        var info = new JObject
         {
             ["ModPackVersion"] = 3,
             ["Name"] = metadata.Name,
             ["Author"] = metadata.Author,
             ["Game"] = 2,
-            ["Description"] = $"Custom course replacing {slot}. Requires SSX Tricky NTSC-U PS2.",
+            ["Description"] = description + "\n\n" + release,
             ["Version"] = metadata.Version,
+            ["ExportDate"] = ExportDate,
             ["DownloadLink"] = "",
             ["Tags"] = new JArray("Maps", "Slopesmith"),
-        }.ToString());
+        };
+        if (!string.IsNullOrWhiteSpace(map?.ProjectId)) info["ProjectId"] = map.ProjectId;
+        // The manager reads Icon.png directly. Keep the path explicit for other consumers of ModInfo.json.
+        if (map?.TitleImage is string titleImage)
+        {
+            map.CopyMedia(titleImage, root, "Icon.png");
+            info["TitleImage"] = "Icon.png";
+        }
+        if (map?.Screenshots is { Length: > 0 } screenshots)
+        {
+            foreach (string screenshot in screenshots) map.CopyMedia(screenshot, root);
+            info["Screenshots"] = new JArray(screenshots);
+        }
+        File.WriteAllText(Path.Combine(root, "ModInfo.json"), info.ToString());
     }
 
-    public static Metadata ParseMetadata(string[] args, string defaultName)
+    public static Metadata ParseMetadata(string[] args, string defaultName, SlopesmithExport? map = null)
     {
-        string name = defaultName, author = "Unknown", version = "1.0.0";
+        string name = string.IsNullOrWhiteSpace(map?.Title) ? defaultName : map.Title;
+        string author = string.IsNullOrWhiteSpace(map?.Author) ? "Unknown" : map.Author;
+        string version = string.IsNullOrWhiteSpace(map?.Version) ? "1.0.0" : map.Version;
         for (int i = 6; i < args.Length; i++)
         {
             string option = args[i].Split('=', 2)[0];
@@ -94,6 +118,17 @@ internal sealed class ModManagerPackage
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         File.Copy(source, target, overwrite: true);
         _instructions.Add($"copy,mod\\{WindowsPath(relative)},game\\{WindowsPath(path)}");
+    }
+
+    public void AddLocale(string gamePath, IReadOnlyDictionary<int, string> entries)
+    {
+        string path = SafePath(gamePath);
+        string relative = $"payload/locale/{Path.GetFileNameWithoutExtension(path)}.txt";
+        string target = Path.Combine(_root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllText(target, string.Concat(entries.Where(entry => entry.Value.Length > 0)
+            .Select(entry => $"###{entry.Key}###{entry.Value.Replace("###", " ", StringComparison.Ordinal).TrimEnd('#')}")));
+        _instructions.Add($"loc insert,mod\\{WindowsPath(relative)},game\\{WindowsPath(path)}");
     }
 
     public void AddArchiveMembers(string gameArchive, IReadOnlyDictionary<string, byte[]> members)

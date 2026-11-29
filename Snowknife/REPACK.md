@@ -79,9 +79,18 @@ The positional arguments are:
 
 Full and single-course US and European ISOs show the custom map's credits when you highlight its
 retail slot in **Select Venue**. The slot heading keeps its retail name. The help line shows the
-title, author and description, and the loading screen shows the title. For the game's display,
-Snowknife fits the title and author to 32 characters each and the combined line to 120 characters.
-The full text travels in the bundle manifest.
+title, author and description, along with the release version and UTC export date. Garibaldi also
+shows that version and date as a caption on the loading card. Snowknife fits the title and author
+to 32 characters each and the venue help to 120
+characters. Set the release details and images in Slopesmith under **Scene → Map Details**. The
+full metadata and original exported PNGs travel in the bundle. For the Garibaldi slot, Snowknife
+fits the title image to the wide loading card, encodes it as the game's 256×256 texture, and packs it into
+`DATA/TEXTURES/PS2LOAD.BIG`. The change is an asset replacement in both full and single-course ISOs.
+
+Garibaldi's **Select Venue** wall uses the first screenshot, falling back to the title image.
+Snowknife replaces both still texture pages in `SSXFE.BIG` and the matching `GARI.SSS` stream.
+Full ISOs and Mod Manager ZIPs hold the same image for the length of the original preview.
+Single-course ISOs use one frame. Exports without artwork use the retail venue assets.
 
 In Slopesmith choose **File → Export… → Build PS2 ISO**, check **Single-course ISO**, and build. Open the downloaded ISO in PCSX2 and choose **Garibaldi** in the retail course selector.
 
@@ -143,7 +152,8 @@ snowknife repack ssx-tricky.iso GARI Maps/TRICKY_GARI MyMountain.snowknife.zip M
 ```
 
 `--mod-manager --dry-run` plans the course without writing a ZIP. The name defaults to the export folder,
-the author to `Unknown`, and the version to `1.0.0`.
+the author to `Unknown`, and the version to `1.0.0` when the Slopesmith export has no value for them.
+An explicit CLI flag overrides the exported value.
 
 In Slopesmith, choose **File → Export… → Snowknife (ISO or mod manager)**. The downloaded
 `.snowknife.zip` is the input to both output modes; no manual extraction is needed:
@@ -163,6 +173,9 @@ and other-game texture references from the included PNGs and fits long generated
 game's name field during compilation. The input folder or archive stays unchanged.
 
 The ZIP carries `ModInfo.json` (package version 3), `ModInstructions.txt`, and the compiled course files.
+For Slopesmith exports, `ModInfo.json` also carries the source project ID, export timestamp, and paths
+to the title image and screenshots. The manager uses the title image as its `Icon.png`. Package
+instructions install the course menu text and the Garibaldi loading texture.
 The level archive is decompressed into loose `data/models/` files for the manager's prepared workspace.
 Custom course sounds and music use archive-member insertion instructions; music configuration files are
 included when a track is authored. The source ISO is read only and no output ISO is built.

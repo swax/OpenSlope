@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { EditDoc } from '../core/doc/doc-edit';
+import { MAP_IMAGE_MAX_EDGE, mapImageRefs } from '../core/doc/map-media';
 import { effectNodeSoundFile } from '../core/effects/authoring';
 import { CUSTOM_TEX_LEVEL, parseTexRef } from '../core/paint/textures';
 import { IMPORTED_PROP_LEVEL, type ImportedPropRecord } from '../core/props/imported';
@@ -88,10 +89,18 @@ async function writeAsset(
   bytes: Buffer,
   textures: Map<string, string>,
   sounds: Map<string, string>,
+  mapImages: ReadonlySet<string>,
 ): Promise<{ name: string; model?: number }> {
   switch (kind) {
     case 'texture':
-      return { name: await saveCustomTexture(name, bytes) };
+      return {
+        name: await saveCustomTexture(
+          name,
+          bytes,
+          undefined,
+          mapImages.has(name.toLowerCase()) ? MAP_IMAGE_MAX_EDGE : undefined,
+        ),
+      };
     case 'sound':
       return { name: await saveCustomSound(name, bytes) };
     case 'music':
@@ -147,6 +156,7 @@ async function referencedAssets(document: EditDoc): Promise<Array<Omit<BundleAss
   };
 
   for (const ref of Object.values(document.quadTex ?? {})) addTexture(ref);
+  for (const ref of mapImageRefs(document)) addTexture(ref);
   for (const model of document.models ?? []) addTexture(model.texture);
   for (const line of document.propLines ?? []) addTexture(line.sheet?.texture); // a sheet's tile (docs/071)
 
@@ -352,6 +362,8 @@ function retargetDocument(
   };
   const resound = <T extends PropBehaviour>(behaviour: T): T => retargetSounds(behaviour, moves.sounds);
   const next: EditDoc = { ...document };
+  if (next.titleImage) next.titleImage = tile(next.titleImage);
+  if (Array.isArray(next.screenshots)) next.screenshots = next.screenshots.map(ref => tile(ref)!);
   if (next.quadTex) {
     next.quadTex = Object.fromEntries(Object.entries(next.quadTex).map(([quad, ref]) => [quad, tile(ref)!]));
   }
@@ -435,6 +447,7 @@ export async function uploadProject(
   // Keep the half-built project out of the calling tab until its assets and retargeted document are both in
   // place. It is a native project-owned library, not a legacy map, so seal migration before activation too.
   const sourceDocument = requestedName === undefined ? bundle.document : { ...bundle.document, name: requestedName };
+  const mapImages = new Set(mapImageRefs(sourceDocument).map(ref => parseTexRef(ref).name.toLowerCase()));
   const created = await createProject(sourceDocument, clientId, false, ownerId);
   await initializeNativeProjectAssets(created);
 
@@ -463,7 +476,7 @@ export async function uploadProject(
       for (const asset of assets.filter(entry => entry.kind === kind)) {
         const bytes = supplied.get(asset);
         if (!bytes) continue;
-        const landed = await writeAsset(asset.kind, asset.name, bytes, textures, sounds);
+        const landed = await writeAsset(asset.kind, asset.name, bytes, textures, sounds, mapImages);
         record(asset, landed);
         stored.push({ kind: asset.kind, from: asset.name, to: landed.name });
       }

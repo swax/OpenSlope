@@ -20,6 +20,11 @@ public sealed class BundleManifest
     public string? Title { get; set; }
     public string? Author { get; set; }
     public string? Description { get; set; }
+    public string? ProjectId { get; set; }
+    public string? Version { get; set; }
+    public string? ExportDate { get; set; }
+    public string? TitleImage { get; set; }
+    public string[]? Screenshots { get; set; }
     public ProvenanceInfo? Provenance { get; set; }
     public SpaceInfo Space { get; set; } = new();
     public RecenterInfo Recenter { get; set; } = new();
