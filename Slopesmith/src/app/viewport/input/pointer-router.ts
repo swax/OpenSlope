@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { QuadMeshDoc, V3 } from '../../../core/doc/types';
 import { railHasTube } from '../../../core/rails/rails';
+import { specialPropKind } from '../../../core/props/special';
 import { brushFalloffHalfRadius, type BrushFalloff } from '../../../core/doc/mountain';
 import type { MeshAdjacency } from '../../../core/mesh/topology';
 import type { PreviewData } from '../../../core/mesh/tessellation';
@@ -779,20 +780,31 @@ export function createPointerRouter(
     return access.snapPoint([point.x, point.y + layers.gems.gemArmOpts.height, -point.z]);
   }
 
-  /** Gem-tool press (mouse): pick a gem to select it, else begin a drag-to-row on the terrain (deferred to
-   *  pointerUp — a stationary release drops one gem, a dragged release lays a spaced row). */
-  function gemPointerDown(e: PointerEvent) {
-    const pick = layers.scenePicking.pick({ gems: true, surfaces: 'authored' });
+  /** Both input paths pick existing gems first. On terrain, a touch tap drops one and a mouse press starts a row. */
+  function pickOrPlaceGem(e?: PointerEvent) {
+    const pick = layers.scenePicking.pick({
+      gems: true,
+      authoredPropFilter: i => specialPropKind(layers.props.lastPlacedProps[i], access.meshDoc()?.effects) === 'gem',
+      surfaces: e ? 'authored' : true, // mouse rows follow the authored terrain even with a reference overlaid
+    });
+    if (pick?.target === 'prop' && pick.source === 'authored') {
+      selectProp(pick.propIndex);
+      return;
+    }
     if (pick?.target === 'gem') {
       selectGem(pick.gemIndex);
       return;
     }
-    if (pick?.target !== 'surface') {
+    if (pick?.target !== 'surface' || pick.source !== 'authored') {
       layers.gems.clearSelection();
       stage.cb.onSelectGem?.(null);
       return;
     }
     const p = gemPlacementPoint(pick.hit.point);
+    if (!e) {
+      stage.cb.onPlaceGem?.(p); // touch tap
+      return;
+    }
     layers.gems.gemLine = { start: p, end: p };
     (e.target as Element).setPointerCapture?.(e.pointerId);
   }
@@ -845,6 +857,7 @@ export function createPointerRouter(
    *  from it, as in Edit and Effects mode — a free light too — and a click off everything keeps the set being
    *  built. */
   function pickOrPlaceProp(toggle = false, additiveRail = false) {
+    if (layers.gems.gemArmed) return pickOrPlaceGem();
     // rail drawing: a terrain click appends a height-adjusted, grid-snapped node; nothing else
     // is pickable while laying a rail, so the flow stays a straight chain of clicks.
     if (layers.rails.railArmed) {
@@ -954,13 +967,9 @@ export function createPointerRouter(
       );
       return;
     }
-    // A usable authored surface places gems/lights even when a mesh point or edge overlaps it.
+    // A usable authored surface places lights even when a mesh point or edge overlaps it.
     if (pick?.target === 'surface' && pick.source === 'authored') {
       const p: V3 = [pick.hit.point.x, pick.hit.point.y, -pick.hit.point.z];
-      if (layers.gems.gemArmed) {
-        stage.cb.onPlaceGem?.(gemPlacementPoint(pick.hit.point));
-        return;
-      } // touch tap
       if (layers.lights.lightArmed) {
         stage.cb.onPlaceLight?.(p);
         return;
@@ -1459,7 +1468,7 @@ export function createPointerRouter(
     }
     // Gem tool (mouse): drag-aware — a press selects a gem or begins a row on the terrain (committed on release).
     if (access.mode() === 'props' && layers.gems.gemArmed) {
-      gemPointerDown(e);
+      pickOrPlaceGem(e);
       return;
     }
     // props select mode (nothing armed): defer the press — a still click selects on release (pointerUp),

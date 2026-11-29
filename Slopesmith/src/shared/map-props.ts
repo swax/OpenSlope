@@ -954,9 +954,11 @@ export async function buildLevelPropsUncached(
     const effect = effectDefaults.byModel.get(id);
     return effect ? { fx: { t: effect.template, n: effect.matching, of: effect.total } } : {};
   };
+  const gemTiers = new Map(gemTiersOf(sourceModels?.Models ?? [], true).map(({ model, tier }) => [model, tier]));
   const models: PropsPayload['models'] = [...geoms].map(([id, g]) => ({
     id,
     name: g.name,
+    ...(gemTiers.has(id) ? { gemTier: gemTiers.get(id) } : {}),
     ...(g.pickup ? { pickup: true } : {}),
     ...(g.defaults ? { defaults: g.defaults } : {}),
     ...(g.collision

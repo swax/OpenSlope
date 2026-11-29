@@ -12,7 +12,7 @@ import {
 import { MPH_PER_MPS } from '../../../core/math/units';
 import { note, tip } from '../components/gui';
 import type { ToolsContext } from './widgets';
-import { gemArtworkControls } from './tricks';
+import { gemSettings } from './tricks';
 
 /** Compact views edit the same fields as the advanced inspectors; there is no second settings copy. */
 export function buildSpecialPropTools(ctx: ToolsContext): boolean {
@@ -45,6 +45,8 @@ export function buildSpecialPropTools(ctx: ToolsContext): boolean {
     return false;
   }
   propPreview.hide();
+  const node = prop ? specialPropNode(store.mdoc.effects, prop, kind) : template?.circumstances.collision?.[0];
+  const gem = kind === 'gem' && prop ? gemSettings(ctx, prop, node?.payload) : undefined;
   gui
     .add(
       {
@@ -61,11 +63,16 @@ export function buildSpecialPropTools(ctx: ToolsContext): boolean {
     effects.disable();
     tip(effects, 'Place the pad first to open its effect graph.');
   }
-  const section = ctx.editSection(`special-${kind}`, SPECIAL_LABELS[kind]);
-  if (prop && kind === 'gem') gemArtworkControls(ctx, section, prop);
+  const section = gem
+    ? ctx.editSection('gem-transform', 'Transform')
+    : ctx.editSection(`special-${kind}`, SPECIAL_LABELS[kind]);
   if (prop) {
     section.add(prop, 'name').name('name').onFinishChange(scheduleRebuild);
-    for (const [index, label] of ['position X (m)', 'height (m)', 'position Z (m)'].entries()) {
+    for (const [index, label] of [
+      'position X (m)',
+      gem ? 'position Y (m)' : 'height (m)',
+      'position Z (m)',
+    ].entries()) {
       const value = {
         get position() {
           return prop.pos[index];
@@ -97,7 +104,6 @@ export function buildSpecialPropTools(ctx: ToolsContext): boolean {
   } else {
     note(section, 'Click the mountain to place. These settings apply to the next pad.');
   }
-  const node = prop ? specialPropNode(store.mdoc.effects, prop, kind) : template?.circumstances.collision?.[0];
   const changed = () => {
     if (template)
       template.key = `boost-pad:${kind === 'speed-boost' ? 'speed' : 'trick'}:${JSON.stringify(template.circumstances)}`;
@@ -179,16 +185,6 @@ export function buildSpecialPropTools(ctx: ToolsContext): boolean {
       }
     } else if (kind === 'teleport-entrance' && prop) {
       teleportControls(ctx, section, prop, node as EffectNode);
-    } else if (kind === 'gem') {
-      scalar(
-        node.payload,
-        'MultiplierScore',
-        'score multiplier',
-        1,
-        10,
-        1,
-        'The multiplier awarded to the rider’s next trick.',
-      );
     }
     if (prop && store.mdoc.effects) {
       const attachment = effectAttachments(store.mdoc.effects).find(item => item.target.id === prop.id);
@@ -196,10 +192,10 @@ export function buildSpecialPropTools(ctx: ToolsContext): boolean {
         ? effectAttachments(store.mdoc.effects).filter(item => item.slot === attachment.slot).length
         : 0;
       if (shares > 1)
-        note(section, `This effect is shared by ${shares} props; changing its settings changes them together.`);
+        note(gem ?? section, `This effect is shared by ${shares} props; changing its settings changes them together.`);
     }
   } else if (kind !== 'teleport-destination') {
-    note(section, 'The special effect is missing or detached. Open Effects to inspect or restore it.');
+    note(gem ?? section, 'The special effect is missing or detached. Open Effects to inspect or restore it.');
   }
   if (kind === 'reset-zone') note(section, 'An invisible catch volume. Riders touching it return to the course.');
   if (kind === 'teleport-destination' && prop) {
@@ -212,7 +208,7 @@ export function buildSpecialPropTools(ctx: ToolsContext): boolean {
     for (const entrance of entrances)
       section.add({ visit: () => ctx.selectSpecialProp(entrance.id!) }, 'visit').name(`Go to ${entrance.name}`);
   }
-  if (prop) gui.add({ remove: ctx.deleteSelectedProp }, 'remove').name('Delete special prop');
+  if (prop) gui.add({ remove: ctx.deleteSelectedProp }, 'remove').name(gem ? 'Delete gem' : 'Delete special prop');
   gui
     .add(
       {

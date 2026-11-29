@@ -175,6 +175,8 @@ export interface PropModel {
   subs: PropSub[];
   /** Common-format pickup; displayed with Tricks regardless of its source game's naming. */
   pickup?: boolean;
+  /** The artwork preset this model supplies in its source bank, independent of an instance's score. */
+  gemTier?: number;
   /** Optional model-local triangle hull for authored copies; independent of visible foliage/decor. */
   collision?: { positions: Float32Array; indices: Uint32Array };
   rotation?: PropModelRotation;
@@ -338,6 +340,7 @@ export interface PropsPayload {
     /** Emitters the SOURCE MODEL declared (an imported GLB's glTF `extras`, docs/032). */
     emitters?: { fields: Record<string, number> }[];
     pickup?: boolean;
+    gemTier?: number;
     /** The author's saved defaults for an imported model (docs/069). */
     defaults?: PropBehaviour;
     /** Effect default: template index into `effects`, with its matching / total visible copies (docs/069). */
@@ -492,6 +495,7 @@ export function decodeProps(payload: PropsPayload): LevelProps {
     id: m.id,
     name: m.name,
     ...(m.pickup ? { pickup: true } : {}),
+    ...(m.gemTier ? { gemTier: m.gemTier } : {}),
     ...(m.collision
       ? {
           collision: {

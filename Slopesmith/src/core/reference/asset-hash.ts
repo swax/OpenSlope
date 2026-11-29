@@ -39,7 +39,8 @@ export function propAssetDefinition(payload: PropsPayload, key: string): unknown
     return value;
   };
   return ownLevels({
-    model: { ...model, fx: undefined },
+    // Preset membership describes the donor catalogue and can change independently of the model.
+    model: { ...model, fx: undefined, gemTier: undefined },
     materials,
     effect: effect ? { ...effect, key: undefined } : undefined,
   });
