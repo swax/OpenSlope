@@ -50,7 +50,7 @@ const slopesmithSteps = [
   npmStep('Slopesmith lint', 'lint'),
   // Keep release verification bounded. The complete browser suite is an on-demand diagnostic.
   npmStep('Slopesmith Node, DOM and API tests with coverage', 'coverage', 20 * 60_000),
-  npmStep('Slopesmith browser smoke', 'test:browser', 5 * 60_000),
+  npmStep('Slopesmith browser smoke', 'test:browser', 10 * 60_000),
   npmStep('Slopesmith production build', 'build'),
   npmStep('Export to glTF smoke test', 'smoke'),
 ];

@@ -76,7 +76,8 @@ jobs:
         run: npm --prefix Slopesmith run coverage
 
       - name: Run native-browser smoke checks
-        timeout-minutes: 5
+        # The smoke tests run serially and can exceed five minutes on hosted runners.
+        timeout-minutes: 10
         run: npm --prefix Slopesmith run test:browser
 
       - name: Build Slopesmith

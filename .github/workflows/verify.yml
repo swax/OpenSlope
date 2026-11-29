@@ -131,8 +131,8 @@ jobs:
     if: ${{ !cancelled() && needs.hygiene.outputs.slopesmith == 'true' }}
     runs-on: ubuntu-latest
     # Cold browser dependency installs can take eight minutes on a slow mirror.
-    # Leave time for the required checks and production build.
-    timeout-minutes: 15
+    # Leave time for the serial browser smoke suite and the production build as well.
+    timeout-minutes: 25
 
     steps:
       - name: Check out the toolkit
@@ -185,7 +185,7 @@ jobs:
         run: npm --prefix Slopesmith run test:fast
 
       - name: Run native-browser smoke checks
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: npm --prefix Slopesmith run test:browser
 
       - name: Upload Slopesmith test logs after a failure
