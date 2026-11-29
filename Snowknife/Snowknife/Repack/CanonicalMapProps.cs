@@ -252,7 +252,7 @@ internal static class CanonicalMapProps
             if ((int?)instance["PhysicsIndex"] >= 0 && !string.IsNullOrEmpty(physicsSourceLevel)
                 && !TrickyAssetIdentity.SameCourse(physicsSourceLevel, targetLevel))
             {
-                Log.Warn($"  WARN: {name} cannot reuse its {physicsSourceLevel} physics body in {targetLevel}; Roller/mode-3 collision packs without that body");
+                Log.Warn($"  WARN: {name} cannot reuse its {physicsSourceLevel} physics body in {targetLevel}; using box collision for this prop");
                 instance["PhysicsIndex"] = -1;
             }
 

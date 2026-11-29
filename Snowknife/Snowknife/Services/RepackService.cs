@@ -998,13 +998,20 @@ internal sealed class RepackService
                 var fx = new SSFHandler();
                 fx.Load(ssf);
                 int dangling = SsfResearchService.DropDanglingSplineNodes(fx);
-                if (dangling > 0)
+                var (badFaces, emptyParts, fallbackBoxes) = CourseCollision.Repair(fx);
+                int startLightEffects = bareSlot && haveCustomProps ? CourseStartLights.Retarget(fx, work, donorInstances) : 0;
+                if (dangling > 0 || badFaces > 0 || emptyParts > 0 || fallbackBoxes > 0 || startLightEffects > 0)
                 {
                     fx.Save(ssf);
                     fx = new SSFHandler();
                     fx.Load(ssf);   // validate what actually ships, not the in-memory model
-                    Log.Warn($"  effects: dropped {dangling} spline-riding node(s) whose spline didn't survive the terrain swap (the target's tram/gondola rides can't run on a custom mountain).");
                 }
+                if (dangling > 0)
+                    Log.Warn($"  effects: dropped {dangling} spline-riding node(s) whose spline didn't survive the terrain swap (the target's tram/gondola rides can't run on a custom mountain).");
+                if (badFaces > 0 || emptyParts > 0 || fallbackBoxes > 0)
+                    Log.Info($"  collision: dropped {badFaces} invalid face(s) and {emptyParts} empty part(s), used bounds for {fallbackBoxes} object profile(s).");
+                if (startLightEffects > 0)
+                    Log.Info($"  countdown: retargeted {startLightEffects} effect(s) to the authored start lights.");
                 var ssfErrors = SsfResearchService.ValidationErrors(fx);
                 if (ssfErrors.Count > 0)
                     throw new InvalidDataException(
