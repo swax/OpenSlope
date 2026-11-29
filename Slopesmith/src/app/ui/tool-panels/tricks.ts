@@ -1,6 +1,8 @@
 import { authoredSplineId, splineEffectUses } from '../../../core/effects/authoring';
 import type { Rail } from '../../../core/doc/types';
+import type { EffectNode } from '../../../core/effects/document';
 import { GEM_PRESETS, type GemTarget } from '../../../core/props/gem';
+import { mapGame } from '../../../core/reference/map-game';
 import { mphText } from '../../../core/math/units';
 import {
   isMotionPath,
@@ -22,25 +24,45 @@ import { pathHandleActions, placementCancelButton, type ToolsContext } from './w
  * resume / delete actions. Each ends in the shared cancel back to the launcher both tools are entered from.
  */
 
-export function gemArtworkControls(ctx: ToolsContext, gui: ToolsContext['gui'], prop?: GemTarget) {
+/** Both sides of placement use the same controls, bound to the next drop or the selected pickup. */
+export function gemSettings(ctx: ToolsContext, prop?: GemTarget, score?: EffectNode['payload']) {
+  const gui = ctx.editSection('gem-settings', prop ? 'Selected gem' : 'Next gem');
   const artwork = prop ?? ctx.gemTool.artwork;
-  const options: Record<string, string> = Object.fromEntries(
-    Object.entries(GEM_PRESETS).map(([id, preset]) => [preset.label, id]),
-  );
+  const presets = Object.entries(GEM_PRESETS);
+  const options: Record<string, string> = Object.fromEntries(presets.map(([id, preset]) => [preset.label, id]));
+  let selected = typeof artwork === 'string' ? artwork : 'current';
   if (typeof artwork !== 'string') {
-    const name =
-      'model' in artwork
-        ? (ctx.propLevels.get(artwork.level)?.models.find(model => model.id === artwork.model)?.name ?? artwork.name)
-        : 'Original gem model';
-    options[`Current · ${name}`] = 'current';
+    if ('model' in artwork) {
+      const model = ctx.propLevels.get(artwork.level)?.models.find(model => model.id === artwork.model);
+      const game = mapGame({ name: artwork.level });
+      const preset = presets.find(([, entry]) => entry.game === game && entry.tier === model?.gemTier);
+      if (preset) selected = preset[0];
+      else options[`Prop Library · ${model?.name ?? artwork.name}`] = 'current';
+    } else options['Original gem model'] = 'current';
   }
   gui
-    .add({ model: typeof artwork === 'string' ? artwork : 'current' }, 'model', options)
+    .add({ model: selected }, 'model', options)
     .name('Model')
     .onChange((id: keyof typeof GEM_PRESETS | 'current') => {
       if (id !== 'current') void ctx.changeGemArtwork(id, prop);
     });
   gui.add({ pick: () => ctx.pickGemModel(prop) }, 'pick').name('Choose from Prop Library…');
+  const multiplier = (target: { value: number }) =>
+    tip(
+      gui.add(target, 'value', 1, 10, 1).name('score multiplier'),
+      'The multiplier awarded to the rider’s next trick.',
+    );
+  if (!prop) multiplier(ctx.gemTool).onChange(ctx.scheduleRebuild);
+  else if (!('model' in prop))
+    multiplier({ value: prop.value ?? 2 }).onFinishChange((v: number) => void ctx.changeLegacyGemValue(prop, v));
+  else if (score) {
+    multiplier({ value: Number(score.MultiplierScore ?? 2) }).onChange((v: number) => {
+      if (!Number.isFinite(v)) return;
+      score.MultiplierScore = v;
+      ctx.scheduleRebuild();
+    });
+  }
+  return gui;
 }
 
 /**
@@ -65,10 +87,11 @@ function buildGemTools(ctx: ToolsContext) {
   const { gui, store, propPreview, gemTool, scheduleRebuild, deleteSelectedGem } = ctx;
   propPreview.hide();
   const gem = store.selectedGem === null ? undefined : store.mdoc.gems?.find(entry => entry.id === store.selectedGem);
+  gemSettings(ctx, gem);
   if (gem) {
     gui.add({ props: () => ctx.goToGemToolbox(gem.id!, 'props') }, 'props').name('Prop settings');
     gui.add({ effects: () => ctx.goToGemToolbox(gem.id!, 'effects') }, 'effects').name('Effects');
-    const section = ctx.editSection('gem-settings', 'Gem');
+    const section = ctx.editSection('gem-transform', 'Transform');
     for (const [index, axis] of ['X', 'Y', 'Z'].entries()) {
       const position = {
         get value() {
@@ -80,47 +103,45 @@ function buildGemTools(ctx: ToolsContext) {
       };
       section.add(position, 'value').name(`position ${axis} (m)`).listen().onChange(scheduleRebuild);
     }
-    gemArtworkControls(ctx, section, gem);
-    section
-      .add({ value: gem.value ?? 2 }, 'value', 1, 10, 1)
-      .name('score multiplier')
-      .onFinishChange((value: number) => void ctx.changeLegacyGemValue(gem, value));
-    gui.add({ del: () => deleteSelectedGem() }, 'del').name('✕ delete gem');
-    placementCancelButton(ctx);
+    gui.add({ del: deleteSelectedGem }, 'del').name('Delete gem');
+    gui.add({ done: ctx.cancelPlacement }, 'done').name('Deselect');
     return;
   }
-  gemArtworkControls(ctx, gui);
+  const placement = ctx.editSection('gem-placement', 'Placement');
   tip(
-    gui.add(gemTool, 'height', 0, 12, 0.1).name('height (m)').onChange(ctx.refreshGemGhost),
+    placement.add(gemTool, 'height', 0, 12, 0.1).name('height above ground (m)').onChange(ctx.refreshGemGhost),
     'How high gems float above the ground.',
   );
-  tip(gui.add(gemTool, 'spacing', 1, 20, 0.5).name('row spacing (m)'), 'Gap between gems when you drag a row.');
-  tip(
-    gui.add(gemTool, 'value', 1, 10, 1).name('score multiplier').onChange(scheduleRebuild),
-    'The multiplier each new gem awards to the rider’s next trick.',
-  );
-  for (const label of ['Prop settings', 'Effects']) {
-    const prop = store.selectedProp === null ? undefined : store.mdoc.props?.[store.selectedProp];
-    const action = gui
+  tip(placement.add(gemTool, 'spacing', 1, 20, 0.5).name('row spacing (m)'), 'Gap between gems when you drag a row.');
+  const prop = store.selectedProp === null ? undefined : store.mdoc.props?.[store.selectedProp];
+  if (prop?.specialKind === 'gem' && prop.id) {
+    const id = prop.id;
+    const last = ctx.editSection('gem-last', 'Last placed gem');
+    const select = () => ctx.selectSpecialProp(id);
+    last.add({ select }, 'select').name('Edit gem');
+    last
       .add(
         {
           open: () => {
-            if (prop?.specialKind !== 'gem') return;
-            ctx.selectSpecialProp(prop.id!);
-            if (label === 'Effects') ctx.goToEffects();
-            else {
-              store.specialPropView = `prop:${prop.id}`;
-              ctx.rebuildTools();
-            }
+            select();
+            store.specialPropView = `prop:${id}`;
+            ctx.rebuildTools();
           },
         },
         'open',
       )
-      .name(label);
-    if (prop?.specialKind !== 'gem') {
-      action.disable();
-      tip(action, 'Place a gem first to open its settings.');
-    }
+      .name('Prop settings');
+    last
+      .add(
+        {
+          effects: () => {
+            select();
+            ctx.goToEffects();
+          },
+        },
+        'effects',
+      )
+      .name('Effects');
   }
   placementCancelButton(ctx);
 }

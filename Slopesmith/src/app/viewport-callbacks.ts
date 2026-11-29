@@ -190,6 +190,14 @@ export function createViewportCallbacks(deps: ViewportWiringDeps): ViewportCallb
     scheduleRebuild();
     rebuildTools();
   }
+  /** An explicit pick starts editing. Recording the last drop above keeps the tool armed for the next drop. */
+  function finishGemPlacement() {
+    if (!store.gemArmed) return;
+    store.gemArmed = false;
+    store.trickTool = null;
+    store.specialPropView = undefined;
+    viewport().setGemArmed(false);
+  }
   /** Something else was selected: a prop line (docs/070) lets go, as a rail does. */
   const clearLineState = () => {
     store.selectedLine = null;
@@ -609,6 +617,7 @@ export function createViewportCallbacks(deps: ViewportWiringDeps): ViewportCallb
       scheduleRebuild();
     },
     onSelectProp(i: number | null) {
+      if (i !== null) finishGemPlacement();
       // A group's member answers as its group, which moves, turns and sizes as one (docs/015 · Authored groups).
       const group = i === null ? null : assemblyOf(store.mdoc, i);
       if (group) selectProps(group);
@@ -1020,6 +1029,7 @@ export function createViewportCallbacks(deps: ViewportWiringDeps): ViewportCallb
     onSelectGem(id: string | null) {
       store.selectedGem = id;
       if (id !== null) {
+        finishGemPlacement();
         store.selectedProp = null;
         store.selectedLight = null;
         store.multiSel = [];

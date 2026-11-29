@@ -15,6 +15,8 @@ import type { LevelProps } from '../src/core/reference/props';
 
 const bank = assetVersion('ssx-tricky', 'TRICKY_ALASKA', 'a'.repeat(64));
 const prop = referenceAssetId(bank.game, bank.map, 'prop', '203', '3'.repeat(64));
+const ssx3 = assetVersion('ssx-3', 'SSX3_ASS1', 'b'.repeat(64));
+const black = referenceAssetId(ssx3.game, ssx3.map, 'prop', '10', 'b'.repeat(64));
 const texture = referenceAssetId(bank.game, bank.map, 'texture', 'rail.png', '4'.repeat(64));
 const store = createStore({ mdoc: defaultMountain(), currentMode: 'props', storedUi: {} });
 const library: LevelProps = {
@@ -23,6 +25,7 @@ const library: LevelProps = {
     {
       id: 203,
       name: 'Gem_TrickMultiplier_OrangeX3',
+      gemTier: 3,
       subs: [
         {
           mat: -1,
@@ -38,7 +41,17 @@ const library: LevelProps = {
   crowdFrames: [],
 };
 configureWorkspace(true, async url => {
-  if (url.pathname === '/api/levels') return Response.json({ levels: ['local:ALASKA'] });
+  if (url.pathname === '/api/levels') return Response.json({ levels: ['local:ALASKA', 'server:SSX3_ASS1'] });
+  if (url.searchParams.get('level') === ssx3.map) {
+    if (url.pathname === '/api/map-asset-version') return Response.json(ssx3);
+    if (url.pathname === '/api/map-asset-manifest')
+      return Response.json({
+        schema: 'openslope-assets/v1',
+        ...ssx3,
+        assets: [{ id: black, kind: 'prop', key: '10', hash: 'b'.repeat(64), files: {} }],
+      });
+    if (url.pathname === '/api/props/gem-art') return Response.json([{ tier: 10, model: 10 }]);
+  }
   if (url.pathname === '/api/map-asset-version') return Response.json(bank);
   if (url.pathname === '/api/map-asset-manifest')
     return Response.json({
@@ -93,7 +106,11 @@ const propLevels = new Map([
   ['ALASKA', library],
   [bank.id, library],
   [prop, { ...library, level: prop }],
-  ['@import', { ...library, level: '@import', models: [{ ...library.models[0], id: 1, name: 'Crate' }] }],
+  [
+    black,
+    { ...library, level: black, models: [{ ...library.models[0], id: 10, name: 'mdl_ASS1_multid_1001', gemTier: 10 }] },
+  ],
+  ['@import', { ...library, level: '@import', models: [{ id: 1, name: 'Crate', subs: library.models[0].subs }] }],
 ]);
 const ops = createPropOps({
   store,
@@ -120,6 +137,8 @@ const context = {
     store.selectedGem = null;
     store.selectedProp = store.mdoc.props!.findIndex(prop => prop.id === id);
     store.gemArmed = false;
+    store.specialPropView = undefined;
+    render();
   },
   goToEffects() {
     opened = 'effects';
@@ -156,6 +175,7 @@ const tools = createTrickTools({
   log() {},
 } as unknown as Parameters<typeof createTrickTools>[0]);
 Object.assign(context, {
+  deleteSelectedGem: tools.deleteSelectedGem,
   changeGemArtwork: tools.changeGemArtwork,
   changeLegacyGemValue: tools.changeLegacyGemValue,
   pickGemModel: tools.pickGemModel,
@@ -163,7 +183,7 @@ Object.assign(context, {
 });
 const callbacks = createViewportCallbacks({
   store,
-  edit: { viewportCallbacks: {} },
+  edit: { viewportCallbacks: {}, resetGizmoMode() {} },
   viewport: () => viewport,
   propOps: () => ops,
   gemTool,
@@ -183,15 +203,7 @@ document.body.append(drop);
   chooseCrate: () => libraryPick!({ level: '@import', model: 1, name: 'Crate' }),
   selectLegacyGem: () => {
     store.mdoc.gems = [{ id: 'gem:legacy', pos: [0, 2, 1], value: 3 }];
-    store.selectedGem = 'gem:legacy';
-    store.gemArmed = false;
-    store.selectedProp = null;
-    render();
+    callbacks.onSelectGem!('gem:legacy');
   },
-  selectGem: (index: number) => {
-    store.selectedProp = index;
-    store.gemArmed = false;
-    store.specialPropView = undefined;
-    render();
-  },
+  selectGem: (index: number) => callbacks.onSelectProp!(index),
 };

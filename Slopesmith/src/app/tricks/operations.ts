@@ -443,7 +443,7 @@ export function createTrickTools(deps: TrickToolsDeps) {
   const addGemBtn = propToolBtn(
     VIEW_ICON.addGem,
     'Add gem',
-    'Click to place a gem or drag to lay a row. Choose its model and score multiplier in Tools.',
+    'Click the ground to place a gem, drag to lay a row, or click a placed gem to edit its model and score multiplier.',
     () => armGem(),
   );
   const addSpeedBoostBtn = propToolBtn(

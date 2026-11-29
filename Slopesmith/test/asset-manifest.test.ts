@@ -13,6 +13,7 @@ import { createAssetReader } from '../src/app/net/asset-reader';
 import { buildLevelPropsUncached } from '../src/shared/map-props';
 import { safeDataName } from '../src/core/export/names';
 import { propAssetDefinition, propCompatibilityHash } from '../src/core/reference/asset-hash';
+import { decodeProps } from '../src/core/reference/props';
 
 const root = await mkdtemp(join(tmpdir(), 'slopesmith-asset-manifest-'));
 let catalogueAttempts = 0;
@@ -253,6 +254,28 @@ const failedMaterials = createAssetReader(async input => {
 const materialError = await failedMaterials.fetch('/api/props/materials?level=' + encodeURIComponent(prop.id));
 assert.equal(materialError.status, 500);
 assert.deepEqual(await materialError.json(), { error: 'Invalid string length' });
+await save('Models.json', {
+  Models: [
+    {
+      ModelName: 'Pickup art',
+      Pickup: { Kind: 'score-multiplier', Value: 10 },
+      ModelObjects: [{ ParentID: -1, MeshData: [{ MeshPath: 'tree.obj', MaterialID: 0 }] }],
+    },
+  ],
+});
+const pickupPayload = await buildLevelPropsUncached(io, level);
+assert.equal(
+  decodeProps(pickupPayload).models[0].gemTier,
+  10,
+  'the inspector receives the native preset for opaque model names',
+);
+const withTier = propAssetDefinition(pickupPayload, '0');
+delete pickupPayload.models[0].gemTier;
+assert.deepEqual(
+  withTier,
+  propAssetDefinition(pickupPayload, '0'),
+  'preset labels preserve previously pinned asset identities',
+);
 await writeFile(join(bank, 'Models.json'), 'broken model table');
 assert.equal(
   manifestAsset(await readAssetManifest(io, level), 'texture', 'tile.png')?.id,

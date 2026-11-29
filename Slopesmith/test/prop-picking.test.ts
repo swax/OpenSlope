@@ -338,6 +338,7 @@ const access: any = {
   mode: () => activeMode,
   isMountain: () => true,
   terrain: () => terrain,
+  meshDoc: () => null,
   reference: () => null,
   refData: () => null,
   refLevel: () => '',
@@ -625,6 +626,27 @@ meshComponentHit = null;
     };
     pointerRayX = 12.4;
     const noticesBefore = unavailable;
+    if (tool === 'gem') {
+      placedPropGroup.visible = true;
+      props.lastPlacedProps[7] = { id: 'custom-pickup', specialKind: 'gem' };
+      pointerRayX = 0;
+      for (const pointerType of ['mouse', 'touch']) {
+        selected = null;
+        dom.dispatch('pointerdown', { pointerType });
+        dom.dispatch('pointerup', { pointerType });
+        check(
+          selected === 7 && placements.length === 0,
+          `${pointerType} selects the placed gem without dropping another`,
+        );
+      }
+      props.lastPlacedProps[7] = { id: 'scenery' };
+      dom.dispatch('pointerdown', {});
+      dom.dispatch('pointerup', {});
+      check(placements.length === 1, 'ordinary scenery leaves the terrain available for a gem drop');
+      props.lastPlacedProps[7] = undefined;
+      placedPropGroup.visible = false;
+      pointerRayX = 12.4;
+    }
     for (const pointerType of ['mouse', 'touch']) {
       for (const kind of ['surface', 'line', 'vertex']) {
         meshComponentHit = { kind, source: 'authored' };

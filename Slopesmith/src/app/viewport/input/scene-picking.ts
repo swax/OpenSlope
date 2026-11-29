@@ -54,6 +54,8 @@ export type ScenePick =
 export interface ScenePickQuery {
   /** Standard Props geometry, or the broader Effects host set (including effect-only proxies). */
   props?: ReferencePropScope;
+  /** Limit an authored-only prop pick to placements the active tool can edit. */
+  authoredPropFilter?: (index: number) => boolean;
   lights?: boolean;
   /** Batched light-bulb / speaker markers exposed by the Sources view toggle. */
   sources?: boolean;
@@ -154,10 +156,11 @@ export function createScenePicking(stage: Stage, access: ScenePickingAccess) {
       if (candidate) candidates.push(candidate);
     };
 
-    if (query.props) {
-      const authored = firstHit(access.authoredPropRoots(), true, hit =>
-        Number.isInteger(hit.object.userData.propIndex),
-      );
+    if (query.props || query.authoredPropFilter) {
+      const authored = firstHit(access.authoredPropRoots(), true, hit => {
+        const index = hit.object.userData.propIndex;
+        return Number.isInteger(index) && (query.authoredPropFilter?.(index) ?? true);
+      });
       if (authored)
         consider({
           target: 'prop',
@@ -165,7 +168,8 @@ export function createScenePicking(stage: Stage, access: ScenePickingAccess) {
           hit: authored,
           propIndex: authored.object.userData.propIndex as number,
         });
-
+    }
+    if (query.props) {
       const reference = referencePropHit(access.referencePropRoots(query.props), query.props);
       const instanceId = reference ? referencePropInstanceId(reference) : null;
       if (reference && instanceId !== null && isReferencePropMesh(reference.object)) {
