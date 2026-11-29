@@ -128,6 +128,7 @@ panel.selectScene('info');
   state() {
     return {
       category: panel.getSceneSel(),
+      credits: [store.mdoc.title, store.mdoc.author, store.mdoc.description],
       target: panel.getSceneTarget(),
       view,
       skyTarget: sky.getActiveGodRayWorld(),
@@ -135,6 +136,11 @@ panel.selectScene('info');
         .filter(card => card.style.display !== 'none')
         .map(card => card.querySelector(':scope > .lil-title')!.textContent),
     };
+  },
+  syncTitle(title: string) {
+    const before = store.mdoc;
+    store.mdoc = { ...before, title };
+    panel.refreshSceneAfterSync(before);
   },
   async reference(name: string) {
     referenceName = name;

@@ -61,6 +61,9 @@ internal sealed class SlopesmithExport
     private static readonly char[] PathChars = { '/', '\\' };
 
     private readonly Dictionary<string, (string Level, string Name, string? Staged)> _textures;
+    public string? Title { get; private init; }
+    public string? Author { get; private init; }
+    public string? Description { get; private init; }
 
     private SlopesmithExport(Dictionary<string, (string, string, string?)> textures) => _textures = textures;
 
@@ -78,20 +81,27 @@ internal sealed class SlopesmithExport
         catch (Exception e)
         { Log.Warn($"  WARN: {FileName} is unreadable ({e.Message}) — texture refs resolve on their own shape"); return null; }
 
-        if ((int?)root["schema"] != Schema || (string?)root["kind"] != Kind)
+        if (!JToken.DeepEquals(root["schema"], new JValue(Schema)) || !JToken.DeepEquals(root["kind"], new JValue(Kind)))
         { Log.Warn($"  WARN: {FileName} is not a schema {Schema} {Kind} — texture refs resolve on their own shape"); return null; }
 
         // Texture path keys come out of Patches.json, which the ISO pipeline treats case-insensitively.
         var textures = new Dictionary<string, (string, string, string?)>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in root["textures"] as JObject ?? new JObject())
         {
-            string level = (string?)entry.Value?["level"] ?? "";
-            string name = (string?)entry.Value?["name"] ?? "";
-            if (level.Length == 0 || name.Length == 0) continue;
-            textures[entry.Key] = (level, name, (string?)entry.Value?["staged"]);
+            if (entry.Value is not JObject texture) continue;
+            string? level = StringField(texture, "level"), name = StringField(texture, "name");
+            if (string.IsNullOrEmpty(level) || string.IsNullOrEmpty(name)) continue;
+            textures[entry.Key] = (level, name, StringField(texture, "staged"));
         }
-        return new SlopesmithExport(textures);
+        return new SlopesmithExport(textures)
+        {
+            Title = StringField(root, "title")?.Trim(),
+            Author = StringField(root, "author")?.Trim(),
+            Description = StringField(root, "description")?.Trim(),
+        };
     }
+
+    private static string? StringField(JObject obj, string key) => obj[key] is { Type: JTokenType.String } value ? (string?)value : null;
 
     /// <summary>
     /// Resolve one portable (non-qualified) <c>TexturePath</c>. False leaves the ref to resolve on its own

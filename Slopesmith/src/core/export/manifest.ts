@@ -38,6 +38,9 @@ export interface SlopesmithExportManifest {
   schema: 1;
   kind: 'slopesmith-export';
   level: string;
+  title?: string;
+  author?: string;
+  description?: string;
   documentVersion: number;
   /** Present on exports produced after the public-distribution guard was introduced. Missing means unknown. */
   provenance?: SlopesmithContentProvenance;

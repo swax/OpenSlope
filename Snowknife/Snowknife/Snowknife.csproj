@@ -39,6 +39,7 @@
     <None Include="Patches\**" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="schemas\**\*.schema.json" />
     <EmbeddedResource Include="Repack\ssx-mod-manager-target.json" />
+    <EmbeddedResource Include="Repack\tricky-disc-targets.json" />
   </ItemGroup>
 
   <ItemGroup>

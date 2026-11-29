@@ -17,7 +17,7 @@ public class SingleCourseDiscTests
         using var temp = new TempDir();
         const string missing = "unused-retail-media-marker";
         byte[] unwanted = Encoding.ASCII.GetBytes(missing);
-        const string elf = "SLUS_203.26";
+        string elf = ModManagerPackage.SupportedExecutable;
         var builder = new CDBuilder { UseJoliet = false };
         void Add(string path, byte[] bytes) => builder.AddFile(path + ";1", bytes);
         Add("SYSTEM.CNF", Encoding.ASCII.GetBytes($"BOOT2 = cdrom0:\\{elf};1\r\n"));

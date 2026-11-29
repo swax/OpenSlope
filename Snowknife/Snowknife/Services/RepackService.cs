@@ -1153,7 +1153,12 @@ internal sealed class RepackService
                 }
             }
             if (package != null) package.Write(outIso);
-            compact?.Write(outIso, newBig);
+            else
+            {
+                var menuFiles = CourseMenuText.Build(_iso, compact == null ? outIso : iso, level, manifest, tmp);
+                if (compact != null) compact.Write(outIso, newBig, menuFiles);
+                else foreach (var (path, file) in menuFiles) _iso.ReplaceFile(outIso, path, file);
+            }
             if (!args.Contains("--in-place"))
                 RepackConsole.Success(modManager ? $"Packaged {level} for SSX Mod Manager" : $"Repacked {level}", outIso, started.Elapsed);
             return 0;

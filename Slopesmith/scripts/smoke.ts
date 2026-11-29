@@ -38,6 +38,9 @@ import { readLevelPatches } from '../src/server/routes/levels';
 
 const doc = defaultMountain();
 doc.name = 'SMOKEMTN';
+doc.title = 'Glacier Ridge';
+doc.author = 'Ada & Renée';
+doc.description = 'Follow the blue gates.';
 const dir = join(mkdtempSync(join(tmpdir(), 'slopesmith-export-smoke-')), doc.name);
 
 /**
@@ -111,6 +114,10 @@ console.log(
 );
 
 let fail = false;
+if (manifest.Title !== doc.title || manifest.Author !== doc.author || manifest.Description !== doc.description) {
+  console.error('SMOKE FAIL: course credits missing from the baked manifest');
+  fail = true;
+}
 if (verts < 1000) {
   console.error('SMOKE FAIL: suspiciously few terrain verts');
   fail = true;

@@ -1,0 +1,10 @@
+[
+  {
+    "executable": "SLUS_203.26",
+    "languages": ["AMERICAN"]
+  },
+  {
+    "executable": "SLES_505.45",
+    "languages": ["BRITISH", "FRENCH", "GERMAN"]
+  }
+]

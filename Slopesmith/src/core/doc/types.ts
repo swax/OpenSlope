@@ -105,6 +105,10 @@ export interface LabelDefinition {
 export interface MountainMeta {
   kind: 'mountain';
   name: string;
+  /** Display title for exported maps. Defaults to the project's name. */
+  title?: string;
+  author?: string;
+  description?: string;
   /** The net's nominal corner pitch (detail), metres. Sizes brushes, knot widths and the export's tiling. */
   spacing: number;
   /** The mountain's one run. Guaranteed present past `migrateMountain` — the export needs it. */
