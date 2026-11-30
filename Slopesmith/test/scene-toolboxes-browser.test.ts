@@ -100,12 +100,48 @@ try {
   assert.deepEqual(await page.evaluate(() => (window as any).sceneToolboxes.state().media[1]), [
     'Custom/map-screenshot-3.png',
   ]);
-  mkdirSync(new URL('../../temp', import.meta.url), { recursive: true });
+  const dock = page.locator('#dock-right');
+  await dock.evaluate(el => (el.style.width = '230px'));
   await page.mouse.move(880, 1080);
-  await page.locator('#dock-right').screenshot({
+  const buttonColor = await page
+    .getByRole('button', { name: 'Capture screenshot' })
+    .evaluate(el => getComputedStyle(el).backgroundColor);
+  assert.equal(buttonColor, 'rgb(28, 43, 58)', 'Capture screenshot uses the dark button background');
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Remove screenshot 1' })
+      .evaluate(el => getComputedStyle(el).backgroundColor),
+    buttonColor,
+  );
+  for (const name of ['Title image', 'Screenshots']) {
+    const picker = await page.getByLabel(name, { exact: true }).evaluate(el => {
+      const field = el.closest('.sp-map-detail-field')!.getBoundingClientRect();
+      const bounds = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      const chooser = getComputedStyle(el, '::file-selector-button');
+      const minimumHeight = [style, chooser].reduce(
+        (height, styles) =>
+          height +
+          parseFloat(styles.paddingTop) +
+          parseFloat(styles.paddingBottom) +
+          parseFloat(styles.borderTopWidth) +
+          parseFloat(styles.borderBottomWidth),
+        parseFloat(chooser.fontSize),
+      );
+      return {
+        fits: bounds.left >= field.left && bounds.right <= field.right && bounds.height >= minimumHeight,
+        color: chooser.backgroundColor,
+      };
+    });
+    assert(picker.fits, `${name} and its choose button fit inside the narrow sidebar`);
+    assert.equal(picker.color, buttonColor);
+  }
+  mkdirSync(new URL('../../temp', import.meta.url), { recursive: true });
+  await dock.screenshot({
     path: fileURLToPath(new URL('../../temp/scene-map-details.png', import.meta.url)),
     animations: 'disabled',
   });
+  await dock.evaluate(el => (el.style.width = '370px'));
   for (const [name, common] of [
     ['Course', 'Overlays'],
     ['AI Paths', 'Display'],
