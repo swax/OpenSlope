@@ -2,8 +2,7 @@
 
 The Unity rideable board can use the game's deck meshes and skins rather than a primitive. This document owns
 the extraction side: locating those assets, exporting portable geometry, decoding skins, and producing the
-optional SSX On Tour ski assets. Unity placement belongs to
-[Unity 018](../../Unity/docs/018-board-visual.md).
+optional SSX On Tour ski assets.
 
 Code: `Export/CharExporter.cs` (`ExportBoard`) and `Services/ModelService.cs` (`board` command).
 
@@ -34,7 +33,7 @@ Maps\Shared` project bootstrap; `snowknife unity` then stages `Shared/` into the
 `Assets/OpenSlope/Maps/Shared`.)
 
 `CharExporter.ExportBoard` ([001](001-cli-export-pipeline.md)) pulls `MDLPS2.BIG` out of the ISO (the same
-extract the `rider` rider-height step uses — [004](../../Unity/docs/unity/004-orientation-and-scale.md)), parses `board.mpf` with the
+extract the `rider` rider-height step uses), parses `board.mpf` with the
 shared `TrickyPS2MPF` model reader, and writes the **three regular decks** — `board_Al.obj`, `board_Bx.obj`,
 `board_Fr.obj` — each with positions, **UVs and normals**. (The rider export only needed positions for its
 height measurement; the board keeps UVs so it can be textured.) It takes only the standard render group
@@ -106,13 +105,9 @@ but On Tour is a later engine, so three things differ:
   other displayed bank.
 
 Scale is the same 100 u = 1 m (`~0.01`): a ski reads ~2 m long. This is **drop-in geometry + skins only** —
-there is no rideable-skis vehicle yet ([017](../../Unity/docs/vrchat/017-rideable-board.md) is snowboard-only); a ski-ride mode
+there is no rideable-skis vehicle yet; a ski-ride mode
 would build on this the way `board` feeds the rideable board.
-
-## Unity runtime handoff
-
-Deck placement, orientation, scale, skin materials, and the fallback visual now live in [Unity 018 — Board visual](../../Unity/docs/018-board-visual.md).
 
 ## See also
 
-[001 — CLI export pipeline](001-cli-export-pipeline.md), [Unity 018 — Board visual](../../Unity/docs/018-board-visual.md), and [Trailmap: 210-textures-ssh, 240-models-mpf].
+[001 — CLI export pipeline](001-cli-export-pipeline.md), and [Trailmap: 210-textures-ssh, 240-models-mpf].

@@ -104,8 +104,8 @@ export their portable map files.
 Snowknife accepts the `.snowknife.zip` directly for `repack` and `texture-plan`. Follow
 [REPACK.md](../../Snowknife/REPACK.md), including the special rules for
 [GBA courses](../../Snowknife/REPACK.md#gba-courses-exported-by-slopesmith).
-For Blender or Unity, extract the Snowknife ZIP to a portable map folder, then follow the
-[Blender instructions](../../Blender/README.md) or [Unity setup guide](../../Unity/README.md).
+To open the map in Blender, extract the Snowknife ZIP and follow the
+[Blender instructions](../../Blender/README.md).
 See [export preflight](011-export-target.md) and the [export contract](003-export-contract.md)
 for file layout, coordinates and downstream requirements.
 

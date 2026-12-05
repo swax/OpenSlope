@@ -23,7 +23,7 @@ stay with their course.
 | [`retopology`](retopology/README.md) | Prepare, run, score, and integrate retopology candidates | `npm run benchmark:retopology` |
 | [`re-canaries`](re-canaries/README.md) | Author runtime probes for unresolved engine behavior | `npx tsx tools/re-canaries/make.ts` |
 | [`prop-budget.ts`](prop-budget.ts) | Compare project prop cost with retail levels (same census as Scene ▸ Reference ▸ compare every mountain) | `npm run budget` |
-| [`generate_ride_contract.py`](generate_ride_contract.py) | Regenerate runtime views of the shared ride contract | `python tools/generate_ride_contract.py --unity --check && npx tsx test/ride-contract.test.ts` |
+| [`generate_ride_contract.py`](generate_ride_contract.py) | Regenerate runtime views of the shared ride contract | `python tools/generate_ride_contract.py --check && npx tsx test/ride-contract.test.ts` |
 
 Keep this tree shallow: a workflow gets a directory when it owns several files or reusable modules; a single
 command can remain at the root. Directory names use lowercase kebab-case.

@@ -25,7 +25,7 @@ verified **byte-exact against vgmstream**:
 EA-XA also turns up *inside* a bank (`0xA0`==`0x0A`; one course's `Wind1.bnk` is one) — same 15-byte frame as the
 streamed music, verified byte-exact (see [gotcha 2](#2-frame-size-is-the-codecs-not-the-containers)).
 
-The split follows the lightmap precedent ([007](../../Unity/docs/unity/007-terrain-lighting.md)): the reusable **format/codec**
+The split follows the lightmap precedent: the reusable **format/codec**
 knowledge is in the library fork; the **orchestration** (pull from ISO, name files, write WAVs) is in the
 CLI. `snowknife import` decodes both the music (step 8) and the level's SFX banks; `snowknife sfx <iso> <courseSlot> <mapDir>`
 re-runs just the SFX, and `snowknife bnk <file.bnk> <out>` decodes any one of `AUDIO.BIG`'s ~170 banks. Which
@@ -130,7 +130,7 @@ here, just **horizontal re-sequencing** (play one full-mix bar, crossfade to the
 What's *not* in the data: the actual transition rules — what trips A→B→C, whether variants advance
 in order or at random, the crossfade length. Those live in the game's music-manager code; the `.BIG` ships
 no sequencing table and the SCHl streams are pure PCM (no loop points on the PS2 music streams either).
-The music director ([Unity 015](../../Unity/docs/015-audio-runtime.md)) sequences these stems by design. The **in-race**
+The music director sequences these stems by design. The **in-race**
 soundtrack is the separate PathFinder song system — graph data the game DOES ship, decoded in
 [039](039-race-audio-extraction.md).
 
@@ -199,10 +199,6 @@ real hardware over ~20 years); it does **not** independently validate metadata t
 samples (sample rate, loop points). Those read as standard values and sound correct, but a real-PS2 / PCSX2
 capture is the only true hardware check if ever needed.
 
-## Unity runtime handoff
-
-Decoded assets are consumed by the Unity importer, spatial-audio wiring, surface-audio setup, and music directors. That implementation now lives in [Unity 015 — Audio runtime](../../Unity/docs/015-audio-runtime.md).
-
 ## See also
 
-[001 — CLI export pipeline](001-cli-export-pipeline.md), [039 — Race-audio extraction](039-race-audio-extraction.md), [Unity 015 — Audio runtime](../../Unity/docs/015-audio-runtime.md), and [Trailmap: 190-audio-data, 260-audio-files, 420-audio-runtime].
+[001 — CLI export pipeline](001-cli-export-pipeline.md), [039 — Race-audio extraction](039-race-audio-extraction.md), and [Trailmap: 190-audio-data, 260-audio-files, 420-audio-runtime].

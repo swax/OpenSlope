@@ -14,9 +14,8 @@ names the resistance, heading, lean, bank and contact coefficients. Each group
 records its spec reference, provenance and units. Surface-dependent values remain
 in `surfaces`; these coefficients are shared across surfaces or selected by mode.
 
-The generator emits `src/app/ride/ride-response.generated.ts` and constants in both
-Unity response partials. Change values in the JSON, formulas in `ride-response.ts`
-and the C# template, then run `python tools/generate_ride_contract.py --unity`.
+To update the TypeScript view, edit the JSON and run `python tools/generate_ride_contract.py`
+from `Slopesmith/`. The scalar formulas live in `ride-response.ts`.
 The generated constants retain the previous numeric precision and the formulas
 retain their arithmetic order. For example, the yaw cap is radians **per tick**,
 and lateral speed knots are already in m/s; do not convert them again.
@@ -67,5 +66,5 @@ The fixtures contain generated inputs and numerical outputs; their source and
 validation limits are documented in Trailmap 330's research citation.
 `ride-telemetry.test.ts` checks the production integration; the full ride suite checks
 standstill, landing, switch behavior and AI tracking. The response helpers use SI units.
-Regenerate the surface contract with `python tools/generate_ride_contract.py --unity`.
+Regenerate the surface contract with `python tools/generate_ride_contract.py`.
 The source methodology is documented in Trailmap; downstream code cites the spec.

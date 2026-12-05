@@ -94,10 +94,6 @@ boarder-state event dispatcher posts both the music events and the speech rows.
 CHARSPCH 150, PASPCH 85, INTRODUCK 70 — one level overrides 45). `chant.inf`/`crowd.inf` list the
 crowd banks; `jukebox.inf` is the jukebox playlist order.
 
-## Unity runtime handoff
-
-Graph walking, scheduled chunk playback, ride-state events, and announcer playback now live in [Unity 039 — Race-audio runtime](../../Unity/docs/039-race-audio-runtime.md).
-
 ## See also
 
-[015 — Audio extraction](015-audio-extraction.md), [Unity 039 — Race-audio runtime](../../Unity/docs/039-race-audio-runtime.md), and [Trailmap: 270-music-graph, 430-music-and-announcer].
+[015 — Audio extraction](015-audio-extraction.md), and [Trailmap: 270-music-graph, 430-music-and-announcer].

@@ -752,7 +752,7 @@ wedge, reset surface/volume, or fall remains wherever physics takes it until the
 out-of-bounds floor, an authored Reset (`Surf_0`) surface, and a MainType-13 reset volume — plus the rider's own
 **R** take one exit. Outside one, only **R** invokes it. The destination is the
 **course near where the rider left it**, never the top of the run. Three tiers, best first, the same three the
-Unity board runs (`RideableBoard.OutOfBounds`, Unity/docs/031):
+Unity board runs:
 
 1. **The nearest point on the authored course line.** Nearest *horizontally*: how far a rider fell is not a
    measure of how far off the course they are, and the out-of-bounds floor sits a hundred metres under the
@@ -910,8 +910,7 @@ next incoming leaf; a rideable up-face can likewise defer to the ground probe wi
 
 A shipped level is the hard rendering case, and it arrives in the shape a 2000-era console wanted: one
 map-spanning terrain quilt and a few thousand small props, each material naming exactly one texture page. Three
-things now sit between that and the draw call count, ported from what the Unity/VRChat build learned
-(`Unity/docs/vrchat/025-performance.md`).
+things now sit between that and the draw call count, ported from what the Unity/VRChat build learned.
 
 **The quilt is split into cells** (`viewport/mesh/reference-batching.ts`). Drawn as one mesh with map-spanning
 bounds it could never be frustum-culled: the whole course went out from every viewpoint. It is reordered into a

@@ -125,7 +125,6 @@ Start with the [authoring index](authoring/README.md) for the editor prerequisit
   index says where each one stands.
 
 Retail-game behavior belongs in Trailmap (`../../Trailmap/specs/README.md` in the local Trailmap workspace); conversion contracts belong in
-[Snowknife](../../Snowknife/docs/README.md); Unity realization belongs in
-[Unity](../../Unity/docs/README.md). If an implementation investigation changes
+[Snowknife](../../Snowknife/docs/README.md). If an implementation investigation changes
 what is known about SSX, promote the finding to Trailmap first and keep only the
 Slopesmith-specific consequence here.

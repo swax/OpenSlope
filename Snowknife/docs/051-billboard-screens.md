@@ -2,7 +2,7 @@
 
 `snowknife billboards <mapDir>` measures the flat rectangle on each of a course's billboards that a video can be
 laid over, and writes them as `Billboards.json`. `import` and `props` run it; `gltf` folds the result into
-`manifest.Billboards`. Unity builds one quad per record ([Unity docs/vrchat/041](../../Unity/docs/vrchat/041-video-billboards.md))
+`manifest.Billboards`. Unity builds one quad per record
 and Slopesmith draws and authors the same rectangles ([Slopesmith docs/051](../../Slopesmith/docs/051-video-screens.md)).
 
 Code: `Export/BillboardsExporter.cs` (the document + the search), `Bundle/BillboardBundle.cs` (into the

@@ -125,8 +125,6 @@ made from material you created or may redistribute can be shared independently. 
 | [Slopesmith](Slopesmith/README.md) | Browser authoring, collaboration, and riding |
 | [Native](Native/README.md) | Experimental Windows and Quest player |
 | [Snowknife](Snowknife/README.md) | Course import, inspection, conversion, and repacking |
-| [Unity](Unity/README.md) | Unity and VRChat integration |
-| [Basis](Unity/Basis/README.md) | Experimental Unity 6 runtime |
 | [Blender](Blender/README.md) | Exploratory inspection and modeling tools |
 
 The tools share `Maps/<NAME>/`, a portable folder of geometry, textures, audio, and JSON. See

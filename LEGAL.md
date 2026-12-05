@@ -10,7 +10,7 @@ formal notice to get our attention, and we would much rather have the conversati
 
 This page is the summary. The binding scope statements are the `NOTICE` file in each component —
 [Slopesmith](Slopesmith/NOTICE), [Snowknife](Snowknife/NOTICE), [Contracts](Contracts/NOTICE),
-[Unity](Unity/NOTICE), [Native](Native/NOTICE) — and [`LICENSE`](LICENSE), which maps every path to its terms. Where this page
+[Native](Native/NOTICE) — and [`LICENSE`](LICENSE), which maps every path to its terms. Where this page
 and a `NOTICE` differ, the `NOTICE` governs.
 
 Security vulnerabilities go somewhere else: see [SECURITY.md](SECURITY.md).
@@ -108,9 +108,6 @@ API. The server those bindings were written and tested against is
 same author as OpenSlope. It is separate software under its own MIT licence, is not built, bundled, or
 distributed here, and Slopesmith's service is not in the request path; any server answering the same
 API works. See [the Jukebox guide](Slopesmith/docs/063-video-bridge.md).
-
-The VRChat runtime's video billboards play through the VRChat SDK's own video components and add no
-resolver of their own.
 
 ## Contributing
 

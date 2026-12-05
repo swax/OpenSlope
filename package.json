@@ -2,7 +2,7 @@
   "name": "openslope",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
-  "description": "Open toolkit for authoring, converting, and riding original snowboard courses in the browser, Unity, and PS2.",
+  "description": "Open toolkit for authoring, converting, and riding original snowboard courses in the browser, native player, and PS2.",
   "repository": {
     "type": "git",
     "url": "https://github.com/swax/OpenSlope.git"
@@ -12,8 +12,6 @@
     "ssx",
     "snowboarding",
     "course-authoring",
-    "unity",
-    "vrchat",
     "playstation-2",
     "gltf"
   ],

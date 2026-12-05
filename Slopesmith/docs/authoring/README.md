@@ -35,8 +35,7 @@ not start a separate numbering sequence.
 
 ## Downstream pipeline
 
-Export invokes `snowknife gltf` and produces the engine-neutral bundle. Project bootstrap, staging, Unity
-import, and ride setup are documented by
-[Unity's authored-map pipeline](../../../Unity/docs/authoring/00-pipeline.md). The canonical portable
+Export invokes `snowknife gltf` and produces the engine-neutral bundle. See the
+[Snowknife bundle pipeline](../../../Snowknife/docs/034-bundle-pipeline.md). The canonical portable
 effects contract and SSF round-trip commands are documented by
 [Snowknife's effects contract](../../../Snowknife/docs/contracts/effects-interchange.md).

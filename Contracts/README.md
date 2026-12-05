@@ -7,12 +7,12 @@ These Apache-2.0 data files are tracked inputs to the public implementations and
 - `particle-sprites-v1.json`: short sprite registration identifiers, retaining registration order and duplicates.
 - `celestial-spokes-v1.json`: Slopesmith's original 32-spoke sun-beam pattern, shared as first-party presentation data.
 - `world-layout-v1.json`: course-slot identifiers and relative scalar-record field offsets for portable sun/sky metadata recovery.
-- `carving-response-cases-v1.json`: independent reference cases checked by TypeScript and C# tests.
+- `carving-response-cases-v1.json`: independent reference cases checked by the Slopesmith and Native test suites.
 
 From the repository root, validate the generated views with:
 
 ```text
-python Slopesmith/tools/generate_ride_contract.py --unity --check
+python Slopesmith/tools/generate_ride_contract.py --check
 python Slopesmith/tools/generate_audio_bank_catalog.py --check
 ```
 

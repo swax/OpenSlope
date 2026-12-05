@@ -43,8 +43,8 @@ With Snowknife on `PATH`, run this from the OpenSlope repository root for an exi
 snowknife gltf Maps/MYMAP MYMAP
 ```
 
-This writes `Maps/MYMAP/gltf/`. Open it with the [Blender tools](../Blender/README.md), or
-follow the [Unity setup](../Unity/README.md) to stage and import it. Each conversion stage can
+This writes `Maps/MYMAP/gltf/`. Open it with the [Blender tools](../Blender/README.md), or run
+`snowknife unity <mapDir> <destDir>` to stage it for a Unity project. Each conversion stage can
 be rerun independently; the [bundle pipeline](docs/034-bundle-pipeline.md) describes its inputs and outputs.
 
 For command-specific arguments and examples:

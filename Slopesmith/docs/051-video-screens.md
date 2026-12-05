@@ -6,9 +6,8 @@ measures them off a shipped course, and both write the same file — `Billboards
 
 Code: `core/props/screen.ts` (the pose resolver + the fit), `app/props/screens.ts` (the authoring
 operations), `app/viewport/scene/screens.ts` (drawing + picking), `core/export/level.ts`
-(`buildBillboardsJson`), `core/reference/screens.ts` (reading a reference course's own). Consumers:
-`Snowknife/Bundle/BillboardBundle.cs` → `manifest.Billboards`, `Unity/Importer/Editor/BillboardScreenBuilder.cs`
-→ the quad catalog VRChat's video system drives ([Unity docs/vrchat/041](../../Unity/docs/vrchat/041-video-billboards.md)).
+(`buildBillboardsJson`), `core/reference/screens.ts` (reading a reference course's own). Snowknife exports the rectangles as
+`manifest.Billboards`. See [billboard extraction](../../Snowknife/docs/051-billboard-screens.md).
 
 ## Why a rectangle and not geometry
 

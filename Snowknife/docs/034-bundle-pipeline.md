@@ -13,11 +13,8 @@ all engine-agnostic computation stays in `snowknife`. Developed against a locall
 
 ## Why
 
-The repo has two tools (see [`Unity/README.md`](../../Unity/README.md) and [`Snowknife/README.md`](../README.md)):
-
-- **`snowknife`** — a standalone .NET CLI (engine-agnostic) that reads the PS2 ISO and exports intermediate
-  files (OBJ / PNG / WAV / JSON). It wraps the `SSX-Library` submodule for format parsing.
-- **`Unity/Importer/`** — Unity Editor scripts that read those intermediates and build the scene.
+[Snowknife](../README.md) reads the PS2 ISO through the `SSX-Library` submodule and exports
+intermediate OBJ, PNG, WAV, and JSON files. Downstream tools consume the finished bundle.
 
 The *high-value, engine-agnostic* transforms (analytic Bézier normals, lightmap atlas, alpha
 classification, premultiply correction, per-instance lighting bake, collision bucketing, rail/path sampling)
@@ -185,7 +182,7 @@ version-2 retail bundle before importing it into Unity.
 
 The rule: *would Blender/Godot/any engine also need this?* → snowknife. Touches GameObject / Component /
 Shader / LightProbes / RenderSettings / Collider / Udon / `AssetDatabase` → stays engine-side (the importer builds it;
-Udon is the platform wiring pass's job, [060](../../Unity/docs/unity/060-platform-neutral-importer.md)).
+Udon is the platform wiring pass's job).
 
 | System | Moved to snowknife | Stays engine-side (importer build + platform wiring) |
 |---|---|---|
@@ -200,32 +197,6 @@ Udon is the platform wiring pass's job, [060](../../Unity/docs/unity/060-platfor
 | Billboard screens | which face of each board is its ad image, how big it is, and which way it looks — the page/facing grouping, the contiguous-UV gate, the board-cell split and the front-side choice (docs/051) | one quad per record (the mesh, its UV mirror and its own frame), and the platform's video wiring |
 | Light probes | de-duped sample positions (instance cells on a spacing grid) | `LightProbeGroup`, the SH authoring + CPU probe bake (Unity `SphericalHarmonicsL2`/`Lightmapping`) |
 | Skybox / fog | *(nothing — stays engine-side)* | the whole bake: the sky-fill / horizon-fog colours are derived from the **GPU-rendered cubemap** (`RenderToCubemap`), which has no snowknife equivalent |
-
-## The Unity-side consumers
-
-- `Unity/Importer/Editor/Bundle/GlbMeshLoader.cs` — a small, **dependency-free** GLB reader (no glTFast
-  package). We author the glb ourselves, so it only handles our structure: single buffer, float
-  POSITION/NORMAL/TEXCOORD, FLOAT or normalized-byte COLOR_0, USHORT/UINT indices, interleaved bufferViews.
-  Returns mesh-space geometry (applies the inverse transform above).
-- `Unity/Importer/Editor/Bundle/BundleManifestReader.cs` — parses `manifest.json` (Newtonsoft); one
-  place that knows the bundle layout. Exposes Scale, TextureAlpha, Materials, Collision (buckets/boxes), Paths,
-  **Props `Diverted[]`**, particles/fireworks/audio/probes.
-- The builders consume the bundle directly, so the **full `OpenSlope/Load` is bundle-driven**: `AlphaClassifier`
-  reads `TextureAlpha`; `TerrainBuilder` loads `terrain.glb`; `PropBuilder` loads the `Props` node (`MeshFromNode`)
-  **and each `Divert_<i>` node (`MeshFromDivert`), reading the `Diverted[]` records to tag each with its `*Marker`**
-  — without parsing `Props.obj` or classifying/lighting instances itself; `CollisionBuilder`,
-  `RailBuilder`/`CoursePathBuilder`, `ParticleBuilder`/`TriggerBuilder`, `AudioBuilder` and `ProbeBuilder` all
-  consume the manifest. (`InstanceLighting`/`Instances.json` is read only by `ProbeBuilder`, for the
-  engine-side probe SH bake.) **The importer requires the bundle** — `LevelImporter`
-  fails the import up front (with the exact `snowknife gltf …` command) when it's absent, and each builder reads
-  only the bundle, with no local recompute path. This is what makes the importer a thin loader rather than a
-  duplicate of `snowknife`'s engine-agnostic compute.
-
-## Verification tooling
-
-`OpenSlope/Dev/Load Terrain (gltf test)` and `OpenSlope/Dev/Load Props (gltf test)` (props also builds collision + rails + course) build the
-bundle-driven systems standalone, without a full level import — useful for isolating one system when
-debugging the bundle or a builder.
 
 ## Decisions & remaining options
 

@@ -33,9 +33,6 @@ THE PROJECTS
       retopology programs and is conveyed under their upstream licences (GPL-3.0,
       MIT and BSD-style); see that folder's own README and LICENSE files.
 
-  Unity/                   Apache-2.0      LICENSE · NOTICE
-      The Unity editor importer and the VRChat and Basis runtimes.
-
   Contracts/               Apache-2.0      LICENSE · NOTICE
       Shared runtime facts and cross-platform verification fixtures.
 

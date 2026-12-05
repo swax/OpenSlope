@@ -14,11 +14,8 @@ Slopesmith/.coverage-tmp/
 # Local course content
 Slopesmith/courses/
 
-# Local authoring fixtures and generated demo output.
-Unity/Alpha/
-Unity/docs/authoring/demo/
-# Staged map data (Maps/<MAP> + Maps/Shared), staged by `snowknife unity` into a project's Assets/.
-Unity/Maps/
+# The Unity integration is maintained separately.
+/Unity/
 
 Blender/*Tower*/
 

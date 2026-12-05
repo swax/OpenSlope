@@ -138,9 +138,7 @@ workflow. The per-push `Verify` workflow runs a subset that fits the repository'
 budget: the hygiene gate, whichever fast suites the push touches, Slopesmith's type check, lint, browser smoke, and the
 production build. Node coverage, browser smoke and the export smoke test run nightly. A passing
 per-push `Verify` result covers that fast subset; `npm run verify` provides the
-complete local result when full validation is needed. The complete gate does
-not launch Unity because CI would need a Unity license and a project installation. The importer
-integration test below covers the platform-neutral Unity code without requiring VRChat/UdonSharp.
+complete local result when full validation is needed.
 
 ### On-demand browser diagnostics
 
@@ -280,31 +278,6 @@ and generated TypeScript is excluded. CI places the totals in the job summary an
 report as the `slopesmith-coverage` artifact for 7 days. These totals are informational; CI does not enforce
 minimum line, statement, function, or branch percentages.
 
-## Unity importer test and coverage
-
-`Unity/` is a source library rather than a complete Unity project, so its integration test creates and reuses a
-minimal disposable project under the ignored `temp/` directory. The command exports the authored-only portion
-of Slopesmith's `AUTOTEST1` catalogue, so a clean checkout needs no retail or imported model, then runs the real
-`snowknife gltf` and `snowknife unity` seams, syncs `Importer` plus the platform shader sources, launches Unity
-in batch mode, and calls the same
-`LevelImporter.Import()` used by the editor menu. It fails on importer error logs, missing hierarchy anchors, missing
-terrain/collision, missing neutral markers, or missing scripts.
-
-```text
-npm run test:unity
-```
-
-`npm run test:unity -- GOLD` selects the shorter one-case-per-mechanism regression map; `AUTOTEST1` is the broader
-default. Set `UNITY_EXE` or pass `-UnityExe` to the PowerShell script to use a different editor; otherwise it prefers
-the importer's tested Unity 2022.3.22f1 installation. Advanced switches such as `-SkipExport` can be passed by
-invoking `Unity/tools/test-importer.ps1` directly. No existing Unity project is modified, and the
-generated project, staged map, results, and Unity cache all remain under `temp/unity-importer-test/`.
-
-The same run enables Unity's built-in coverage instrumentation and filters sequence points by the
-`Assets/OpenSlope/Importer/**` source path. It prints line, method, and sequence-point totals and writes detailed JSON plus
-the Unity log under `temp/unity-importer-test/results/`. These figures measure the neutral importer and marker types;
-VRChat/Basis wiring and PlayMode ride behavior need separate platform-project tests.
-
 ## Warning policy
 
 `Snowknife` and `Snowknife.Tests` treat compiler warnings as errors. Reflection-populated Newtonsoft DTO fields
@@ -329,5 +302,4 @@ npm run diagnose:browser -- --only maps-actions.test.ts # optional focused diagn
 npm --prefix Slopesmith run coverage
 npm --prefix Slopesmith run build
 npm --prefix Slopesmith run smoke
-npm run test:unity -- GOLD
 ```

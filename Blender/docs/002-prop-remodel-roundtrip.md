@@ -4,10 +4,7 @@ How to take a game prop out of the extracted level data, remodel it in Blender (
 doorways, interiors, retextures), and ship it as an **override package** so every placement of
 that prop — in every level that uses it — picks up the change on every map rebuild. The worked
 example throughout is the **MediaTower**: hollowed out with a doorway, a full stairwell, six
-furnished floors, and balcony/roof access. The process is prop-generic. Background: props
-[003](../../Unity/docs/unity/003-props.md), collision
-[009](../../Unity/docs/009-collision.md), materials/alpha
-[005](../../Unity/docs/unity/005-materials-and-alpha.md), CLI
+furnished floors, and balcony/roof access. The process is prop-generic. See the CLI pipeline
 [001](../../Snowknife/docs/001-cli-export-pipeline.md), and bundle
 [034](../../Snowknife/docs/034-bundle-pipeline.md).
 
@@ -112,8 +109,7 @@ the `match` prefix and the slot order, read once from the level tables. Everythi
 - Instance → `ModelID` (index into `Models.json`) → `ModelObjects[].MeshData[]` =
   `{ MeshPath: "<n>.obj", MaterialID }`; `Materials.json[MaterialID].TexturePath` = the page.
 - Instance → `CollsionModelPaths` = the **collision proxy** in `Collision/` (with
-  `CollsionMode == 1` + `PlayerCollision == true`; see
-  [009](../../Unity/docs/009-collision.md)).
+  `CollsionMode == 1` + `PlayerCollision == true`).
 - One prop often exists as **several near-identical ModelIDs** (one per level chunk, e.g.
   `_1000/_2000/_5000` suffixes) — which is exactly what the prefix `match` sweeps up.
   MediaTower in this worked example: ModelIDs **47/121/181**, meshes `84/85/86`, `229/230/231`,
@@ -128,7 +124,7 @@ with the wire props. The installer repeats this check per level and warns.
 
 `Meshes/*.obj` are **model-local, game units (cm), Z-up, no axis swap** — Blender world space is
 the same space at ×0.01 (see
-[004](../../Unity/docs/unity/004-orientation-and-scale.md) for the importer-side handedness;
+[the bundle coordinate convention](../../Snowknife/docs/034-bundle-pipeline.md#coordinate-convention-locked--verified-by-algebra-and-matching-bounds) for the importer-side handedness;
 that negate-X happens downstream and is *not* this layer's concern). The convenient setup, as in
 `tower.blend`:
 
@@ -168,8 +164,7 @@ slab front), one cutter box spanning both cuts the doorway through both at once.
 The remodel's frosted windows are genuine translucent glass, not binary holes: the private body page has
 opaque wall texels and a broad partial-alpha band for the windows, with no fully transparent texels. It wants
 the **blend** path so Unity, Slopesmith, and glTF previews composite those window texels smoothly instead of
-turning them into alpha-hash grain. Opaque wall texels remain alpha 1. The data-driven alpha flag
-([005](../../Unity/docs/unity/005-materials-and-alpha.md) §5) won't pick blend on its own here: the private page is
+turning them into alpha-hash grain. Opaque wall texels remain alpha 1. The data-driven alpha flag won't pick blend on its own here: the private page is
 cloned from the solid building material and inherits that material's **opaque** flag. So you force it. If a
 future remodel needs several overlapping glass shells, split the glass onto its own material rather than
 putting the whole hollow building through one transparent surface.
@@ -208,8 +203,7 @@ matrix, and writes to `export/` — the files the package's `meshes`/`collision`
 Collision geometry can be **flat 2D sheets** — no thickness, no manually doubled back-faces, and
 winding doesn't matter. The game's own data works this way (a chain-link fence collision proxy is
 a single quad: 2 tris, 4 verts), and although Unity MeshColliders are natively one-sided,
-`CollisionBundle` emits every prop-collision triangle with **both windings** at `gltf` time
-([009](../../Unity/docs/009-collision.md)), so every sheet collides from both sides in-world. Model
+`CollisionBundle` emits every prop-collision triangle with **both windings** at `gltf` time, so every sheet collides from both sides in-world. Model
 walls/floors as single faces and let the bundle make them two-sided.
 
 ## 5 — Install, bake, import
