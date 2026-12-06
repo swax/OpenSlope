@@ -1,6 +1,6 @@
 # World effects coverage audit
 
-Audited on 2026-10-15 against Native runtime commit `7412ae6` (build 0.51).
+Audited on 2026-10-15 against Native runtime commit `8bb9d0f` (build 0.51).
 The named interaction families are implemented, but complete effects parity is
 not established. This audit changes documentation only.
 
