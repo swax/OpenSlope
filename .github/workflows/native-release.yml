@@ -3,6 +3,10 @@ name: Native release packages
 on:
   workflow_dispatch:
     inputs:
+      rebuild_093:
+        description: Rebuild the reviewed Native 0.93.0 source
+        type: boolean
+        default: false
       create_draft:
         description: Create a draft GitHub prerelease after building and checking the packages
         type: boolean
@@ -28,6 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.rebuild_093 && '83836a2fae8a69158955e281aec009d0e31d0db0' || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -80,6 +85,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.rebuild_093 && '83836a2fae8a69158955e281aec009d0e31d0db0' || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -175,6 +181,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.rebuild_093 && '83836a2fae8a69158955e281aec009d0e31d0db0' || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -196,7 +203,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Create draft prerelease
-        if: inputs.create_draft
+        if: inputs.create_draft && !inputs.rebuild_093
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
