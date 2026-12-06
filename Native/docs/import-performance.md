@@ -15,7 +15,7 @@ These are Windows x64 Release measurements of the production native importer,
 using a user-supplied compatible ISO. Subsequent on-device Quest measurements are
 reported separately below.
 
-The baseline is `d40212c` with only the benchmark target added. Both binaries use
+The baseline is `667d346` with only the benchmark target added. Both binaries use
 MSVC 19.44 with `/O2 /Ob2 /DNDEBUG`. Five baseline/candidate runs alternate order
 for each operation on the same host and ISO, without builds running concurrently.
 These are warm filesystem-cache measurements, not controlled cold-storage tests.
@@ -92,7 +92,7 @@ Quest's ART runtime as well as the host JVM.
 These native and publication measurements do **not** include the picker, JNI
 callbacks, UI scheduling, or SAF provider calls, and should not be added together
 as a measured full-app total. The installed launcher was v0.22.0; the native
-comparison uses the source baseline at `d40212c` and the optimized working tree.
+comparison uses the source baseline at `667d346` and the optimized working tree.
 Existing installed code, preferences, and courses were kept. Generated device
 benchmark folders are removed after collecting evidence.
 
