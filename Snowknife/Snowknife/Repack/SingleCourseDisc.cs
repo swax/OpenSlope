@@ -121,6 +121,9 @@ internal sealed class SingleCourseDisc(IsoService iso, string source, string lev
 
     private static bool Keep(string path, string slot)
     {
+        // Prepare supplies these files together with MUSIC.BIG when the course has a soundtrack.
+        // A compact disc without that archive must not advertise the donor's playlists.
+        if (path == MusicInf || path == Playlist) return false;
         string name = BigfPaths.FileName(path);
         string courseCamera = slot switch
         {

@@ -25,6 +25,11 @@ carries the invocation: `Repack.md` spells out `texture-plan`, `repack --dry-run
 `repack-many.json` is the same build in `repack-many`'s manifest schema, already naming this export and
 selecting retail-shaped type-2 pages so a prop-heavy build does not cross the measured type-5 GS-VRAM edge.
 
+To test a reference revision with your own USA Tricky disc, run
+`npx tsx scripts/reference-roundtrip.ts <iso> <snowknife> <openslope_import>` from `Slopesmith/`,
+using paths to both executables. The test edits GARI terrain and one prop, builds a single-course
+ISO, re-imports it with both readers and compares the results. It prints the output directory.
+
 Under **Scene → Map Details**, set the title, author, description and release version. You can
 upload a title image and add screenshots from files or the current viewport. A blank title uses
 the project name, and a blank version exports as the string `1.0.0`. The editable mountain's
@@ -50,6 +55,7 @@ uses PascalCase for the same fields.
 | `Textures/Particles/fog0.png` | with fog volumes | shared particle-bank sprite staged automatically for the Unity importer; ISO repacking uses the disc's bank |
 | `Slopesmith.json` | always | per-page `{level, name, staged}` provenance — what `repack` resolves a page's disc treatment from, and what reopens the folder as a reference (`036`) — plus `patches`, the stable quad id behind each `Patches.json` record in that file's order, and how the map is raced: `laps` above a single pass, and `showoffSeconds` once one has been authored |
 | `MapMedia/` | optional | title image and screenshots referenced by `Slopesmith.json` |
+| `ReferenceRevision.json` | revisions of retail PS2 Tricky courses | original slot and edits keyed by native placement index, name and model. Snowknife applies these to the source disc during repack. |
 | `Origin.json` | always | what this folder is and what is in it: `slopesmith`, plus whether the classification found borrowed retail art. `snowknife import` writes the same contract for an extract (`retail`, always carrying data), so one file answers the question for either kind of folder, and the Reference picker's origin row reads it — see [038 · map origin](038-hosted-sessions.md#map-origin) |
 | `Repack.md`, `repack-many.json` | always | the disc step: exact type-2-safe `snowknife` invocations, and a ready-to-run `repack-many` manifest naming this export |
 | `Instances.json`, `Models.json`, `Meshes/`, `Collision/` | **required canonical props** | written directly from Slopesmith's structured geometry and placement data in the same shape as an ISO extraction; animation hierarchy, lighting, effects, audio and collision live on these rows before `snowknife` sees the folder |

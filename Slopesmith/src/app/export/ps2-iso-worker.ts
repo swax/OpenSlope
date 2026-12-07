@@ -1,11 +1,12 @@
 /// <reference lib="webworker" />
-import { DISC_SLOT } from '../../core/export/disc';
+import { DISC_SLOT, revisionDiscSlot } from '../../core/export/disc';
 import { writableDisc, type DiscFile } from './ps2-iso-disc';
 
 export interface BuildIsoRequest {
   iso: File;
   archive: Blob;
   singleCourse: boolean;
+  revisionSlot?: string;
 }
 export type BuildIsoReply =
   | { type: 'progress'; message: string }
@@ -14,6 +15,7 @@ export type BuildIsoReply =
 
 interface RuntimeManifest {
   version: string;
+  referenceRevisions?: boolean;
   assemblies: string[];
   patches: string[];
 }
@@ -83,11 +85,13 @@ function send(reply: BuildIsoReply) {
   self.postMessage(reply);
 }
 
-async function startRuntime(log: string[], errors: string[]) {
+async function startRuntime(log: string[], errors: string[], revisionSlot?: string) {
   const response = await fetch('/snowknife/manifest.json', { cache: 'no-cache' });
   if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json'))
     throw new Error('Snowknife is unavailable on this server. The Snowknife ZIP export is available for CLI builds.');
   const manifest = (await response.json()) as RuntimeManifest;
+  if (revisionSlot && !manifest.referenceRevisions)
+    throw new Error('Update the browser Snowknife runtime to build an ISO from a reference revision.');
   const assetUrl = (name: string) => new URL(`/snowknife/${manifest.version}/${name}`, self.location.origin).href;
   const { dotnet } = (await import(/* @vite-ignore */ assetUrl('dotnet.js'))) as { dotnet: RuntimeBuilder };
   const resource = (name: string) => ({ name, resolvedUrl: assetUrl(name) });
@@ -121,13 +125,13 @@ async function startRuntime(log: string[], errors: string[]) {
   return runtime;
 }
 
-async function build({ data: { iso, archive, singleCourse } }: MessageEvent<BuildIsoRequest>) {
+async function build({ data: { iso, archive, singleCourse, revisionSlot } }: MessageEvent<BuildIsoRequest>) {
   const log: string[] = [];
   const errors: string[] = [];
   const progress = (message: string) => send({ type: 'progress', message });
   try {
     progress('Loading Snowknife…');
-    const runtime = await startRuntime(log, errors);
+    const runtime = await startRuntime(log, errors, revisionSlot);
     const fs = runtime.Module.FS;
     const reader = new FileReaderSync();
     const readSlice = (slice: Blob) => new Uint8Array(reader.readAsArrayBuffer(slice));
@@ -136,7 +140,8 @@ async function build({ data: { iso, archive, singleCourse } }: MessageEvent<Buil
     };
     const retail = '/input/source.iso';
     const result = '/result.iso';
-    const donor = '/Maps/TRICKY_GARI';
+    const slot = revisionDiscSlot(revisionSlot) ?? DISC_SLOT;
+    const donor = `/Maps/TRICKY_${slot}`;
     const archivePath = '/input/map.snowknife.zip';
     fs.mkdirTree('/input');
     mountDisc(fs, retail, {
@@ -174,8 +179,8 @@ async function build({ data: { iso, archive, singleCourse } }: MessageEvent<Buil
       if (!log.some(line => line.includes('--single-course')))
         throw new Error('The installed Snowknife runtime needs an update to build single-course ISOs.');
     }
-    progress('Preparing Garibaldi from the source ISO…');
-    await run(['import', retail, DISC_SLOT, donor]);
+    progress(`Preparing ${slot} from the source ISO…`);
+    await run(['import', retail, slot, donor]);
     log.length = 0;
     errors.length = 0;
 
@@ -186,12 +191,12 @@ async function build({ data: { iso, archive, singleCourse } }: MessageEvent<Buil
     await run([
       'repack',
       retail,
-      DISC_SLOT,
+      slot,
       donor,
       archivePath,
       result,
       '--texture-type2',
-      '--bare-slot',
+      ...(revisionSlot ? [] : ['--bare-slot']),
       '--no-skycolor',
       singleCourse ? '--single-course' : '--in-place',
     ]);

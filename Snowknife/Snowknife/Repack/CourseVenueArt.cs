@@ -76,7 +76,7 @@ internal static class CourseVenueArt
             big.RawExtractC0fb(menuSource, raw);
             File.WriteAllBytes(Path.Combine(raw, member), refpack.Compress(bank.Bytes));
             string menuOutput = Path.Combine(temp, "venue.big");
-            BIG.Create(BigType.C0FB, raw, menuOutput, useCompression: false);
+            BigArchiveService.CreateArchive(BigType.C0FB, raw, menuOutput, useCompression: false);
             files.Add(MenuArchive, menuOutput);
             files.Add(PreviewPath, previewOutput);
         }

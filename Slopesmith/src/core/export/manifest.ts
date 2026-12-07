@@ -89,6 +89,7 @@ export function classifyExportProvenance(
 ): SlopesmithContentProvenance {
   const retail = new Set<string>();
   const supplied = new Set<string>();
+  if (doc.referenceRevision?.retailData) retail.add('retail-terrain');
   const internalLevel = (level: string) => level.startsWith('@');
 
   for (const source of Object.values(textures)) {

@@ -62,7 +62,7 @@ internal static class CourseLoadingArt
         big.RawExtractC0fb(previous, raw);
         File.WriteAllBytes(Path.Combine(raw, Member), refpack.Compress(bank));
         string output = Path.Combine(temp, "ps2load.big");
-        BIG.Create(BigType.C0FB, raw, output, useCompression: false);
+        BigArchiveService.CreateArchive(BigType.C0FB, raw, output, useCompression: false);
         return output;
     }
 

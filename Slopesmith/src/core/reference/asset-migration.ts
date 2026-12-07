@@ -57,7 +57,7 @@ export async function previewAssetMigration(
       const slash = child.indexOf('/');
       const textureField =
         ['texture', 'tex', 'TexturePath'].includes(key) ||
-        ['quadTex', 'particleTextures', 'frames'].includes(path.at(-1) ?? '');
+        ['quadTex', 'particleTextures', 'frames', 'nativeTexturePages'].includes(path.at(-1) ?? '');
       const texture = textureField && slash > 0 && /\.(png|webp|jpe?g)$/i.test(child);
       const owner = value as Record<string, unknown>;
       const kind = texture
@@ -156,6 +156,10 @@ export async function previewAssetMigration(
         /* One unavailable source must not hide an available copy. */
       }
     }
+    // An exact upgrade can pin a revision's native page and its painted faces together.
+    // A replacement image may change the faces but must retain the original disc-page identity.
+    if (proposal && proposal.status !== 'verified' && proposal.status !== 'matching')
+      proposal.paths = proposal.paths.filter(path => path.at(-2) !== 'nativeTexturePages');
     rows.push(
       proposal ?? {
         id,

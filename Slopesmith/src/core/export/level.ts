@@ -23,7 +23,8 @@ import {
 import { authoredAiNetwork } from '../doc/ai-paths';
 import { generateTexture, sampleRgba, type Rgba } from '../paint/ground-textures';
 import { parseTexRef, texDestName } from '../paint/textures';
-import { orientUV } from '../paint/orientation';
+import { nativePatchOrientation, orientUV } from '../paint/orientation';
+import { canonicalJson } from '../doc/canonical';
 import { patchName } from './names';
 import { hexToRgb } from '../math/color';
 import { serializeEffectsDocument } from '../effects/document';
@@ -134,7 +135,10 @@ export interface LevelFileOpts {
  *  procedural tile - SurfaceType still rides the same either way (texture is appearance only). Reads the
  *  topology-general QuadMesh (mountain.ts `deriveQuadMesh`); each quad's 16 CPs come from
  *  `quadControlPoints`, so the emitted patches are independent of the net's topology (regular or poled). */
-function quiltPatches(d: DerivedQuadMesh): {
+function quiltPatches(
+  d: DerivedQuadMesh,
+  revision?: QuadMeshDoc['referenceRevision'],
+): {
   patches: PatchRecord[];
   ids: string[];
   texUsed: Set<string>;
@@ -152,13 +156,19 @@ function quiltPatches(d: DerivedQuadMesh): {
       const cp = quadControlPoints(mesh, edgeHandle, q, d.twistOf(q)).map(toRaw);
       const surf = d.surfOf(q);
       const ref = d.texOf(q);
+      const original = revision?.patches[d.id(q)];
       let tex: string;
       let source: { level: string; name: string; staged?: string } | null = null;
       if (ref) {
         tex = texDestName(ref);
         const { level, name } = parseTexRef(ref);
+        const nativePage =
+          revision?.slot &&
+          /^\d{4}\.png$/i.test(name) &&
+          (level === revision.level || revision.nativeTexturePages?.[name] === ref);
+        if (nativePage) tex = name;
         copies[tex] = { level, name };
-        if (level) source = { level, name, staged: tex };
+        if (level) source = { level: nativePage ? revision.slot! : level, name, staged: tex };
       } else {
         tex = surfaceStyle(surf).tex;
         texUsed.add(tex);
@@ -173,6 +183,11 @@ function quiltPatches(d: DerivedQuadMesh): {
       // A per-cell D4 orientation rotates/mirrors the tile's UVs (same transform the preview applies);
       // the corners then pull inward by UV_INSET per side (the shipped seam-bleed inset).
       const o = d.orientOf(q);
+      const originalOrientation = original?.UVPoints && nativePatchOrientation(original.UVPoints);
+      const keepUV =
+        originalOrientation &&
+        originalOrientation.rot === (o?.rot ?? 0) &&
+        originalOrientation.mirror === (o?.mirror ?? false);
       const uv = (u: number, v: number): number[] => {
         const [a, b] = o ? orientUV(u, v, o.rot, o.mirror) : [u, v];
         return [UV_INSET + (1 - 2 * UV_INSET) * a, -(UV_INSET + (1 - 2 * UV_INSET) * b)];
@@ -184,14 +199,15 @@ function quiltPatches(d: DerivedQuadMesh): {
 
       ids.push(d.id(q));
       patches.push({
-        PatchName: patchName(d.id(q)),
-        LightMapPoint: [0, 0, 0.0625, 0.0625],
-        UVPoints: [d00, d10, d01, d11],
+        ...original,
+        PatchName: original?.PatchName ?? patchName(d.id(q)),
+        LightMapPoint: original?.LightMapPoint ?? [0, 0, 0.0625, 0.0625],
+        UVPoints: keepUV ? original.UVPoints! : [d00, d10, d01, d11],
         Points: cp.map(p => [p[0], p[1], p[2]]),
         SurfaceType: surf,
-        TrickOnlyPatch: false,
+        TrickOnlyPatch: original?.TrickOnlyPatch ?? false,
         TexturePath: tex,
-        LightmapID: 0,
+        LightmapID: original?.LightmapID ?? 0,
       });
     }
   }
@@ -608,7 +624,8 @@ function buildLightsJson(sun: SunLight, rawMin: V3, rawMax: V3, signLights: Plac
 
 export function buildMountainLevel(doc: QuadMeshDoc, signLights: PlacedLight[] = [], opts?: LevelFileOpts): LevelFiles {
   const d = deriveQuadMesh(doc);
-  const { patches, ids, texUsed, copies, sources } = quiltPatches(d);
+  const revision = doc.referenceRevision;
+  const { patches, ids, texUsed, copies, sources } = quiltPatches(d, revision);
 
   // the run: its spine is the race/respawn path and hosts the per-mode start paths (core/doc/course — the same
   // functions the viewport's start/finish preview draws, so the markers match the disc)
@@ -632,9 +649,16 @@ export function buildMountainLevel(doc: QuadMeshDoc, signLights: PlacedLight[] =
   // the SOP / AIP gate routes, and only a retail `Mdl_StartGate` takes the countdown's hide), and the staging
   // plates are what keep Props.obj from being empty for a bundler that needs static geometry.
   const stageAreas = buildStageAreaMarkers(startFrame(main).pos, finishPos);
-  const text: Record<string, string> = {
-    'Props.obj': stageAreas.obj,
-    'AIP.json': JSON.stringify(
+  const text: Record<string, string> = { 'Props.obj': stageAreas.obj };
+  // Preserve both native route networks when the revision changes only terrain or scenery.
+  const inheritPaths =
+    revision?.slot &&
+    canonicalJson(main) === canonicalJson(revision.course) &&
+    !doc.aiPaths?.length &&
+    doc.autoAiPaths !== false &&
+    doc.aiSeed === undefined;
+  if (!inheritPaths) {
+    text['AIP.json'] = JSON.stringify(
       aipJson(
         AIP_PATH_NAME,
         centers,
@@ -649,8 +673,8 @@ export function buildMountainLevel(doc: QuadMeshDoc, signLights: PlacedLight[] =
         checkpoints,
         doc.autoAiPaths !== false,
       ),
-    ),
-    'SOP.json': JSON.stringify(
+    );
+    text['SOP.json'] = JSON.stringify(
       sopJson(
         startGateLines(main),
         centers,
@@ -660,13 +684,14 @@ export function buildMountainLevel(doc: QuadMeshDoc, signLights: PlacedLight[] =
           ? authoredAiNetwork(main, doc.aiSeed, doc.aiPaths, opts?.aiPaths === true, doc.autoAiPaths !== false)
           : undefined,
       ),
-    ),
-  };
+    );
+  }
   // Native course splines: grind rails plus invisible Effects motion routes (only when a path actually
   // carries a segment, so a single-node scratch doesn't ship an empty Splines.json).
-  if (doc.rails?.length) {
-    const splines = buildSplinesJson(doc.rails) as { Splines: unknown[] };
-    if (splines.Splines.length) text['Splines.json'] = JSON.stringify(splines);
+  const revisedRails = revision?.slot && canonicalJson(doc.rails ?? []) !== canonicalJson(revision.rails ?? []);
+  if (revisedRails || (!revision?.slot && doc.rails?.length)) {
+    const splines = buildSplinesJson(doc.rails ?? []) as { Splines: unknown[] };
+    if (revisedRails || splines.Splines.length) text['Splines.json'] = JSON.stringify(splines);
   }
   // gem pickups: the collectible half of the trick layer, as an authored gem list (docs/014)
   if (doc.gems?.length) text['Gems.json'] = JSON.stringify(buildGemsJson(doc.gems));
@@ -759,7 +784,7 @@ export function buildMountainLevel(doc: QuadMeshDoc, signLights: PlacedLight[] =
     propLights,
     // Appended AFTER every placed prop (folder.ts), so adding the markers doesn't renumber the instances a
     // level already had — Props.obj tags each group `inst<n>` by position, and joins downstream key on it.
-    anchorGroups: stageAreas.groups,
+    anchorGroups: revision?.slot ? [] : stageAreas.groups,
     patchIds: ids,
   };
 }

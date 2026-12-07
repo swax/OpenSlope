@@ -31,6 +31,7 @@ export function showMapExportDialog(course: PublicCourse): void {
   const hint = element('p', 'public-new-map-hint');
   const commands = createSnowknifeCommands(
     course.kind === 'reference' ? safeDataName(course.id) : exportFolderName(course),
+    course.revisionSlot,
   );
   const error = element('p', 'public-new-map-error');
   error.setAttribute('role', 'alert');

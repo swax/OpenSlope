@@ -1,4 +1,6 @@
 using SSX_Library; // BIG, BigType
+using System.Buffers.Binary;
+using System.Text;
 
 namespace Snowknife.Services;
 
@@ -45,10 +47,24 @@ internal sealed class BigArchiveService
         if (!Directory.Exists(folder)) { Log.Error($"Member folder not found: {folder}"); return 1; }
 
         int members = Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Length;
-        BIG.Create(type, folder, outBig, useCompression: !store, useBackslashes: false);
+        CreateArchive(type, folder, outBig, useCompression: !store);
         long size = new FileInfo(outBig).Length;
         Log.Info($"Packed {members} members -> {outBig} ({size:n0} bytes, {type}, {(store ? "stored verbatim" : "RefPack")})");
         return 0;
+    }
+
+    internal static void CreateArchive(BigType type, string folder, string output, bool useCompression)
+    {
+        BIG.Create(type, folder, output, useCompression, useBackslashes: false);
+        if (type != BigType.C0FB) return;
+        // The retail size starts at byte four: a two-byte count, then offset/size/name records.
+        // SSX-Library writes the absolute end instead, making a strict reader consume four bytes of padding.
+        int tableSize = 2 + BIG.GetMembersInfo(output).Sum(member => 7 + Encoding.ASCII.GetByteCount(member.Path));
+        Span<byte> size = stackalloc byte[2];
+        BinaryPrimitives.WriteUInt16BigEndian(size, checked((ushort)tableSize));
+        using var stream = File.OpenWrite(output);
+        stream.Position = 2;
+        stream.Write(size);
     }
 
     // Extract C0FB members WITHOUT decompressing - the stored (RefPack) bytes verbatim. Pairs with

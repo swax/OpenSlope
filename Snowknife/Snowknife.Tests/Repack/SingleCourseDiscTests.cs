@@ -96,6 +96,8 @@ public class SingleCourseDiscTests
         var audio = BigfArchive.Load(Read(@"DATA\AUDIO\AUDIO.BIG"));
         Assert.Equal(customSound, audio.Members.Single(m => m.Path.EndsWith("gari.bnk", StringComparison.Ordinal)).Data);
         Assert.Equal(authoredMusic, iso.FindIsoFile(cd, @"DATA\AUDIO\MUSIC.BIG") != null);
+        Assert.Equal(authoredMusic, iso.FindIsoFile(cd, @"DATA\CONFIG\MUSICMAP.INF") != null);
+        Assert.Equal(authoredMusic, iso.FindIsoFile(cd, @"DATA\CONFIG\MUSIC.INF") != null);
         if (authoredMusic)
             Assert.Equal(2, BigfArchive.Load(Read(@"DATA\AUDIO\MUSIC.BIG")).Members.Count);
         byte[] packed = File.ReadAllBytes(output);

@@ -292,7 +292,7 @@ internal sealed class SsfResearchService
                 throw new FileNotFoundException($"{level}.BIG has no data/models/{lower}.ssf member.", targetMember);
             byte[] rawSsf = File.ReadAllBytes(ssfPath);
             File.WriteAllBytes(targetMember, _refpack.Compress(rawSsf));
-            BIG.Create(BigType.C0FB, rawOriginal, rebuiltBig, useCompression: false, useBackslashes: false);
+            BigArchiveService.CreateArchive(BigType.C0FB, rawOriginal, rebuiltBig, useCompression: false);
 
             Directory.CreateDirectory(Path.GetDirectoryName(outputIso)!);
             File.Copy(sourceIso, outputIso, overwrite: true);

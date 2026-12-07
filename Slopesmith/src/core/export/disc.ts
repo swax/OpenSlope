@@ -7,9 +7,17 @@ export const DISC_MANIFEST = 'repack-many.json';
  *  still follows the player's mode and progress; naming one concretely makes the commands runnable. */
 export const DISC_SLOT = 'GARI';
 
+/** Snowknife's PS2 Tricky course slots, including legacy unprefixed map names. */
+export function revisionDiscSlot(level?: string): string | undefined {
+  return /^(?:TRICKY_)?(GARI|MESA|ELYSIUM|SNOW|ALASKA|ALOHA|MEGAPLE|MERQUER|PIPE|UNTRACK|TRICK)$/i
+    .exec(level ?? '')?.[1]
+    .toUpperCase();
+}
+
 /** Where the recipe's commands point, as the machine that runs `snowknife` addresses them. Manifest and
  *  command lines take POSIX separators, which Windows accepts too. */
 export interface DiscRecipePaths {
+  revisionSlot?: string;
   /** This export folder. */
   exportDir: string;
   /** Browser ZIP input accepted directly by repack and texture-plan. */
@@ -27,17 +35,19 @@ const arg = (value: string) => (/\s/.test(value) ? `"${value}"` : value);
 /** The same commands shown at download time and saved in Repack.md. */
 export function snowknifeBuildCommands(
   name: string,
-  paths: Pick<DiscRecipePaths, 'exportDir' | 'archive' | 'levelData'>,
+  paths: Pick<DiscRecipePaths, 'exportDir' | 'archive' | 'levelData' | 'revisionSlot'>,
 ) {
   const source = paths.archive ?? paths.exportDir;
-  const repack = ['snowknife', 'repack', 'ssx-tricky.iso', DISC_SLOT, arg(paths.levelData), arg(source)];
+  const slot = paths.revisionSlot ?? DISC_SLOT;
+  const bare = paths.revisionSlot ? '' : ' --bare-slot';
+  const repack = ['snowknife', 'repack', 'ssx-tricky.iso', slot, arg(paths.levelData), arg(source)];
   const image = (suffix: string) =>
-    `${repack.join(' ')} ${arg(`ssx-tricky-${name.toLowerCase()}${suffix}.iso`)} --texture-type2 --bare-slot --no-skycolor`;
+    `${repack.join(' ')} ${arg(`ssx-tricky-${name.toLowerCase()}${suffix}.iso`)} --texture-type2${bare} --no-skycolor`;
   return {
-    prepare: `snowknife import ssx-tricky.iso ${DISC_SLOT} ${arg(paths.levelData)}`,
+    prepare: `snowknife import ssx-tricky.iso ${slot} ${arg(paths.levelData)}`,
     iso: image(''),
     singleCourse: `${image('-single-course')} --single-course`,
-    modManager: `${repack.join(' ')} ${arg(`${name.toLowerCase()}.zip`)} --mod-manager --texture-type2 --bare-slot`,
+    modManager: `${repack.join(' ')} ${arg(`${name.toLowerCase()}.zip`)} --mod-manager --texture-type2${bare}`,
   };
 }
 
@@ -53,6 +63,7 @@ export function snowknifeBuildCommands(
  * manifest is the same build in `repack-many`'s own schema — add entries to put several courses in one image.
  */
 export function discRecipeFiles(name: string, paths: DiscRecipePaths): { files: ExportFile[]; log: string[] } {
+  const slot = paths.revisionSlot ?? DISC_SLOT;
   const inputIso = 'ssx-tricky.iso';
   const outputIso = `ssx-tricky-${name.toLowerCase()}.iso`;
   const manifest =
@@ -60,13 +71,13 @@ export function discRecipeFiles(name: string, paths: DiscRecipePaths): { files: 
       {
         InputIso: inputIso,
         OutputIso: outputIso,
-        Levels: [{ Slot: DISC_SLOT, LevelData: paths.levelDataRelative, Export: '.' }],
+        Levels: [{ Slot: slot, LevelData: paths.levelDataRelative, Export: '.' }],
         // Retail-shaped indexed pages keep a prop-heavy export under the measured GS-VRAM ceiling. Type 5 is
         // lossless but costs four times as much and corrupts later custom pages once their aggregate gets large.
         TextureType2: true,
         // The slot's own props ride along otherwise: not drawn once a prop build delists them, but still
         // sounding their emitters over the author's own and still holding their course-bank slots.
-        BareSlot: true,
+        BareSlot: !paths.revisionSlot,
         // The public recipe keeps the supplied executable byte-identical. Sky colour and developer inspection
         // patches remain explicit, local choices rather than properties of every generated build.
         SkyColors: false,
@@ -103,10 +114,16 @@ export function discRecipeFiles(name: string, paths: DiscRecipePaths): { files: 
     'the level each page came from. `snowknife` reads that and decides, page by page, whether to reuse the',
     "target slot's own SSH entry, install a donor level's page verbatim, or encode a custom one.",
     '',
-    `Everything below rides as **${DISC_SLOT}**. Snowknife can replace any retail course slot: change the`,
-    "slot name and point the level-data argument at that slot's extracted folder. Course selection still",
-    "follows the retail game's mode and the current memory-card progress, so verify the chosen slot from a",
-    'clean save before publishing it as the default route.',
+    ...(paths.revisionSlot
+      ? [
+          `This revision rides as **${slot}**. Use that slot from the original disc to retain its scenery, lighting and routes.`,
+        ]
+      : [
+          `Everything below rides as **${slot}**. Snowknife can replace any retail course slot: change the`,
+          "slot name and point the level-data argument at that slot's extracted folder. Course selection still",
+          "follows the retail game's mode and the current memory-card progress, so verify the chosen slot from a",
+          'clean save before publishing it as the default route.',
+        ]),
     '',
     '## Prepare the destination slot',
     '',
@@ -119,7 +136,7 @@ export function discRecipeFiles(name: string, paths: DiscRecipePaths): { files: 
     '## How the pages resolve — no disc needed',
     '',
     '```',
-    `snowknife texture-plan ${arg(input)} ${DISC_SLOT}`,
+    `snowknife texture-plan ${arg(input)} ${slot}`,
     '```',
     '',
     '## The whole allocation plan, against a real image, writing nothing',
@@ -143,7 +160,7 @@ export function discRecipeFiles(name: string, paths: DiscRecipePaths): { files: 
     '',
     '## Build a single-course ISO',
     '',
-    'Choose Garibaldi in the retail menu to ride this smaller image. It contains only this map.',
+    `Choose ${slot === 'GARI' ? 'Garibaldi' : slot} in the retail menu to ride this smaller image. It contains only this map.`,
     '',
     '```',
     commands.singleCourse,
@@ -169,12 +186,18 @@ export function discRecipeFiles(name: string, paths: DiscRecipePaths): { files: 
     'budget. Remove `--texture-type2` (or set `TextureType2` false in the manifest) only when the dry-run',
     'shows the lossless 32-bit type-5 aggregate is inside that budget.',
     '',
-    "It also passes `--bare-slot` (`BareSlot` in the manifest), because your course replaces the slot's",
-    "terrain but inherits the retail course's whole prop population, still standing where that course left",
-    'them. A prop build delists those props so they neither draw nor collide, but a placed emitter is dispatched',
-    "from the level's sound data rather than the world grid — so without the flag the donor's crowd and",
-    'birdsong play over your own emitters, and the bank slots those props hold stay unavailable to your clips.',
-    'Drop it only when you mean to keep the retail scenery.',
+    ...(paths.revisionSlot
+      ? [
+          'ReferenceRevision.json records edits to individual native placements. The remaining scenery keeps its original disc data.',
+        ]
+      : [
+          "It also passes `--bare-slot` (`BareSlot` in the manifest), because your course replaces the slot's",
+          "terrain but inherits the retail course's whole prop population, still standing where that course left",
+          'them. A prop build delists those props so they neither draw nor collide, but a placed emitter is dispatched',
+          "from the level's sound data rather than the world grid — so without the flag the donor's crowd and",
+          'birdsong play over your own emitters, and the bank slots those props hold stay unavailable to your clips.',
+          'Drop it only when you mean to keep the retail scenery.',
+        ]),
     '',
     'Custom prop sounds are re-encoded at the rate the target course bank is played at, whatever rate you',
     "authored them in. That is not a size decision but a pitch one: the engine ignores a sound's own rate tag",
@@ -219,8 +242,6 @@ export function discRecipeFiles(name: string, paths: DiscRecipePaths): { files: 
 
   return {
     files: [textFile(DISC_MANIFEST, manifest), textFile(DISC_NOTES, notes)],
-    log: [
-      `wrote ${DISC_NOTES} + ${DISC_MANIFEST} (the glTF bake + the disc step, riding as ${DISC_SLOT} — edit the slot)`,
-    ],
+    log: [`wrote ${DISC_NOTES} + ${DISC_MANIFEST} (the glTF bake + the disc step, riding as ${slot})`],
   };
 }

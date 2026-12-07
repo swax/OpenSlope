@@ -22,6 +22,7 @@ import type { SurfaceTopology, EdgeCls } from '../mesh/surface';
 /** One patch as stored in an extracted (or Slopesmith-authored) Patches.json. */
 export interface RawPatch {
   PatchName?: string;
+  TrickOnlyPatch?: boolean;
   /** Reference admission; inactive source variants keep their original cell and control net. */
   Visable?: boolean;
   /** 16 control points in raw SSX space (cm, Z-up, X-mirrored), row-major, rows along u. */
@@ -154,6 +155,8 @@ export function referenceLightmapLayoutStats(patches: readonly RawPatch[]): Refe
 /** One native spline as `/api/level` serves it off the level's Splines.json. Grind paths and effect-animation
  * routes share this table, so `originalIndex` remains stable even when a consumer filters by candidacy. */
 export interface RefSplineRaw {
+  u0?: number;
+  u1?: number;
   originalIndex: number;
   /** Native SplineName. A few retail grind rails are identifiable only by the `Rail` token in this name. */
   name: string;

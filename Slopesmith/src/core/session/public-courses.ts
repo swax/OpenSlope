@@ -14,6 +14,7 @@ export interface PublicCourse {
   isoCourses: string[];
   /** Exact custom source maps referenced by a local copy; these are separate from game ISO courses. */
   referenceMaps?: string[];
+  revisionSlot?: string;
   /** Map-library names may differ from the source disc slot. */
   isoAliases?: Record<string, string>;
 }

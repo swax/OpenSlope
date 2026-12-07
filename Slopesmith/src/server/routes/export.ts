@@ -93,8 +93,8 @@ function nodeExportProvider(dir: string): ExportProvider {
     decodePng: async bytes => decodePng(Buffer.from(bytes)),
     stageRaceMusic: (selection, arrangement) => stageRaceMusic(selection, dir, arrangement),
 
-    async discRecipePaths() {
-      const levelData = join(mapsRoot(), await resolveServerMapName(DISC_SLOT));
+    async discRecipePaths(slot = DISC_SLOT) {
+      const levelData = join(mapsRoot(), await resolveServerMapName(slot));
       return {
         exportDir: slash(dir),
         levelData: slash(levelData),

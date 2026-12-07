@@ -72,6 +72,7 @@ def stage(work: Path, pack: Path, release: bool) -> dict:
             digest.update(hashlib.sha256(path.read_bytes()).digest())
     manifest = {
         "version": digest.hexdigest()[:24],
+        "referenceRevisions": True,
         "assemblies": sorted(path.name for path in output.glob("*.dll")),
         "patches": sorted(path.relative_to(output).as_posix() for path in (output / "Patches").glob("*.json")),
         **({"sourceArchive": source_archive.name} if source_archive else {}),

@@ -12,6 +12,7 @@ export function localProjectCourse(project: { id: string; name: string }, bundle
     name: project.name,
     retailData: isoCourses.length > 0,
     isoCourses,
+    revisionSlot: bundle?.document.referenceRevision?.slot,
     ...(referenceMaps.length ? { referenceMaps } : {}),
     ...(bundle?.isoAliases ? { isoAliases: bundle.isoAliases } : {}),
   };

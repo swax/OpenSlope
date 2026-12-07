@@ -1,6 +1,7 @@
 import type { EditDoc } from '../../core/doc/doc-edit';
 import { exportFolderName } from '../../core/export/folder';
-import { discContainsCourse } from '../../core/reference/disc-courses';
+import { discContainsCourse, discCourseName } from '../../core/reference/disc-courses';
+import { DISC_SLOT } from '../../core/export/disc';
 import { savedIsoDiscs } from '../public/iso-discs';
 import { toast } from '../ui/components/toast';
 import { downloadBlob } from './landing';
@@ -9,6 +10,7 @@ import { zipStoreOnly } from './zip';
 import type { BuildIsoRequest, BuildIsoReply } from './ps2-iso-worker';
 
 export function createPs2IsoExport(getDoc: () => EditDoc, log: (message: string) => void) {
+  const slot = getDoc().referenceRevision?.slot ?? DISC_SLOT;
   const element = document.createElement('div');
   element.className = 'sp-iso-source';
   element.hidden = true;
@@ -24,7 +26,7 @@ export function createPs2IsoExport(getDoc: () => EditDoc, log: (message: string)
   singleCourse.type = 'checkbox';
   sizeLabel.append(singleCourse, 'Single-course ISO');
   const sizeHint = document.createElement('p');
-  sizeHint.textContent = 'Keep only this mountain and the files needed to ride it. Select Garibaldi in the game.';
+  sizeHint.textContent = `Keep only this mountain and the files needed to ride it. Select ${discCourseName(slot)} in the game.`;
   sizeHint.hidden = true;
   singleCourse.onchange = () => {
     sizeHint.hidden = !singleCourse.checked;
@@ -64,7 +66,7 @@ export function createPs2IsoExport(getDoc: () => EditDoc, log: (message: string)
     renderSource();
     try {
       const discs = await savedIsoDiscs();
-      saved = discs.find(disc => disc.game === 'tricky' && discContainsCourse(disc.courses, 'TRICKY_GARI'))?.file;
+      saved = discs.find(disc => disc.game === 'tricky' && discContainsCourse(disc.courses, slot))?.file;
     } catch {
       // A file picked in the dialog is still usable if browser storage is unavailable.
     } finally {
@@ -94,7 +96,7 @@ export function createPs2IsoExport(getDoc: () => EditDoc, log: (message: string)
           signal.throwIfAborted();
           const archive = zipStoreOnly(folderName, folder.files);
           const result = await repack(
-            { iso, archive, singleCourse: singleCourse.checked },
+            { iso, archive, singleCourse: singleCourse.checked, revisionSlot: map.referenceRevision?.slot },
             signal,
             text => (status.textContent = text),
           );

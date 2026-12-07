@@ -1,4 +1,5 @@
 import { normalizeBoardSound } from '../audio/board-sound';
+import { canonicalJson } from '../doc/canonical';
 import type { EditDoc } from '../doc/doc-edit';
 import { authoredParticleTextures } from '../effects/particle-textures';
 import { makeTexRef, parseTexRef } from '../paint/textures';
@@ -59,6 +60,7 @@ import {
 } from './props';
 import { buildCanonicalProps, type NativeCollisionExport } from './canonical-props';
 import { discRecipeFiles } from './disc';
+import { revisionPlacements, revisionRails } from './revision';
 import { DEFAULT_LAPS } from '../doc/race';
 import {
   classifyExportProvenance,
@@ -115,10 +117,20 @@ export async function buildExportFolder(
   opts?: ExportFolderOptions,
 ): Promise<ExportFolder> {
   const name = exportFolderName(doc);
+  const revision = revisionPlacements(doc);
+  const revisionSlot = revision?.slot;
+  if (revision) doc = { ...doc, props: revision.additions, rails: revisionRails(doc) };
+  if (revisionSlot && canonicalJson(doc.sun) === canonicalJson(doc.referenceRevision?.sun) && !doc.lights?.length)
+    opts = { ...opts, lighting: false };
   const exportDate = new Date().toISOString();
-  const remove: string[] = [];
+  const remove = ['ReferenceRevision.json'];
   const out: ExportFile[] = [];
   const logLines: string[] = [];
+  if (revision) {
+    out.push(textFile('ReferenceRevision.json', JSON.stringify({ slot: revision.slot, instances: revision.edits })));
+    // Re-export can return to the disc's routes and lighting after an undo.
+    remove.push('AIP.json', 'SOP.json', 'Splines.json', 'Lightmaps', 'Lights.json', 'Skybox');
+  }
 
   // Audio event ids become bank slots only through the user's extracted executable. Prime the resolver from
   // each retail source level (or any installed map for an authored/imported-only document) before allocating
@@ -992,7 +1004,12 @@ export async function buildExportFolder(
   // `snowknife skybox` and `repack` both read it without knowing it was authored, cut against the ring the
   // sky itself names (SkyboxDoc.ring). No sky on the doc = no Skybox/ written, and a repack then leaves the
   // target level's own sky alone.
-  if (doc.skybox) {
+  const inheritedSky =
+    revisionSlot &&
+    doc.skybox?.source.kind === 'level' &&
+    doc.skybox.source.level === doc.referenceRevision?.level &&
+    !doc.skybox.topColor;
+  if (doc.skybox && !inheritedSky) {
     try {
       const sky = await provider.skybox(doc.skybox);
       remove.push('Skybox'); // a complete snapshot: a retired page cannot survive a re-export
@@ -1127,7 +1144,7 @@ export async function buildExportFolder(
       `public distribution: ${provenance.publicDistribution})`,
   );
 
-  const disc = discRecipeFiles(name, await provider.discRecipePaths());
+  const disc = discRecipeFiles(name, { ...(await provider.discRecipePaths(revisionSlot)), revisionSlot });
   out.push(...disc.files);
   logLines.push(...disc.log);
 

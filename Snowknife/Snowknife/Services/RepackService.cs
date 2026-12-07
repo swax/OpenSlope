@@ -331,7 +331,8 @@ internal sealed class RepackService
         if (modManager) modMetadata = ModManagerPackage.ParseMetadata(args, exportName, manifest);
         bool textureType2 = args.Contains("--texture-type2");
         // Inherit the slot but not its prop population - see HideDonorInstances.
-        bool bareSlot = args.Contains("--bare-slot");
+        var revision = ReferenceRevision.Load(customDir, level);
+        bool bareSlot = revision == null && args.Contains("--bare-slot");
         var plan = args.Contains("--dry-run") ? new RepackPlan(level, MapArchiveInput.DisplayName(args[4]), textureType2) : null;
         if (singleCourse) plan?.Note("single-course", $"Only the authored {level} course will be packed on the output disc.");
         var started = System.Diagnostics.Stopwatch.StartNew();
@@ -407,6 +408,11 @@ internal sealed class RepackService
             foreach (var d in new[] { "Meshes", "Textures", "Skybox", "Collision" })
                 if (Directory.Exists(Path.Combine(levelDir, d))) CopyDir(Path.Combine(levelDir, d), Path.Combine(work, d));
             string patches = File.ReadAllText(Path.Combine(customDir, "Patches.json"));
+            revision?.Apply(work);
+            bool revisedPatchNames = revision != null && !JToken.DeepEquals(
+                new JArray(((JArray)JObject.Parse(patches)["Patches"]!).Select(p => (string?)p["PatchName"])),
+                new JArray(((JArray)JObject.Parse(File.ReadAllText(Path.Combine(work, "Patches.json")))["Patches"]!)
+                    .Select(p => (string?)p["PatchName"])));
             int patchCount = ((JArray)JObject.Parse(patches)["Patches"]!).Count;
             int terrainCapacity = _elf.EnsureTerrainCapacity(plan != null || modManager ? iso : mutableIso,
                 patchCount, package, dryRun: plan != null);
@@ -724,7 +730,7 @@ internal sealed class RepackService
                 // Normalize legacy 0/0 exports to the proven grind row. Explicit negative values are preserved:
                 // retail train/gondola animation routes use (-1, -2, style -1), distinct from grind's (1, 1).
                 var splRoot = JObject.Parse(File.ReadAllText(customSplines));
-                if (splRoot["Splines"] is JArray spl)
+                if (revision == null && splRoot["Splines"] is JArray spl)
                     foreach (var s in spl.OfType<JObject>())
                     {
                         if (((int?)s["U0"] ?? 0) == 0) s["U0"] = 1;
@@ -833,6 +839,7 @@ internal sealed class RepackService
                 haveAuthoredSounds = soundInstances.Skip(donorInstances).OfType<JObject>().Any(instance =>
                     ((int?)(instance["Sounds"] as JObject)?["CollisonSound"] ?? 0) > 0
                     || (instance["Sounds"] as JObject)?["ExternalSounds"] is JArray { Count: > 0 });
+            haveAuthoredSounds |= revision?.RemovedSound == true;
 
             // Custom-sound routing has to happen HERE, in the window between the props being appended and the
             // ADL being regenerated from them below: it rewrites which event each authored custom clip rides,
@@ -862,6 +869,9 @@ internal sealed class RepackService
             // The .ltg regen lists the gems in its GemIndex off LTGState 2 (Slopesmith docs/014).
             int authoredGems = AppendAuthoredGems(work, customDir);
             bool haveAuthoredGems = authoredGems > 0;
+            bool rebuildSsf = haveAuthoredGems || haveCustomProps || revision?.Hidden.Count > 0
+                || (revision != null && haveAuthoredSplines);
+            bool rebuildMap = haveAuthoredGems || haveCustomProps || revisedPatchNames || (revision != null && haveAuthoredSplines);
             bool pruneDonorResources = bareSlot && haveCustomProps;
             if (pruneDonorResources)
             {
@@ -895,11 +905,11 @@ internal sealed class RepackService
                     SSHGenerate = false,
                     LSSHGenerate = haveLightmaps,
                     LTGGenerate = false,
-                    MAPGenerate = haveAuthoredGems || haveCustomProps,     // instance/model/material counts changed
+                    MAPGenerate = rebuildMap,
                     SkyPBDGenerate = false,
                     SkySSHGenerate = false,
                     ADLGenerate = haveAuthoredSounds,                        // authored hit/ambient sounds -> instance rows rebuilt
-                    SSFGenerate = haveAuthoredGems || haveCustomProps,     // per-instance state + collision models grew
+                    SSFGenerate = rebuildSsf,
                     AIPGenerate = haveAuthoredPaths,
                     SOPGenerate = haveAuthoredPaths,
                     SeedImageFiles = seed,
@@ -931,10 +941,20 @@ internal sealed class RepackService
             }
             else
             {
+                var generated = File.ReadAllBytes(pbd);
                 hybridPbd = SurgicalPatchSwap(
                     File.ReadAllBytes(Path.Combine(tmp, "dec", "data", "models", $"{lower}.pbd")), // original, decompressed
-                    File.ReadAllBytes(pbd),                                                         // freshly regenerated
+                    generated,
                     swapLights: haveAuthoredLights, swapSplines: haveAuthoredSplines, swapInstances: haveAuthoredGems);
+                if (revision != null && !haveAuthoredGems)
+                    foreach (var (index, basisChanged) in revision.Moved)
+                    {
+                        int from = checked(BitConverter.ToInt32(generated, 0x48) + index * 256);
+                        int to = checked(BitConverter.ToInt32(hybridPbd, 0x48) + index * 256);
+                        var pose = basisChanged ? ReadPbdMatrix(generated, from) : ReadPbdMatrix(hybridPbd, to);
+                        pose.Translation = ReadPbdVector3(generated, from + 48);
+                        SetInstancePose(hybridPbd, to, pose);
+                    }
                 Log.Info($"  surgical swap: kept original props/meshes verbatim, swapped {BitConverter.ToInt32(hybridPbd, 8)} terrain patches"
                     + (haveAuthoredLights ? $" + {BitConverter.ToInt32(hybridPbd, 28)} authored light(s)" : "")
                     + (haveAuthoredSplines ? $" + {BitConverter.ToInt32(hybridPbd, 0x20)} course spline(s)/{BitConverter.ToInt32(hybridPbd, 0x24)} segment(s)" : "")
@@ -987,7 +1007,7 @@ internal sealed class RepackService
             // appended instances, prop collision models loaded, spline styles rebuilt from Splines.json) AND
             // the .map (its name/hash table is index-aligned with the pbd instances/models/materials, spec 220):
             // RefPack both into the members next to the pbd. Otherwise the verbatim original .ssf/.map stay.
-            if (haveAuthoredGems || haveCustomProps)
+            if (rebuildSsf)
             {
                 string ssf = Path.Combine(tmp, $"{lower}.ssf");
                 // The regenerated .ssf keeps the target's effect graphs but rebuilds its spline table from
@@ -1017,6 +1037,9 @@ internal sealed class RepackService
                     throw new InvalidDataException(
                         $"repack produced an invalid {lower}.ssf ({ssfErrors.Count} error(s); first: {ssfErrors[0]}) — refusing to pack it.");
                 File.WriteAllBytes(Path.Combine(rawDir, "data", "models", $"{lower}.ssf"), _refpack.Compress(File.ReadAllBytes(ssf)));
+            }
+            if (rebuildMap)
+            {
                 string map = Path.Combine(tmp, $"{lower}.map");
                 File.WriteAllBytes(Path.Combine(rawDir, "data", "models", $"{lower}.map"), _refpack.Compress(File.ReadAllBytes(map)));
             }
@@ -1078,7 +1101,7 @@ internal sealed class RepackService
             for (int i = 0; i < appendedStart; i++)
             {
                 var inst = wgPbd.Instances[i];
-                inst.LTGState = wgLtg.FindIfInstaneState(i);
+                inst.LTGState = revision?.Hidden.Contains(i) == true ? -1 : wgLtg.FindIfInstaneState(i);
                 wgPbd.Instances[i] = inst;
             }
             // A props build replaces the level's scenery outright: delist every ORIGINAL static prop
@@ -1087,7 +1110,7 @@ internal sealed class RepackService
             // collides). Delisting instead of deleting keeps every instance index stable - Prev/Next
             // chains, the template-grid stamping above and the ssf/map alignment all key on the index.
             // Race-line markers (state 1) and the original gem pickups (state 2) stay listed.
-            if (haveCustomProps)
+            if (haveCustomProps && revision == null)
             {
                 int delisted = 0;
                 for (int i = 0; i < wgPbd.Instances.Count - authoredGems - customProps; i++)
@@ -1124,7 +1147,7 @@ internal sealed class RepackService
             InjectSkybox(iso, lower, customDir, tmp, rawDir);
 
             string newBig = Path.Combine(tmp, $"{lower}.new.big");
-            BIG.Create(BigType.C0FB, rawDir, newBig, useCompression: false, useBackslashes: false);
+            BigArchiveService.CreateArchive(BigType.C0FB, rawDir, newBig, useCompression: false);
 
             RepackConsole.Section(modManager ? "Package mod" : "Package ISO");
             if (package != null)
@@ -1338,16 +1361,23 @@ internal sealed class RepackService
             throw new InvalidDataException($"StageArea instance {instanceIndex} falls outside the PBD instance table.");
         int record = (int)recordLong;
 
-        Matrix4x4 oldMatrix = ReadPbdMatrix(pbd, record);
-        Vector3 oldMin = ReadPbdVector3(pbd, record + 0xCC);
-        Vector3 oldMax = ReadPbdVector3(pbd, record + 0xD8);
-
         // An identity retail StageArea faces course-forward along -X. Rotate that axis onto the first
         // authored horizontal path step, then translate the formation centroid onto PathPos.
         float yaw = MathF.Atan2(firstStep.Y, firstStep.X) - MathF.PI;
         Matrix4x4 newMatrix = Matrix4x4.CreateRotationZ(yaw);
         Vector3 rotatedCenter = Vector3.TransformNormal(formationCenter, newMatrix);
         newMatrix.Translation = target - rotatedCenter;
+        SetInstancePose(pbd, record, newMatrix);
+        Vector3 t = newMatrix.Translation;
+        Log.Info($"  authored spawn: StageArea start instance {instanceIndex} -> "
+            + $"({t.X:F1}, {t.Y:F1}, {t.Z:F1}), yaw {yaw * 180f / MathF.PI:F1} deg");
+    }
+
+    private static void SetInstancePose(byte[] pbd, int record, Matrix4x4 newMatrix)
+    {
+        Matrix4x4 oldMatrix = ReadPbdMatrix(pbd, record);
+        Vector3 oldMin = ReadPbdVector3(pbd, record + 0xCC);
+        Vector3 oldMax = ReadPbdVector3(pbd, record + 0xD8);
         WritePbdMatrix(pbd, record, newMatrix);
 
         // Preserve a correct world-space instance AABB for LTG regeneration. Transform the old box back
@@ -1370,10 +1400,6 @@ internal sealed class RepackService
             WritePbdVector3(pbd, record + 0xCC, newMin);
             WritePbdVector3(pbd, record + 0xD8, newMax);
         }
-
-        Vector3 t = newMatrix.Translation;
-        Log.Info($"  authored spawn: StageArea start instance {instanceIndex} -> "
-            + $"({t.X:F1}, {t.Y:F1}, {t.Z:F1}), yaw {yaw * 180f / MathF.PI:F1} deg");
     }
 
     private static Vector3 JsonVector3(JToken? token, string label)
@@ -1450,24 +1476,29 @@ internal sealed class RepackService
             if (instances[i] is not JObject inst) continue;
             string name = (string?)inst["InstanceName"] ?? "";
             if (name.StartsWith("Mdl_StageArea_", StringComparison.OrdinalIgnoreCase)) continue;
-            inst["Visable"] = false;
-            inst["PlayerCollision"] = false;
-            inst["PlayerBounce"] = false;
-            inst["CollsionMode"] = Engine.NativeCollisionMode.None;
-            inst["CollsionModelPaths"] = new JArray();
-            inst["EffectSlotIndex"] = -1;
-            inst["PhysicsIndex"] = -1;
-            // ...and its SOUND, which is not a drawing property and does not follow from any of the above. A
-            // placed ambient emitter is dispatched off a spatial grid built from the ADL, never off the
-            // instance's visibility or collision, so a hidden prop keeps its bed playing: an authored course
-            // built --bare-slot still inherited the whole of Garibaldi's crowd and birdsong from props that
-            // were not drawn, loud enough to mask the author's own emitters. "Bare" has to mean silent too.
-            inst["IncludeSound"] = false;
-            inst.Remove("Sounds");
+            HideInstance(inst);
             hidden++;
         }
         File.WriteAllText(path, root.ToString(Newtonsoft.Json.Formatting.None));
         return hidden;
+    }
+
+    internal static void HideInstance(JObject inst)
+    {
+        inst["Visable"] = false;
+        inst["PlayerCollision"] = false;
+        inst["PlayerBounce"] = false;
+        inst["CollsionMode"] = Engine.NativeCollisionMode.None;
+        inst["CollsionModelPaths"] = new JArray();
+        inst["EffectSlotIndex"] = -1;
+        inst["PhysicsIndex"] = -1;
+        // ...and its SOUND, which is not a drawing property and does not follow from any of the above. A
+        // placed ambient emitter is dispatched off a spatial grid built from the ADL, never off the
+        // instance's visibility or collision, so a hidden prop keeps its bed playing: an authored course
+        // built --bare-slot still inherited the whole of Garibaldi's crowd and birdsong from props that
+        // were not drawn, loud enough to mask the author's own emitters. "Bare" has to mean silent too.
+        inst["IncludeSound"] = false;
+        inst.Remove("Sounds");
     }
 
     // Append authored gem pickups (Slopesmith's Gems.json) into the work dir's Instances.json as real gem

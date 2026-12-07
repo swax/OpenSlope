@@ -134,6 +134,7 @@ export async function readLevelPatches(
   const arr = (json.Patches ?? (json as unknown as unknown[])) as Array<Record<string, unknown>>;
   const patches: RawPatch[] = arr.map(p => ({
     ...(typeof p.PatchName === 'string' ? { PatchName: p.PatchName } : {}),
+    ...(typeof p.TrickOnlyPatch === 'boolean' ? { TrickOnlyPatch: p.TrickOnlyPatch } : {}),
     ...(p.Visable === false ? { Visable: false } : {}),
     Points: p.Points as number[][],
     SurfaceType: p.SurfaceType as number,
@@ -469,6 +470,8 @@ export async function readLevelLightRig(io: MapDataSource, name: string): Promis
 /** One raw Splines.json record — the fields the grind reads (control points stay in raw SSX space; the
  *  client maps them through editorFromRaw like every other reference dataset). */
 interface RawSplineRecord {
+  U0?: number;
+  U1?: number;
   SplineName?: string;
   SplineStyle?: number;
   Segments?: { Points?: number[][] }[];
@@ -482,6 +485,8 @@ export function levelSplinesFromNative(raw: { Splines?: RawSplineRecord[] }): Re
       originalIndex,
       name: String(s.SplineName ?? ''),
       style: Number(s.SplineStyle),
+      ...(s.U0 !== undefined && { u0: s.U0 }),
+      ...(s.U1 !== undefined && { u1: s.U1 }),
       segments: (s.Segments ?? [])
         .map(seg => seg.Points ?? [])
         .filter(pts => pts.length === 4 && pts.every(p => p.length >= 3)),

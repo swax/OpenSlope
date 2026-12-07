@@ -21,6 +21,11 @@ Local creation and editing work without signing in. Server creation requires an 
 permission to create maps.
 
 Map rows offer **Play**, **Edit** for custom mountains, and **Inspect** for imported references.
+Choose **Rev** beside **Inspect** to open a numbered, editable local copy such as `GARI_REV_1`.
+You can reshape its terrain, paint surfaces and move scenery in the editor. For a retail PS2
+Tricky revision, **File → Export… → Build PS2 ISO** uses the original course slot and the
+matching source disc. Snowknife carries the course's native scenery, lighting and routes through
+a terrain edit.
 The player preview also offers **Play in VR** and **View map**. Click the preview to choose a
 local start point; **Reset start** restores the default. View map displays the camera controls.
 

@@ -113,7 +113,7 @@ try {
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'ISO', exact: true }).count(),
     0,
   );
-  assert.equal(await page.getByRole('region', { name: 'References' }).getByRole('button').count(), 9);
+  assert.equal(await page.getByRole('region', { name: 'References' }).getByRole('button').count(), 10);
   assert(await page.getByRole('heading', { name: 'References', exact: true }).isVisible());
   const loadMap = page.getByRole('button', { name: 'Load map', exact: true });
   const loadMapPanel = page.getByRole('group', { name: 'Load map', exact: true });
@@ -421,6 +421,21 @@ try {
     .waitFor({ state: 'attached', timeout: 90_000 });
   assert.deepEqual(await geometry(), beforeImport, 'loaded actions keep list rows stable');
   assert(await card.locator('.public-iso-badge').isHidden(), 'loaded maps have no status badge');
+  // Exercise the device source while this browser actually holds the imported GBA map.
+  const deviceRevision = await page.evaluate(async () => {
+    const revisePath = '/src/app/public/revise-map.ts';
+    const projectsPath = '/src/app/state/local-projects.ts';
+    const { reviseMap } = await import(/* @vite-ignore */ revisePath) as typeof import('../src/app/public/revise-map');
+    const { readLocalProject, deleteLocalProject } = await import(/* @vite-ignore */ projectsPath) as typeof import('../src/app/state/local-projects');
+    const id = 'SSXGBA_GARIBALDI';
+    const href = await reviseMap({ kind: 'reference', source: 'iso', id, name: 'Garibaldi', retailData: true, isoCourses: [id] });
+    const project = new URL(href, location.href).searchParams.get('local')!;
+    const bundle = await readLocalProject(project);
+    await deleteLocalProject(project);
+    return { patches: bundle?.document.quads.length, revision: bundle?.document.referenceRevision?.level };
+  });
+  assert.ok(deviceRevision.patches);
+  assert.equal(deviceRevision.revision, 'local:SSXGBA_GARIBALDI');
   const rowActions = card.getByRole('button', { name: 'Map actions for Garibaldi', exact: true });
   const rowPanel = card.getByRole('group', { name: 'Map actions for Garibaldi', exact: true });
   assert.equal(await card.getByRole('button', { name: 'Unload Garibaldi', exact: true }).count(), 0);
@@ -811,6 +826,15 @@ try {
   await training.getByRole('link', { name: 'Play Training Hill', exact: true }).click();
   assert.equal((await serverTexture).status(), 200, 'clean server references use their server textures');
   await page.getByRole('button', { name: 'Play', exact: true }).waitFor({ timeout: 90_000 });
+  await page.getByRole('button', { name: 'Rev', exact: true }).click();
+  await page.waitForURL(url => url.pathname.includes('/editor/Training_Hill_REV_1') && !!url.searchParams.get('local'));
+  await page.goto(page.url() + '&agent=1');
+  await page.waitForFunction(() =>
+    (window as unknown as { slopesmith?: { doc(): { name: string; quads: number[][] } } }).slopesmith?.doc().name === 'Training_Hill_REV_1');
+  const revision = await page.evaluate(() =>
+    (window as unknown as { slopesmith: { doc(): { quads: number[][]; quadTex: Record<number, string> } } }).slopesmith.doc());
+  assert.equal(revision.quads.length, 1);
+  assert.equal(revision.quadTex[0], 'server:Training_Hill/0000.png');
   assert.deepEqual(errors, []);
   console.log(
     'MAP LIBRARY PASS: public/private visibility, local and published copies, source counts, legacy views, games, imports, reload and responsive layouts. ' +

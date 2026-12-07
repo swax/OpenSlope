@@ -16,11 +16,16 @@ function projectAssetMaps(doc: EditDoc, assetTextures: readonly string[] = []) {
     const version = parseAssetVersion(value);
     const name = (version?.map ?? splitMapSource(value).name).toUpperCase();
     levels.add(name);
-    if (version?.game === 'slopesmith') references.add(name);
+    if (
+      version?.game === 'slopesmith' ||
+      (doc.referenceRevision?.retailData === false && value === doc.referenceRevision.level)
+    )
+      references.add(name);
   };
   const texture = (value: string | undefined | null) => {
     if (value) level(parseTexRef(value).level);
   };
+  if (doc.referenceRevision?.retailData) level(doc.referenceRevision.level);
   for (const ref of Object.values(doc.quadTex ?? {})) texture(ref);
   for (const ref of assetTextures) texture(ref);
   for (const model of doc.models ?? []) {

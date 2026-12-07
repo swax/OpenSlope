@@ -1180,7 +1180,7 @@ export function createDialogs(deps: DialogDeps) {
     label.appendChild(purpose);
     const description = document.createElement('p');
     description.className = 'sp-modal-note';
-    const commands = createSnowknifeCommands(exportFolderName(d));
+    const commands = createSnowknifeCommands(exportFolderName(d), d.referenceRevision?.slot);
     const actions = document.createElement('div');
     actions.className = 'sp-modal-actions';
     const cancel = document.createElement('button');
@@ -1229,7 +1229,7 @@ export function createDialogs(deps: DialogDeps) {
       go.textContent = ps2 ? 'Build ISO' : snowknife ? 'Download .snowknife.zip' : 'Download .slopesmith.zip';
       if (ps2)
         description.textContent =
-          'Build a new ISO with this map in the Garibaldi slot. Use your SSX Tricky (USA) PS2 disc image. The build runs on this device.';
+          `Build a new ISO with this map in the ${d.referenceRevision?.slot ?? 'Garibaldi'} slot. Use your SSX Tricky (USA) PS2 disc image. The build runs on this device.`;
       else
         description.textContent = snowknife
           ? `Downloads ${exportFolderName(d)}.snowknife.zip. Use Snowknife locally to build ${target === 'iso' ? 'a custom PS2 Tricky ISO' : 'a ZIP for SSX Mod Manager'}.`

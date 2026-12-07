@@ -1,5 +1,6 @@
 import './commands.css';
-import { snowknifeBuildCommands } from '../../core/export/disc';
+import { DISC_SLOT, revisionDiscSlot, snowknifeBuildCommands } from '../../core/export/disc';
+import { discCourseName } from '../../core/reference/disc-courses';
 
 type SnowknifeTarget = 'iso' | 'mod-manager';
 
@@ -10,11 +11,14 @@ export function snowknifeTarget(purpose: string): SnowknifeTarget | null {
 }
 
 /** Build instructions stay available before download in both editor and library exports. */
-export function createSnowknifeCommands(folderName: string) {
+export function createSnowknifeCommands(folderName: string, revisionSlot?: string) {
+  const slot = revisionDiscSlot(revisionSlot) ?? DISC_SLOT;
+  const course = discCourseName(slot);
   const commands = snowknifeBuildCommands(folderName, {
     exportDir: folderName,
     archive: `${folderName}.snowknife.zip`,
-    levelData: 'Maps/TRICKY_GARI',
+    levelData: `Maps/TRICKY_${slot}`,
+    revisionSlot: revisionDiscSlot(revisionSlot),
   });
   const section = document.createElement('section');
   section.className = 'sp-snowknife-commands';
@@ -35,7 +39,7 @@ export function createSnowknifeCommands(folderName: string) {
   tools.append(toolLink('Get Snowknife', 'https://github.com/swax/OpenSlope/tree/main/Snowknife'), modManagerLink);
   const hint = document.createElement('p');
   hint.textContent =
-    'Run beside the downloaded ZIP. Replace ssx-tricky.iso with your PS2 Tricky ISO path. These commands replace Garibaldi.';
+    `Run beside the downloaded ZIP. Replace ssx-tricky.iso with your PS2 Tricky ISO path. These commands replace ${course}.`;
   const feedback = document.createElement('div');
   feedback.className = 'sp-command-feedback';
   feedback.setAttribute('role', 'status');
@@ -73,7 +77,7 @@ export function createSnowknifeCommands(folderName: string) {
     item.append(head, pre);
     return item;
   };
-  const setup = row('Import Garibaldi (only needed once)', commands.prepare, 'setup');
+  const setup = row(`Import ${course} (only needed once)`, commands.prepare, 'setup');
   const iso = row('Build a custom PS2 ISO', commands.iso, 'ISO');
   const compact = row('Build a single-course ISO', commands.singleCourse, 'single-course ISO');
   const modManager = row('Build an SSX Mod Manager ZIP', commands.modManager, 'mod manager');

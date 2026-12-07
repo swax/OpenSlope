@@ -1,4 +1,5 @@
 import './home.css';
+import { revButton } from './rev-button';
 import type { PublicCourse } from '../../core/session/public-courses';
 import { referenceRoom } from '../../core/session/public-courses';
 import type { ChatActivity } from '../../core/session/chat-activity';
@@ -231,7 +232,7 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
     element(
       'p',
       'public-local-note',
-      'A saved disc makes its maps available to load. Only loaded maps are ready to Play or Inspect. Unloading a map keeps the saved disc.',
+      'Load a map from a saved disc to play it, inspect it, or create an editable revision. Unloading a map keeps the saved disc.',
     ),
     element(
       'p',
@@ -501,12 +502,13 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
     const exportMap = element('button', '', 'Export…');
     exportMap.type = 'button';
     let exportCourse: PublicCourse = course;
+    const rev = revButton(() => exportCourse);
     exportMap.onclick = () => { void import('./export-map').then(({ showMapExportDialog }) => showMapExportDialog(exportCourse)); };
     const menu = createActionMenu([exportMap, reference], {
       label: '⋯', name: `Map actions for ${discCourseName(slot)}`,
       className: 'library-map-actions', iconOnly: true,
     });
-    controls.append(button, open, inspect, menu.el);
+    controls.append(button, open, inspect, rev, menu.el);
     const feedback = element('div', 'public-iso-feedback');
     const progress = element('progress', 'public-iso-progress');
     progress.setAttribute('aria-label', `Loading ${discCourseName(slot)}`);
@@ -526,6 +528,7 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
       message,
       open,
       inspect,
+      rev,
       reference,
       exportMap,
       menu,
@@ -705,6 +708,7 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
         message,
         open,
         inspect,
+        rev,
         reference,
         exportMap,
         menu,
@@ -788,10 +792,12 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
           !('user' in account || (account.accounts === 'open' && !account.offline)) &&
           entry.publication?.retailData !== false);
       exportMap.setAttribute('aria-label', `Export ${name}`);
+      rev.hidden = exportMap.hidden || exportMap.disabled;
+      rev.setAttribute('aria-label', `Rev ${name}`);
       card.setExportCourse(
         loaded
           ? { ...course, name, source: 'iso' }
-          : { ...course, id: installed?.name ?? slot, name, source: 'server', isoCourses: [] },
+          : { ...course, id: installed?.name ?? slot, name, source: 'server', isoCourses: [], retailData: installed?.retailData ?? true },
       );
       const phase = state?.phase ?? (loaded ? 'loaded' : 'missing');
       row.dataset.state = phase;

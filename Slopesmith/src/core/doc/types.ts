@@ -105,6 +105,19 @@ export interface LabelDefinition {
 export interface MountainMeta {
   kind: 'mountain';
   name: string;
+  /** Native patch attributes and original race line retained when revising a reference. Keys are stable quad ids. */
+  referenceRevision?: {
+    level: string;
+    retailData: boolean;
+    slot?: string;
+    /** Original terrain slots and their exact source references, including verified asset upgrades. */
+    nativeTexturePages?: Record<string, string>;
+    course: CoursePath;
+    placements?: { index: number; original: PlacedProp; scale: V3 }[];
+    rails?: Rail[];
+    sun?: SunLight;
+    patches: Record<string, Omit<import('../reference/terrain').RawPatch, 'Points'>>;
+  };
   /** Display title for exported maps. Defaults to the project's name. */
   title?: string;
   author?: string;
@@ -657,6 +670,8 @@ export interface PathHandles {
  * remain animation-only effect routes.
  */
 export interface Rail {
+  /** Native spline flags for a reference row while it keeps its original purpose. */
+  sourceFlags?: { kind: 'motion' | 'grind'; u0: number; u1: number };
   /** Purpose of this spline. Absent means `grind` for documents saved before motion-path authoring. */
   kind?: 'grind' | 'motion';
   /** Stable authoring identity. Effects use this instead of the rail's mutable array index when a prop follows

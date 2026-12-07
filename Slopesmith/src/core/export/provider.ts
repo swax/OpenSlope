@@ -79,7 +79,7 @@ export interface ExportProvider {
 
   /** Where the disc recipe's commands point — this folder and the reference library — as the machine that
    *  runs `snowknife` addresses them. */
-  discRecipePaths(): Promise<DiscRecipePaths>;
+  discRecipePaths(slot?: string): Promise<DiscRecipePaths>;
 }
 
 /** One model of one source level. */

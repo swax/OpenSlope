@@ -219,13 +219,13 @@ export function browserExportProvider(opts: BrowserExportOptions): ExportProvide
         opts.request ? name => asset('/api/custom-music-file', { name }, () => '') : undefined,
       ),
 
-    async discRecipePaths() {
+    async discRecipePaths(slot = DISC_SLOT) {
       // Build commands accept the downloaded archive directly; extracted-folder commands remain available.
       return {
         exportDir: opts.folderName,
         archive: `${opts.folderName}.snowknife.zip`,
-        levelData: `Maps/TRICKY_${DISC_SLOT}`,
-        levelDataRelative: `../Maps/TRICKY_${DISC_SLOT}`,
+        levelData: `Maps/TRICKY_${slot}`,
+        levelDataRelative: `../Maps/TRICKY_${slot}`,
       } satisfies DiscRecipePaths;
     },
   };

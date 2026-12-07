@@ -99,3 +99,8 @@ export function orientFromPatchUV(uv: number[][]): { rot: number; mirror: boolea
     }
   return best;
 }
+
+/** Native patch files store the two middle UV corners in the opposite order to the editor. */
+export function nativePatchOrientation(uv?: number[][]) {
+  return uv?.length === 4 ? orientFromPatchUV([uv[0], uv[2], uv[1], uv[3]]) : { rot: 0, mirror: false };
+}

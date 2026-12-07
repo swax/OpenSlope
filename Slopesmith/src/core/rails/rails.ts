@@ -178,6 +178,8 @@ export function railTubeTexture(rail: Rail, skins: RailSkins): string | null {
  * like, rather than a style the author never picked.
  */
 export function nativeSplineFields(rail: Rail): { u0: number; u1: number; style: number } {
+  if (rail.sourceFlags && rail.sourceFlags.kind === rail.kind)
+    return { u0: rail.sourceFlags.u0, u1: rail.sourceFlags.u1, style: railStartsOff(rail) ? RAIL_STYLE_OFF : railStyle(rail) };
   if (isMotionPath(rail)) return { u0: -1, u1: -2, style: MOTION_PATH_STYLE };
   return { u0: 1, u1: 1, style: railStartsOff(rail) ? RAIL_STYLE_OFF : railStyle(rail) };
 }

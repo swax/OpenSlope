@@ -1,4 +1,5 @@
 import './home.css';
+import { revButton } from './rev-button';
 import type { PublicCourse } from '../../core/session/public-courses';
 import { referenceRoom } from '../../core/session/public-courses';
 import { discContainsCourse, discCourseName, isDiscCourse } from '../../core/reference/disc-courses';
@@ -229,6 +230,7 @@ export async function showPublicHome(): Promise<void> {
   stop.append(publicGlyph('stop'), element('span', 'public-stop-label', 'Exit'));
   header.append(stop);
   const mapControls = publicMapControls({
+    course: () => selected,
     play: () => {
       void player?.play().catch(showPlayerError);
     },
@@ -488,6 +490,7 @@ export async function showPublicHome(): Promise<void> {
         edit.setAttribute('aria-label', `${course.kind === 'project' ? 'Edit' : 'Inspect'} ${displayName}`);
         edit.prepend(publicGlyph(course.kind === 'project' ? 'editor' : 'view'));
         controls.append(edit);
+        if (course.kind === 'reference' && !missing) controls.append(revButton(() => course));
         if (missing || message) {
           const manageIso = element('a', '', 'Load ISO maps');
           manageIso.href = isoManagementUrl(course);

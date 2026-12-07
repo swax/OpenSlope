@@ -1,10 +1,11 @@
 import { element } from './dom';
 import { publicGlyph } from './presentation';
 import type { RideControlHelp } from '../ride/control-help';
-import type { PublicCourseKind } from '../../core/session/public-courses';
+import type { PublicCourse, PublicCourseKind } from '../../core/session/public-courses';
+import { revButton } from './rev-button';
 
 /** Keep launch choices and movement help on the mountain while previewing the map. */
-export function publicMapControls(deps: { play: () => void; vr: () => void; inspect: () => void; resetStart: () => void }) {
+export function publicMapControls(deps: { play: () => void; vr: () => void; inspect: () => void; course: () => PublicCourse | null; resetStart: () => void }) {
   const el = element('div', 'public-map-overlays'); el.hidden = true;
   let customStart = false, playing = false;
   const legend = element('section', 'public-view-controls');
@@ -39,10 +40,12 @@ export function publicMapControls(deps: { play: () => void; vr: () => void; insp
   inspect.onclick = deps.inspect;
   play.onclick = () => { error.hidden = true; deps.play(); };
   vr.onclick = () => { error.hidden = true; deps.vr(); };
-  choices.append(play, vr, inspect); launch.append(reset, choices, error); el.append(legend, launch, rideLegend);
+  const rev = revButton(deps.course);
+  choices.append(play, vr, inspect, rev); launch.append(reset, choices, error); el.append(legend, launch, rideLegend);
   return {
     el,
     setMapType(kind: PublicCourseKind) {
+      rev.hidden = kind !== 'reference';
       inspect.replaceChildren(publicGlyph(kind === 'project' ? 'editor' : 'view'),
         document.createTextNode(kind === 'project' ? 'Edit map' : 'Inspect map'));
     },

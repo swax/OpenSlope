@@ -79,6 +79,7 @@ export async function publicCourses(): Promise<PublicCourse[]> {
       kind: 'project',
       id: project.id,
       name: project.name,
+      revisionSlot: snapshot.document.referenceRevision?.slot,
       retailData: !!isoCourses.length,
       isoCourses,
       isoAliases,
