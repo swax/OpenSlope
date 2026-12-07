@@ -438,10 +438,12 @@ try {
   assert.equal(deviceRevision.revision, 'local:SSXGBA_GARIBALDI');
   const rowActions = card.getByRole('button', { name: 'Map actions for Garibaldi', exact: true });
   const rowPanel = card.getByRole('group', { name: 'Map actions for Garibaldi', exact: true });
+  assert(await card.getByRole('button', { name: 'Rev Garibaldi', exact: true }).isHidden());
   assert.equal(await card.getByRole('button', { name: 'Unload Garibaldi', exact: true }).count(), 0);
   await rowActions.focus();
   await page.keyboard.press('ArrowDown');
   await rowPanel.waitFor();
+  assert(await rowPanel.getByRole('button', { name: 'Rev Garibaldi', exact: true }).isVisible());
   assert(
     await rowPanel
       .getByRole('button', { name: 'Unload Garibaldi', exact: true })
@@ -826,7 +828,10 @@ try {
   await training.getByRole('link', { name: 'Play Training Hill', exact: true }).click();
   assert.equal((await serverTexture).status(), 200, 'clean server references use their server textures');
   await page.getByRole('button', { name: 'Play', exact: true }).waitFor({ timeout: 90_000 });
-  await page.getByRole('button', { name: 'Rev', exact: true }).click();
+  const playOptions = page.getByRole('group', { name: 'Play options', exact: true });
+  assert(await playOptions.getByRole('button', { name: 'Rev', exact: true }).isHidden());
+  await playOptions.getByRole('button', { name: 'Map actions', exact: true }).click();
+  await playOptions.getByRole('group', { name: 'Map actions', exact: true }).getByRole('button', { name: 'Rev', exact: true }).click();
   await page.waitForURL(url => url.pathname.includes('/editor/Training_Hill_REV_1') && !!url.searchParams.get('local'));
   await page.goto(page.url() + '&agent=1');
   await page.waitForFunction(() =>

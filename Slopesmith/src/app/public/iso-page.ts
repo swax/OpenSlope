@@ -504,11 +504,11 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
     let exportCourse: PublicCourse = course;
     const rev = revButton(() => exportCourse);
     exportMap.onclick = () => { void import('./export-map').then(({ showMapExportDialog }) => showMapExportDialog(exportCourse)); };
-    const menu = createActionMenu([exportMap, reference], {
+    const menu = createActionMenu([rev, exportMap, reference], {
       label: '⋯', name: `Map actions for ${discCourseName(slot)}`,
       className: 'library-map-actions', iconOnly: true,
     });
-    controls.append(button, open, inspect, rev, menu.el);
+    controls.append(button, open, inspect, menu.el);
     const feedback = element('div', 'public-iso-feedback');
     const progress = element('progress', 'public-iso-progress');
     progress.setAttribute('aria-label', `Loading ${discCourseName(slot)}`);

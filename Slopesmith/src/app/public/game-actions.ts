@@ -51,6 +51,8 @@ export function createActionMenu(
     if (focus) trigger.focus({ preventScroll: true });
   }
   function position() {
+    // The map preview anchors its panel above the trigger in CSS.
+    if (getComputedStyle(panel).position !== 'fixed') return;
     const rect = trigger.getBoundingClientRect();
     panel.style.left = `${Math.max(8, Math.min(rect.right - panel.offsetWidth, innerWidth - panel.offsetWidth - 8))}px`;
     panel.style.top = `${Math.max(8, Math.min(rect.bottom + 4, innerHeight - panel.offsetHeight - 8))}px`;

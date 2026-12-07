@@ -3,6 +3,7 @@ import { publicGlyph } from './presentation';
 import type { RideControlHelp } from '../ride/control-help';
 import type { PublicCourse, PublicCourseKind } from '../../core/session/public-courses';
 import { revButton } from './rev-button';
+import { createActionMenu } from './game-actions';
 
 /** Keep launch choices and movement help on the mountain while previewing the map. */
 export function publicMapControls(deps: { play: () => void; vr: () => void; inspect: () => void; course: () => PublicCourse | null; resetStart: () => void }) {
@@ -40,17 +41,21 @@ export function publicMapControls(deps: { play: () => void; vr: () => void; insp
   inspect.onclick = deps.inspect;
   play.onclick = () => { error.hidden = true; deps.play(); };
   vr.onclick = () => { error.hidden = true; deps.vr(); };
-  const rev = revButton(deps.course);
-  choices.append(play, vr, inspect, rev); launch.append(reset, choices, error); el.append(legend, launch, rideLegend);
+  const menu = createActionMenu([revButton(deps.course)], {
+    label: '⋯', name: 'Map actions', className: 'library-map-actions', iconOnly: true,
+  });
+  choices.append(play, vr, inspect, menu.el); launch.append(reset, choices, error); el.append(legend, launch, rideLegend);
   return {
     el,
     setMapType(kind: PublicCourseKind) {
-      rev.hidden = kind !== 'reference';
+      menu.close();
+      menu.el.hidden = kind !== 'reference';
       inspect.replaceChildren(publicGlyph(kind === 'project' ? 'editor' : 'view'),
         document.createTextNode(kind === 'project' ? 'Edit map' : 'Inspect map'));
     },
     setPlaying(active: boolean) {
       playing = active;
+      if (playing) menu.close();
       el.hidden = false; choices.hidden = playing; reset.hidden = playing || !customStart;
       legend.hidden = playing; error.hidden = rideLegend.hidden = true;
     },

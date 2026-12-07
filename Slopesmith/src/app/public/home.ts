@@ -44,7 +44,8 @@ function exportMenu(course: PublicCourse, actions: HTMLButtonElement[] = []) {
   button.type = 'button';
   button.setAttribute('aria-label', `Export ${course.name}`);
   button.onclick = () => { void import('./export-map').then(({ showMapExportDialog }) => showMapExportDialog(course)); };
-  return createActionMenu([button, ...actions], { label: '⋯', name: `Map actions for ${course.name}`, className: 'library-map-actions', iconOnly: true }).el;
+  const buttons = course.kind === 'reference' ? [revButton(() => course), button, ...actions] : [button, ...actions];
+  return createActionMenu(buttons, { label: '⋯', name: `Map actions for ${course.name}`, className: 'library-map-actions', iconOnly: true }).el;
 }
 
 export async function showPublicHome(): Promise<void> {
@@ -490,7 +491,6 @@ export async function showPublicHome(): Promise<void> {
         edit.setAttribute('aria-label', `${course.kind === 'project' ? 'Edit' : 'Inspect'} ${displayName}`);
         edit.prepend(publicGlyph(course.kind === 'project' ? 'editor' : 'view'));
         controls.append(edit);
-        if (course.kind === 'reference' && !missing) controls.append(revButton(() => course));
         if (missing || message) {
           const manageIso = element('a', '', 'Load ISO maps');
           manageIso.href = isoManagementUrl(course);
