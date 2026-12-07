@@ -411,7 +411,8 @@ console.log(`Results and live logs: ${relative(root, runDir)}`);
 let next = 0;
 
 function stopChild(child: ChildProcess) {
-  stopProcessTree(child);
+  const error = stopProcessTree(child);
+  if (error) console.error(error.message);
 }
 function stopRun() {
   if (interrupted) return;
