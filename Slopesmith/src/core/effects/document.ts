@@ -133,6 +133,35 @@ export interface EffectsValidationIssue {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+export const isReferenceSplineResourceId = (id: string): boolean => id.startsWith('spline:reference-spline:');
+
+/** Older editors appended another generated resource on each sync. Keep the latest row for each stable
+ * id so existing graph references still resolve. Leave other duplicate ids to normal validation. */
+function repairDuplicateReferenceSplines(document: Record<string, unknown>): void {
+  if (!Array.isArray(document.splines)) return;
+  const splines: unknown[] = [];
+  const generated = new Map<string, number>();
+  for (const spline of document.splines) {
+    if (
+      isObject(spline) &&
+      typeof spline.id === 'string' &&
+      isReferenceSplineResourceId(spline.id) &&
+      isObject(spline.extensions) &&
+      isObject(spline.extensions.slopesmith) &&
+      spline.extensions.slopesmith.path === spline.id.slice('spline:'.length)
+    ) {
+      const index = generated.get(spline.id);
+      if (index !== undefined) {
+        splines[index] = spline;
+        continue;
+      }
+      generated.set(spline.id, splines.length);
+    }
+    splines.push(spline);
+  }
+  if (splines.length !== document.splines.length) document.splines = splines;
+}
+
 const isRef = (value: unknown): value is EffectRef => value === null || typeof value === 'string';
 
 /** The vocabulary itself. Exported so the effect-node picker can present ALL of it — what the editor can lay
@@ -493,6 +522,7 @@ export function parseEffectsDocument(input: string | unknown): EffectsDocument {
       cause: error,
     });
   }
+  if (isObject(value)) repairDuplicateReferenceSplines(value);
   const issues = validateEffectsDocument(value);
   if (issues.length)
     throw new Error(`Invalid Effects document:\n${issues.map(i => `  ${i.path}: ${i.message}`).join('\n')}`);

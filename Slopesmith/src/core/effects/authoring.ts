@@ -5,6 +5,7 @@ import { DEFAULT_EFFECT_CIRCUMSTANCES, type PropEffectTemplate } from '../props/
 import {
   cloneEffectsDocument,
   compatibleEffectSemanticTypes,
+  isReferenceSplineResourceId,
   parseEffectsDocument,
   validateEffectsDocument,
   type EffectFunction,
@@ -123,10 +124,10 @@ const AUTHORED_MOTION_PATH_PREFIX = 'spline:path:';
 const AUTHORED_RAIL_PREFIX = 'spline:rail:';
 const isAuthoredMotionPathResource = (id: string): boolean => id.startsWith(AUTHORED_MOTION_PATH_PREFIX);
 const isAuthoredSplineResource = (id: string): boolean =>
-  isAuthoredMotionPathResource(id) || id.startsWith(AUTHORED_RAIL_PREFIX);
+  isAuthoredMotionPathResource(id) || id.startsWith(AUTHORED_RAIL_PREFIX) || isReferenceSplineResourceId(id);
 
 /** Portable effect-resource id for any course spline Slopesmith manages — a motion path or a grind rail.
- *  The rail's own id prefix (`path:` / `rail:`) is what keeps the two kinds apart in the resource table. */
+ *  Revisions keep the stable `reference-spline:` ids assigned to their original course splines. */
 export const authoredSplineId = (rail: Rail): string | null => (rail.id ? `spline:${rail.id}` : null);
 
 /** Portable effect-resource id for an authored motion path, and null for a grind rail. Callers that mean

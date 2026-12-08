@@ -525,7 +525,7 @@ export function createDialogs(deps: DialogDeps) {
       mountainExportResult(bundle, downloadMountainBundle(bundle, { projectId }));
     } catch (error) {
       toast('Mountain export failed — see details', 'err');
-      log(`MOUNTAIN EXPORT FAILED\n${error instanceof Error ? (error.stack ?? error.message) : error}`);
+      log(`MOUNTAIN EXPORT FAILED\n${error instanceof Error ? error.message : error}`);
     }
   }
 

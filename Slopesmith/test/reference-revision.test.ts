@@ -12,6 +12,9 @@ import {
 } from '../src/core/reference/asset-migration';
 import { assetVersion } from '../src/core/reference/asset-version';
 import { referenceAssetId } from '../src/core/reference/asset-manifest';
+import { syncAuthoredSplineEffectResources, addEffectTemplateToProp, effectNode } from '../src/core/effects/authoring';
+import { validateEffectsDocument } from '../src/core/effects/document';
+import { migrateMountain } from '../src/core/doc/mountain';
 
 const patch = (name: string, offset: number): RawPatch => ({
   PatchName: name,
@@ -57,6 +60,36 @@ assert.deepEqual(JSON.parse(before.text['Patches.json']).Patches, source.patches
 assert.equal(before.text['AIP.json'], undefined);
 assert.equal(before.text['Splines.json'], undefined);
 assert.equal(before.textureSources['0003.png'].level, 'GARI');
+
+const withEffects = migrateMountain(structuredClone(doc));
+const effects = withEffects.effects!;
+const nativeSpline = { id: 'spline:0000', originalIndex: 0, data: { SplineStyle: 5 } };
+effects.splines.push(nativeSpline);
+syncAuthoredSplineEffectResources(effects, withEffects.rails);
+const firstSync = structuredClone(effects.splines);
+syncAuthoredSplineEffectResources(effects, withEffects.rails);
+assert.deepEqual(effects.splines, firstSync, 'Repeated Effects renders do not duplicate reference splines');
+
+const splineId = 'spline:reference-spline:0';
+const toggle = addEffectTemplateToProp(effects, withEffects.props![0].id!, 'spline-toggle');
+effectNode(effects, toggle)!.references = { spline: splineId };
+const newest = { ...structuredClone(effects.splines[1]), name: 'Updated rail' };
+effects.splines.push(newest);
+assert.match(validateEffectsDocument(effects)[0].message, /duplicate id/);
+const restored = migrateMountain(JSON.parse(JSON.stringify(withEffects)));
+assert.deepEqual(restored.effects!.splines, [nativeSpline, newest, firstSync[2]]);
+assert.equal(effectNode(restored.effects!, toggle)?.references?.spline, splineId);
+restored.rails!.shift();
+syncAuthoredSplineEffectResources(restored.effects!, restored.rails);
+assert.equal(effectNode(restored.effects!, toggle)?.references?.spline, null);
+assert.deepEqual(
+  restored.effects!.splines.map(resource => resource.id),
+  ['spline:0000', 'spline:reference-spline:1'],
+);
+const invalid = structuredClone(restored);
+invalid.effects!.splines.push(nativeSpline);
+assert.throws(() => migrateMountain(invalid), /duplicate id 'spline:0000'/);
+
 const game = 'ssx-tricky',
   map = 'TRICKY_GARI',
   key = '0003.png',
