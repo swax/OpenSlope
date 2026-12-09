@@ -111,8 +111,10 @@ detection runs only while migrating older documents that predate the explicit re
 
 ### Edge crossing diagnostics
 
-Non-connected cubic edges within 0.2 m are marked in Edit: a red × for a transverse crossing, or amber for a
-near-parallel overlap. Clicking the marker reports the case and offers **Create vertex + weld**, which inserts
+Turn on **Topology markers** immediately left of **Orientation (F)** in the View bar to see these markings in
+any mode. The toggle starts off and remembers your choice. A red dot marks an unresolved T-junction.
+For non-connected cubic edges within 0.2 m, a red × marks a transverse crossing and an amber dot marks a
+near-parallel overlap. In Edit, clicking the marker reports the case and offers **Create vertex + weld**, which inserts
 one shared point into both edges and re-decomposes their incident patches. Two edges on the same patch are left
 for a manual split because inserting the same point twice into one four-sided perimeter is ambiguous.
 When a newly created edge makes a transverse crossing within the tighter 0.01 m authoring tolerance, that

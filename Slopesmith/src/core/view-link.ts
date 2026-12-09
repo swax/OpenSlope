@@ -6,6 +6,7 @@ export type ViewMode = (typeof VIEW_MODES)[number];
 export const VIEW_FLAGS = {
   cage: 'cage',
   grid: 'viewGrid',
+  topologyMarkers: 'topologyMarkers',
   orientation: 'orientation',
   speed: 'speed',
   course: 'courseGuide',
@@ -23,6 +24,7 @@ export const CLEAN_VIEW: SharedViewOptions = {
   shadeMode: 'textured',
   cage: false,
   viewGrid: false,
+  topologyMarkers: false,
   orientation: false,
   speed: false,
   courseGuide: false,

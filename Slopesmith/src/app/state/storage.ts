@@ -38,6 +38,7 @@ export interface StoredUi {
   snapStep: SnapStep;
   rotationSnapStep: RotationSnapStep;
   shadeMode: ShadeMode;
+  topologyMarkers?: boolean;
   fOverlay: boolean;
   /** The whole mountain shades by its predicted ride (docs/023); absent is off. */ speedShade?: boolean;
   courseGuide: boolean;

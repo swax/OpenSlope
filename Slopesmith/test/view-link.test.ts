@@ -5,6 +5,10 @@ import { browserProjectLinks, BROWSER_VIEW_SCHEMA } from '../src/server/api/brow
 
 assert.equal(parseViewLink(''), null);
 assert.equal(parseViewLink('#invite=keep-me'), null);
+assert.equal(parseViewLink('#view=1')!.options.topologyMarkers, false);
+const marked = parseViewLink('#view=1&topologyMarkers=1')!;
+assert.equal(marked.options.topologyMarkers, true);
+assert.deepEqual(parseViewLink(encodeViewLink(marked)), marked);
 const original = parseViewLink('#view=1&pos=100,270,80&look=184,187,-25&up=0,1,0&fov=65&size=1600,900&ui=0')!;
 assert.deepEqual(
   parseViewLink(encodeViewLink(original)),

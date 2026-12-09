@@ -137,6 +137,7 @@ export const VIEW_ICON = {
   cage: svg(
     '<path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/>',
   ), // dashed control box
+  topologyMarkers: svg('<path d="m3 5 9 9m0-9-9 9"/><path d="m17 12 4 4-4 4-4-4z"/>'),
   fGlyph: svg('<path d="M8 20V4h9"/><path d="M8 12h7"/>'), // the letter F (tile-orientation overlay)
   speed: svg(
     '<path d="M3 17a9 9 0 0 1 18 0"/><path d="M12 17l4.5-5.5"/><path d="M7.5 12.5 6 11M12 8V6M16.5 12.5 18 11"/>',

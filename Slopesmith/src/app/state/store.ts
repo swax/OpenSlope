@@ -181,6 +181,7 @@ export type Store = {
   snapOn: boolean; // global world-grid snapping for move gizmos and placement tools
   snapStep: SnapStep; // position / placement snap increment in metres
   rotationSnapStep: RotationSnapStep; // rotation snap increment in degrees
+  topologyMarkersOn: boolean;
   fOverlayOn: boolean; // the tile-orientation F overlay (3D + Library + Palette)
   speedShadeOn: boolean; // the whole mountain shaded by the predicted ride from its start (docs/023)
   courseGuideOn: boolean; // authored Course + reference SOP/AIP path in Info; default on
@@ -499,6 +500,7 @@ export function createStore(init: { mdoc: EditDoc; currentMode: Mode; storedUi: 
     snapOn: ui.snapOn === true,
     snapStep: step(ui.snapStep),
     rotationSnapStep: rotationStep(ui.rotationSnapStep),
+    topologyMarkersOn: ui.topologyMarkers === true,
     fOverlayOn: ui.fOverlay === true,
     speedShadeOn: ui.speedShade === true,
     courseGuideOn: ui.courseGuide !== false,

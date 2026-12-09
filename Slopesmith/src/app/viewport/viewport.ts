@@ -2647,8 +2647,6 @@ export class Viewport {
     this._mode = m;
     this.props.showTriggerProps(m === 'props');
     this.syncPlayLightingVisibility();
-    this.createEdge.setDiagnosticsVisible(m === 'edit');
-    if (m === 'edit') this.refreshTJunctionDiagnostics();
     // Hidden mesh components are an Edit-only view. Other modes (especially Play) must always receive the
     // complete rendered/collision surface; returning to Edit reapplies the retained visibility filter.
     this.applyHiddenTerrainIndex();
@@ -2992,7 +2990,6 @@ export class Viewport {
     this.clearLiveEditPreview(false);
     this.isMountain = true;
     this.netSpacing = doc.spacing;
-    this.meshMoved = false; // a full rebuild re-bakes and re-diagnoses; there is nothing left to settle
   }
 
   /** Install either the synchronous edit preview or the progressively tessellated load preview. */
@@ -3018,14 +3015,7 @@ export class Viewport {
     if (this.surgery.tool) this.surgery.clearGhost();
     if (this.cageLayer.cage) this.cageLayer.rebuildCage();
     this.refreshMountainOverlays(doc, selected, selectedKnots);
-    if (this._mode === 'edit') {
-      // A topology edit needs its new geometry on screen before the whole-mesh contact scans run.
-      // Drop old-index markers and let the existing settle pass diagnose the new mesh after paint.
-      this.createEdge.setTJunctions([]);
-      this.createEdge.setEdgeCrossings([]);
-      this.createEdge.setCoincidentVertices([]);
-      this.meshMoved = true;
-    }
+    this.invalidateTopologyMarkers();
   }
 
   /**
@@ -3116,15 +3106,16 @@ export class Viewport {
     this.contextWireGroup = wires;
   }
 
-  /** Refresh constant-screen-size markers for unresolved T contacts, edge crossings, and coincident vertices. */
-  private refreshTJunctionDiagnostics() {
+  /** A topology change invalidates marker picks immediately. Scan the new mesh once edits settle. */
+  private invalidateTopologyMarkers() {
+    if (!this.createEdge.diagnosticsVisible) return;
+    this.createEdge.clearDiagnostics();
+    this.topologyMarkersDirty = true;
+  }
+
+  private refreshTopologyMarkers() {
     const doc = this.meshDoc;
-    if (!doc) {
-      this.createEdge.setTJunctions([]);
-      this.createEdge.setEdgeCrossings([]);
-      this.createEdge.setCoincidentVertices([]);
-      return;
-    }
+    if (!doc) return;
     const byVertex = new Map<number, V3>();
     for (const junction of findTJunctions(doc)) byVertex.set(junction.vertex, junction.point);
     this.createEdge.setTJunctions([...byVertex.values()]);
@@ -3167,7 +3158,13 @@ export class Viewport {
   updateMountain(doc: EditDoc, change: Pick<NetChange, 'vertices' | 'edges' | 'quads'>): boolean {
     const dirty = this.dirtyPatches(doc, change);
     if (!dirty) return false;
-    if (!dirty.size) return true; // nothing the quilt draws moved; the caller has already been told the truth
+    if (!dirty.size) {
+      // A loose edge or vertex can move without touching a tessellated patch.
+      this.meshDoc = doc;
+      this.topologyMarkersDirty ||=
+        this.createEdge.diagnosticsVisible && !!(change.vertices.length || change.edges.length);
+      return true;
+    }
     if (!this.writePatches(doc, dirty, change)) return false;
     this.clearLiveEditPreview(false);
     this.updateOwnBox(doc);
@@ -3188,20 +3185,16 @@ export class Viewport {
     this.clearLiveEditPreview(false);
     this.updateOwnBox(doc);
     if (this.cageLayer.cage) this.cageLayer.rebuildCage();
-    this.createEdge.setTJunctions([]);
-    this.createEdge.setEdgeCrossings([]);
-    this.createEdge.setCoincidentVertices([]);
-    this.meshMoved = true;
+    this.invalidateTopologyMarkers();
     return true;
   }
 
-  /** Set by every incremental update that MOVED geometry, cleared by the settle pass that catches up on it. */
-  private meshMoved = false;
+  private topologyMarkersDirty = false;
 
   /** Whether anything has been left for `settleMountain`: an occlusion bake running behind incremental
    *  updates, or whole-mesh diagnostics that have not seen the corners as they now stand. */
   get mountainSettlePending() {
-    return this.meshMoved || this.terrainLayer.lightingStale;
+    return this.topologyMarkersDirty || this.terrainLayer.lightingStale;
   }
 
   /**
@@ -3214,8 +3207,8 @@ export class Viewport {
   settleMountain(): boolean {
     if (!this.mountainSettlePending) return false;
     const relit = this.terrainLayer.settleLighting();
-    if (this.meshMoved && this._mode === 'edit') this.refreshTJunctionDiagnostics();
-    this.meshMoved = false;
+    if (this.topologyMarkersDirty) this.refreshTopologyMarkers();
+    this.topologyMarkersDirty = false;
     return relit;
   }
 
@@ -3291,7 +3284,7 @@ export class Viewport {
       geometry,
       materials: !!change.quads?.length,
     });
-    this.meshMoved ||= geometry;
+    this.topologyMarkersDirty ||= this.createEdge.diagnosticsVisible && geometry;
     this.refreshCageEdges(dirty);
     // The F overlay and the paint ghost are drawn ON the quilt lattice, so they follow the patches that moved.
     // Both are no-ops unless their toggle is on, which is why they can be run unconditionally here.
@@ -3880,6 +3873,14 @@ export class Viewport {
   /** Host-facing facade; the cage layer owns the persistent nub pool + connector lines. */
   showHandles(corner: V3 | null, nubs: { dir: string; pos: V3 }[]) {
     this.cageLayer.showHandles(corner, nubs);
+  }
+
+  set topologyMarkers(on: boolean) {
+    if (this.createEdge.diagnosticsVisible === on) return;
+    this.createEdge.diagnosticsVisible = on;
+    if (on) this.refreshTopologyMarkers();
+    else this.createEdge.clearDiagnostics();
+    this.topologyMarkersDirty = false;
   }
 
   /** Toggle the pink tile-orientation F overlay on the 3D terrain (authored painted cells + reference

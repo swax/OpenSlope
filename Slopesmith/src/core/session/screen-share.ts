@@ -26,6 +26,7 @@ export interface SharedViewOptions {
   shadeMode: SharedShadeMode;
   cage: boolean;
   viewGrid: boolean;
+  topologyMarkers: boolean;
   orientation: boolean;
   /** The mountain shaded by its predicted ride (docs/023 · Predicted speed). */
   speed: boolean;
@@ -93,6 +94,7 @@ export function sanitizeSharedScreenState(value: unknown): SharedScreenState | n
   const skybox = options.skybox ?? true;
   // ...and frames from before the speed shading existed, its default-off state.
   const speed = options.speed ?? false;
+  const topologyMarkers = options.topologyMarkers ?? false;
   const booleanKeys = [
     'cage',
     'viewGrid',
@@ -121,7 +123,8 @@ export function sanitizeSharedScreenState(value: unknown): SharedScreenState | n
     (shadeMode !== 'textured' && shadeMode !== 'surface' && shadeMode !== 'none') ||
     booleanKeys.some(key => typeof options[key] !== 'boolean') ||
     typeof skybox !== 'boolean' ||
-    typeof speed !== 'boolean'
+    typeof speed !== 'boolean' ||
+    typeof topologyMarkers !== 'boolean'
   )
     return null;
   return {
@@ -131,6 +134,7 @@ export function sanitizeSharedScreenState(value: unknown): SharedScreenState | n
       shadeMode,
       cage: options.cage as boolean,
       viewGrid: options.viewGrid as boolean,
+      topologyMarkers,
       orientation: options.orientation as boolean,
       speed,
       courseGuide: options.courseGuide as boolean,

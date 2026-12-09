@@ -185,7 +185,11 @@ export function iconBar(items: IconButton[]): IconBar {
     };
     if (it.active) {
       const a = it.active;
-      refreshers.push(() => b.classList.toggle('on', a()));
+      refreshers.push(() => {
+        const active = a();
+        b.classList.toggle('on', active);
+        b.setAttribute('aria-pressed', String(active));
+      });
     }
     if (it.enabled) {
       const en = it.enabled;

@@ -910,6 +910,7 @@ function setPropLibWanted(want: boolean) {
 // boot). The setter no-ops against the still-empty terrain but seeds the field the first build reads, so the
 // map draws in the saved shading (incl. the cage-only 'none' view) with no default-state flash.
 if (SHADES.includes(storedUi.shadeMode as ShadeMode)) viewport.shadeMode = storedUi.shadeMode as ShadeMode;
+viewport.topologyMarkers = store.topologyMarkersOn;
 if (store.fOverlayOn) applyFOverlay(); // restore the persisted F overlay across all its displays
 viewport.speedShade = store.speedShadeOn; // ...and the speed shading, which rides once the mountain is built
 viewport.viewGridStep = store.viewGridStep;
@@ -945,6 +946,7 @@ const persistence = createPersistence({
     snapStep: store.snapStep,
     rotationSnapStep: store.rotationSnapStep,
     shadeMode: viewport.shadeMode,
+    topologyMarkers: store.topologyMarkersOn,
     fOverlay: store.fOverlayOn,
     speedShade: store.speedShadeOn,
     courseGuide: store.courseGuideOn,
@@ -2223,6 +2225,7 @@ function currentSharedViewOptions(): SharedViewOptions {
     shadeMode: viewport.shadeMode,
     cage: cageActive(),
     viewGrid: store.viewGridOn,
+    topologyMarkers: store.topologyMarkersOn,
     orientation: store.fOverlayOn,
     speed: store.speedShadeOn,
     courseGuide: store.courseGuideOn,
@@ -2249,6 +2252,8 @@ function applyScreenOptions(state: SharedScreenState): void {
   store.cageOn = options.cage;
   store.viewGridOn = options.viewGrid;
   viewport.viewGrid = options.viewGrid;
+  store.topologyMarkersOn = options.topologyMarkers ?? false;
+  viewport.topologyMarkers = store.topologyMarkersOn;
   store.fOverlayOn = options.orientation;
   applyFOverlay();
   store.speedShadeOn = options.speed;
@@ -2656,6 +2661,8 @@ const { modeSeg, usersBar, histBar, viewShow, viewLighting, viewOverlays, viewSh
     toggleSkybox,
     getSkyboxVisible: () => store.skyboxVisible,
     toggleCage,
+    toggleTopologyMarkers,
+    getTopologyMarkersOn: () => store.topologyMarkersOn,
     toggleFOverlay,
     getFOverlayOn: () => store.fOverlayOn,
     toggleSpeedShade,
@@ -2755,6 +2762,12 @@ function setRotationSnapStep(step: 5 | 15 | 45) {
 function toggleCage() {
   store.cageOn = !store.cageOn;
   applyCage();
+  persistUi();
+}
+
+function toggleTopologyMarkers() {
+  store.topologyMarkersOn = !store.topologyMarkersOn;
+  viewport.topologyMarkers = store.topologyMarkersOn;
   persistUi();
 }
 

@@ -11,7 +11,7 @@ import { canSaveMountainFolder } from '../../mountain/folder';
  * The top dock (#dock-top): the three clusters of the editor's chrome — the Slopesmith brand, File and
  * undo/redo on the left, the
  * Scene / Edit / Sculpt / Paint / Props / Effects / Test mode segment in the centre with Users beside it, and
- * the View controls on the right (the shade controls, the tile-orientation and predicted-speed overlays, the
+ * the View controls on the right (the shade controls, topology markers, tile orientation, predicted speed, the
  * Props / Tricks show filters, the light cluster, and Frame map). It's pure wiring: every button's action and
  * active/enabled state is an injected callback into the host, and the objects the host repaints (the mode segment,
  * history bar, the show + lighting pills, and the view pills whose enabled states track the shade view) are handed
@@ -61,6 +61,8 @@ export type TopBarDeps = {
   toggleSkybox: () => void;
   getSkyboxVisible: () => boolean;
   toggleCage: () => void;
+  toggleTopologyMarkers: () => void;
+  getTopologyMarkersOn: () => boolean;
   toggleFOverlay: () => void;
   getFOverlayOn: () => boolean;
   toggleSpeedShade: () => void;
@@ -121,6 +123,8 @@ export function createTopBar(deps: TopBarDeps) {
     toggleSkybox,
     getSkyboxVisible,
     toggleCage,
+    toggleTopologyMarkers,
+    getTopologyMarkersOn,
     toggleFOverlay,
     getFOverlayOn,
     toggleSpeedShade,
@@ -366,6 +370,13 @@ export function createTopBar(deps: TopBarDeps) {
   // carries from the start, in the trail prediction's colours (docs/023 · Predicted speed).
   const viewOverlays = iconBar([
     {
+      icon: VIEW_ICON.topologyMarkers,
+      label: 'Topology markers',
+      title: 'Show edge crossings, near-overlaps, T-junctions, and coincident vertices.',
+      onClick: toggleTopologyMarkers,
+      active: getTopologyMarkersOn,
+    },
+    {
       icon: VIEW_ICON.fGlyph,
       label: 'Orientation',
       title: 'Orientation — an F on every tile: pink = texture orientation, green = patch orientation.',
@@ -569,7 +580,7 @@ export function createTopBar(deps: TopBarDeps) {
     usersGroup, // ...and Users beside them: the server rather than the map
     spacer(),
     xrEdit('view', group(label('View'))), // labels the right-side view controls
-    overlaysGroup, // tile-orientation F overlay + predicted-speed shading
+    overlaysGroup, // topology markers, tile orientation, and predicted speed
     shadeGroup, // control cage plus the Surface / Textures solid-view toggles
     showGroup, // show group: Props · Tricks (placed + reference), right of the shade controls
     lightingGroup, // sources · complete lighting · nearest-mountain skybox

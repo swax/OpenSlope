@@ -467,6 +467,7 @@ try {
       shadeMode: 'textured',
       cage: false,
       viewGrid: true,
+      topologyMarkers: true,
       orientation: false,
       speed: false,
       courseGuide: true,
@@ -523,6 +524,7 @@ try {
       screen.view.up.join(',') === '0,0.8,0.2' &&
       screen.view.fov === 78.145 &&
       screen.view.near === 0.03 &&
+      screen.options.topologyMarkers === true &&
       screen.options.propLights === true &&
       screen.options.skybox === true,
     'an observer receives the target’s authenticated mountain/reference plus cursor, camera, and view options',

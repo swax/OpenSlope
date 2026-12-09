@@ -78,7 +78,9 @@ export function createEdgeLayer(stage: Stage) {
   let start: V3 | null = null;
   let hover: V3 | null = null;
   let path: V3[] = [];
-  let diagnosticsVisible = true;
+  const diagnostics = new THREE.Group();
+  diagnostics.name = 'Topology markers';
+  diagnostics.visible = false;
   const pointMat = new THREE.MeshBasicMaterial({ color: POINT_COLOR, depthTest: false, depthWrite: false });
   const snapMat = new THREE.MeshBasicMaterial({ color: SNAP_COLOR, depthTest: false, depthWrite: false });
   const startDot = new THREE.Mesh(DRAW_POINT_GEO, pointMat);
@@ -91,7 +93,6 @@ export function createEdgeLayer(stage: Stage) {
       depthWrite: false,
     }),
   );
-  let junctionCount = 0;
   let edgeCrossings: EdgeCrossing[] = [];
   let coincidentVertices: CoincidentVertices[] = [];
   const junctionMat = new THREE.PointsMaterial({
@@ -162,29 +163,22 @@ export function createEdgeLayer(stage: Stage) {
       /* screen-space picking is handled below */
     };
   }
-  stage.worldRoot.add(junctionPoints, crossingPoints, overlapPoints, coincidentPoints);
+  diagnostics.add(junctionPoints, crossingPoints, overlapPoints, coincidentPoints);
+  for (const points of diagnostics.children) points.visible = false;
+  stage.worldRoot.add(diagnostics);
 
-  function refreshJunctionVisibility() {
-    junctionPoints.visible = diagnosticsVisible && !armed && junctionCount > 0;
-    crossingPoints.visible =
-      diagnosticsVisible && !armed && edgeCrossings.some(crossing => crossing.kind === 'crossing');
-    overlapPoints.visible =
-      diagnosticsVisible && !armed && edgeCrossings.some(crossing => crossing.kind === 'near-overlap');
-    coincidentPoints.visible = diagnosticsVisible && !armed && coincidentVertices.length > 0;
+  function setMarkerPoints(target: THREE.Points, points: readonly V3[]) {
+    target.geometry.dispose();
+    target.geometry = new THREE.BufferGeometry().setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(points.flat(), 3),
+    );
+    target.visible = points.length > 0;
   }
 
-  /** Persistent topology diagnostics: unresolved vertex-on-edge contacts, hidden while a chain is active. */
+  /** Persistent markers for unresolved vertex-on-edge contacts. */
   function setTJunctions(points: readonly V3[]) {
-    junctionPoints.geometry.dispose();
-    junctionPoints.geometry = new THREE.BufferGeometry().setAttribute(
-      'position',
-      new THREE.Float32BufferAttribute(
-        points.flatMap(point => [point[0], point[1], point[2]]),
-        3,
-      ),
-    );
-    junctionCount = points.length;
-    refreshJunctionVisibility();
+    setMarkerPoints(junctionPoints, points);
   }
 
   function setEdgeCrossings(crossings: readonly EdgeCrossing[]) {
@@ -196,18 +190,13 @@ export function createEdgeLayer(stage: Stage) {
       point: [...crossing.point] as V3,
     }));
     const set = (target: THREE.Points, kind: EdgeCrossing['kind']) => {
-      target.geometry.dispose();
-      target.geometry = new THREE.BufferGeometry().setAttribute(
-        'position',
-        new THREE.Float32BufferAttribute(
-          edgeCrossings.filter(crossing => crossing.kind === kind).flatMap(crossing => crossing.point),
-          3,
-        ),
+      setMarkerPoints(
+        target,
+        edgeCrossings.filter(crossing => crossing.kind === kind).map(crossing => crossing.point),
       );
     };
     set(crossingPoints, 'crossing');
     set(overlapPoints, 'near-overlap');
-    refreshJunctionVisibility();
   }
 
   function setCoincidentVertices(diagnostics: readonly CoincidentVertices[]) {
@@ -217,15 +206,10 @@ export function createEdgeLayer(stage: Stage) {
       points: [diagnostic.points[0], diagnostic.points[1]],
       point: [...diagnostic.point] as V3,
     }));
-    coincidentPoints.geometry.dispose();
-    coincidentPoints.geometry = new THREE.BufferGeometry().setAttribute(
-      'position',
-      new THREE.Float32BufferAttribute(
-        coincidentVertices.flatMap(diagnostic => diagnostic.point),
-        3,
-      ),
+    setMarkerPoints(
+      coincidentPoints,
+      coincidentVertices.map(diagnostic => diagnostic.point),
     );
-    refreshJunctionVisibility();
   }
 
   function pickDiagnostic<T>(items: readonly T[], pointOf: (item: T) => V3): T | null {
@@ -251,18 +235,19 @@ export function createEdgeLayer(stage: Stage) {
   }
 
   function pickEdgeCrossing(): EdgeCrossing | null {
-    if (!diagnosticsVisible || armed || !edgeCrossings.length) return null;
+    if (!diagnostics.visible || armed || !edgeCrossings.length) return null;
     return pickDiagnostic(edgeCrossings, crossing => crossing.point);
   }
 
   function pickCoincidentVertices(): CoincidentVertices | null {
-    if (!diagnosticsVisible || armed || !coincidentVertices.length) return null;
+    if (!diagnostics.visible || armed || !coincidentVertices.length) return null;
     return pickDiagnostic(coincidentVertices, diagnostic => diagnostic.point);
   }
 
-  function setDiagnosticsVisible(on: boolean) {
-    diagnosticsVisible = on;
-    refreshJunctionVisibility();
+  function clearDiagnostics() {
+    setTJunctions([]);
+    setEdgeCrossings([]);
+    setCoincidentVertices([]);
   }
 
   function refreshLine(end: V3 | null) {
@@ -291,7 +276,6 @@ export function createEdgeLayer(stage: Stage) {
       hoverDot.visible = false;
       line.visible = false;
     }
-    refreshJunctionVisibility();
   }
 
   function setStart(from: V3 | null) {
@@ -344,7 +328,13 @@ export function createEdgeLayer(stage: Stage) {
     setCoincidentVertices,
     pickEdgeCrossing,
     pickCoincidentVertices,
-    setDiagnosticsVisible,
+    clearDiagnostics,
+    get diagnosticsVisible() {
+      return diagnostics.visible;
+    },
+    set diagnosticsVisible(on: boolean) {
+      diagnostics.visible = on;
+    },
   };
 }
 
