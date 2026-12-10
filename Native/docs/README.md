@@ -29,6 +29,7 @@ build-specific evidence and limits. [Release notes](../releases/) collect versio
 - [SSX On Tour PS2 import](ontour-import.md)
 - [1080 Avalanche course import](avalanche-import.md)
 - [Jonny Moseley Mad Trix import](madtrix-import.md)
+- [Sled Storm course import](sled-storm-import.md)
 - [Disc course titles](course-titles.md)
 - [Import sessions and converted music](import-cache.md)
 - [ISO import performance](import-performance.md)

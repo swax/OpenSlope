@@ -76,6 +76,33 @@ internal static class Commands
                     ],
                 },
 
+                new CliCommand("disc-list",
+                    "List courses with the shared OpenSlope disc importer",
+                    """
+                    Lists course IDs from a supported game image, including the USA PS2 Sled Storm BIN.
+                    Place openslope_import beside Snowknife or on PATH, or set OPENSLOPE_IMPORT to its path.
+                    """,
+                    DiscImportService.List)
+                {
+                    Params = [new("<image>", "A local game disc or ROM image supported by OpenSlope.")],
+                },
+
+                new CliCommand("disc-import",
+                    "Import a course with the shared OpenSlope disc importer",
+                    """
+                    Writes a portable map for OpenSlope and Slopesmith. Use disc-list to find the course ID.
+                    Place openslope_import beside Snowknife or on PATH, or set OPENSLOPE_IMPORT to its path.
+                    """,
+                    DiscImportService.Import)
+                {
+                    Params =
+                    [
+                        new("<image>", "A local game disc or ROM image supported by OpenSlope."),
+                        new("<course>", "The course ID shown by disc-list."),
+                        new("<mapsFolder>", "Parent directory for the new map folder."),
+                    ],
+                },
+
                 new CliCommand("world",
                     "Refresh a map's World.json from the disc",
                     """

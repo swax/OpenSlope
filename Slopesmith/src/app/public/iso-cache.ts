@@ -20,11 +20,13 @@ export const isoCourseCacheVersion = (course: string): number =>
         ? 4
         : /^MADTRIX_/i.test(course)
           ? 9
-          : /^SSXOT_/i.test(course)
-            ? 14
-            : /^SSX_/i.test(course)
-              ? 3
-              : ISO_CACHE_VERSION;
+            : /^SLEDSTORM_/i.test(course)
+              ? 4
+              : /^SSXOT_/i.test(course)
+                ? 14
+                : /^SSX_/i.test(course)
+                  ? 3
+                  : ISO_CACHE_VERSION;
 interface CachedFile {
   key: string;
   course: string;
@@ -81,7 +83,7 @@ function cachedSoundFile(db: IDBDatabase, course: string): Promise<CachedFile | 
 }
 /** Only Tricky's executable collision routing can currently repair older caches. */
 export const supportsCollisionSoundUpdate = (course: string): boolean =>
-  !/^(SSXGBA_|SSX_|SSX3B?_|SSXOT_|AVALANCHE_|MADTRIX_)/i.test(course);
+  !/^(SSXGBA_|SSX_|SSX3B?_|SSXOT_|AVALANCHE_|MADTRIX_|SLEDSTORM_)/i.test(course);
 
 export async function needsCollisionSoundUpdate(courses: string[]): Promise<boolean> {
   const db = await openIsoCache();

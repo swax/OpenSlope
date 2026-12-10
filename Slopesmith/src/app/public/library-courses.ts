@@ -23,6 +23,7 @@ const referenceGames: Partial<Record<string, LibraryReferenceGroup>> = {
   'ssx-on-tour': 'ontour',
   '1080-avalanche': 'avalanche',
   'jonny-moseley-mad-trix': 'madtrix',
+  'sled-storm': 'sled-storm',
 };
 
 export function libraryGroupName(group: LibraryReferenceGroup): string {

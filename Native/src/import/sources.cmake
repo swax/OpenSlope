@@ -47,6 +47,11 @@ target_sources(openslope_core PRIVATE
   src/import/madtrix/props.cpp
   src/import/madtrix/titles.cpp
 
+  # Sled Storm USA (PS2).
+  src/import/sled_storm/importer.cpp
+  src/import/sled_storm/object.cpp
+  src/import/sled_storm/visuals.cpp
+
   # SSX family registration and per-game conversion.
   src/import/ssx/importer.cpp
   src/import/ssx/original/course.cpp

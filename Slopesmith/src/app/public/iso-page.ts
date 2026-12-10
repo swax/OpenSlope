@@ -122,7 +122,7 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
   label.htmlFor = input.id;
   label.prepend(publicGlyph('disc'));
   label.title =
-    'SSX PS2 games, SSX Tricky GBA, Jonny Moseley Mad Trix USA PS2 or 1080° Avalanche USA · Choose ISO, BIN, GCM, RVZ or GBA · Files stay on this device';
+    'SSX PS2 games, SSX Tricky GBA, Jonny Moseley Mad Trix USA PS2, Sled Storm USA PS2 or 1080° Avalanche USA · Choose ISO, BIN, GCM, RVZ or GBA · Files stay on this device';
   const count = element('span', 'public-cache');
   const totalLoaded = element('strong', '');
   count.append(element('span', '', 'Maps across all games'), totalLoaded);

@@ -34,6 +34,7 @@ Choose the workflow you need:
 | Build a Slopesmith `.snowknife.zip` into a custom ISO or mod ZIP | [Repack guide](REPACK.md) — accepts the download directly |
 | Import a disc course for Slopesmith | [Browser-play guide](docs/browser-play.md) — no glTF conversion needed |
 | Import the SSX 3 mountain | [SSX 3 guide](docs/ssx3-import.md) |
+| Import a Sled Storm course | Use `disc-list` and `disc-import` with the shared OpenSlope reader |
 | Bring a portable map into Blender or Unity | Convert it with `gltf`, as shown below |
 
 With Snowknife on `PATH`, run this from the OpenSlope repository root for an existing
@@ -55,7 +56,17 @@ snowknife help repack
 snowknife help import
 ```
 
-The CLI's grouped index and help pages are the command reference.
+Put `openslope_import` beside Snowknife or on `PATH`, or set `OPENSLOPE_IMPORT` to
+its path. Run these commands to list the courses and import Cedar Canyon from
+the USA PS2 Sled Storm BIN.
+
+```powershell
+snowknife disc-list 'discs/Sled Storm (USA).bin'
+snowknife disc-import 'discs/Sled Storm (USA).bin' SLEDSTORM_TRACK01 Maps
+```
+
+The CLI's grouped index and help pages are the command reference. See the
+[Sled Storm import guide](../Native/docs/sled-storm-import.md) for the supported course assets.
 
 ## Documentation
 

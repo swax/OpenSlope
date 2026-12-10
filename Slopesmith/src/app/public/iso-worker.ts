@@ -79,7 +79,7 @@ async function handle({ data }: MessageEvent<{ file: File; courses: string[]; op
   try {
     const { file, courses, operation } = data;
     if (!module) {
-      const assetUrl = (name: string) => new URL(`/iso-importer/${name}?v=49`, self.location.origin).href;
+      const assetUrl = (name: string) => new URL(`/iso-importer/${name}?v=53`, self.location.origin).href;
       const runtime = (await import(/* @vite-ignore */ assetUrl('openslope_browser_import.js'))) as {
         default(options: { locateFile: (name: string) => string }): Promise<Importer>;
       };
@@ -91,7 +91,7 @@ async function handle({ data }: MessageEvent<{ file: File; courses: string[]; op
       const scanned = JSON.parse(runtime.ccall('browser_courses', 'string', [], [])) as Available;
       if (scanned.error) throw new Error(scanned.error);
       if (!scanned.courses?.length)
-        throw new Error('No supported SSX, 1080° Avalanche or Mad Trix courses were found.');
+        throw new Error('No supported courses were found on this image.');
       available = scanned;
     }
     if (operation === 'scan') {

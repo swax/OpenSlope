@@ -10,6 +10,7 @@ export const ISO_GAMES = [
   { id: 'ontour', name: 'SSX On Tour', system: 'PS2', support: 'Preliminary support' },
   { id: 'avalanche', name: '1080° Avalanche', system: 'GameCube', support: '25 course layouts · Preliminary support' },
   { id: 'madtrix', name: 'Jonny Moseley Mad Trix', system: 'PS2', support: '11 courses · Preliminary support' },
+  { id: 'sled-storm', name: 'Sled Storm', system: 'PS2', support: '7 courses · Textures, scenery and sky' },
 ] as const;
 
 export type IsoGame = (typeof ISO_GAMES)[number]['id'];
@@ -24,6 +25,7 @@ export interface SavedIsoDisc {
 export function isoGameForCourse(course: string): IsoGame {
   if (/^SSXGBA_/i.test(course)) return 'tricky-gba';
   if (/^MADTRIX_/i.test(course)) return 'madtrix';
+  if (/^SLEDSTORM_/i.test(course)) return 'sled-storm';
   if (/^AVALANCHE_/i.test(course)) return 'avalanche';
   if (/^SSX_/i.test(course)) return 'ssx';
   if (/^SSX3B_/i.test(course)) return 'ssx3-beta';

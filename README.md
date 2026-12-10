@@ -54,6 +54,7 @@ maps from other snowboarding games to learn more about how to build our own maps
 | [SSX On Tour](Native/docs/ontour-import.md) | Preliminary |
 | [1080° Avalanche](Native/docs/avalanche-import.md) | Preliminary |
 | [Jonny Moseley Mad Trix](Native/docs/madtrix-import.md) | Preliminary |
+| [Sled Storm (USA, PS2)](Native/docs/sled-storm-import.md) | Textured terrain, static scenery, sky and horizon |
 
 ## Create and collaborate
 

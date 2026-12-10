@@ -23,6 +23,7 @@ All disc import implementation lives under [`src/import`](../src/import).
 | `shared.hpp`, `png.cpp`, `strings.hpp` | Checked binary reads, decoded images, PNG output and common name handling. |
 | `avalanche/` | Avalanche identification, course catalogue, LVL/GEO/COL/MTL/LIG/TPL conversion and prop separation. |
 | `madtrix/` | Mad Trix identity, manifest catalogue, curved terrain/sky, TEX1/PAL1 images and adapted starts. |
+| `sled_storm/` | USA PS2 Sled Storm VIV catalogue, compiled terrain and scenery, embedded textures, sky and route-based starts. |
 | `ssx_gba/` | SSX Tricky GBA catalogue, textured mesh reconstruction, collision, grind caps, horizon and audio. |
 | `ssx/original/` | Original SSX course conversion. |
 | `ssx/tricky/` | Tricky course conversion and its PBD admission checks. |

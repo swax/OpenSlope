@@ -17,6 +17,7 @@ const GAME_LABELS: Readonly<Record<string, string>> = {
   'ssx-on-tour': 'SSX On Tour',
   '1080-avalanche': '1080° Avalanche',
   'jonny-moseley-mad-trix': 'Jonny Moseley Mad Trix',
+  'sled-storm': 'Sled Storm',
   unknown: 'Unknown',
 };
 
@@ -56,6 +57,7 @@ export function mapGame(source: { name: string; game?: string; course?: string; 
     if (name.startsWith('TRICKY_')) return 'ssx-tricky';
     if (name.startsWith('AVALANCHE_')) return '1080-avalanche';
     if (name.startsWith('MADTRIX_')) return 'jonny-moseley-mad-trix';
+    if (name.startsWith('SLEDSTORM_')) return 'sled-storm';
     if (TRICKY_COURSES.has(name)) return 'ssx-tricky';
   }
   return 'unknown';
@@ -97,6 +99,7 @@ const GAME_NAME_QUALIFIERS: Readonly<Record<string, readonly string[]>> = {
   'ssx-on-tour': ['SSX On Tour', 'On Tour'],
   '1080-avalanche': ['1080° Avalanche', '1080 Avalanche'],
   'jonny-moseley-mad-trix': ['Jonny Moseley Mad Trix', 'Mad Trix'],
+  'sled-storm': ['Sled Storm'],
 };
 
 /** Use only when the game is already shown. Preserve layout/variant qualifiers and authored map names. */

@@ -44,6 +44,13 @@ const DISC_COURSES: Readonly<Record<string, string>> = {
   MADTRIX_TH_TAHOE: 'Tahoe (Mad Trix)',
   MADTRIX_TR_TRAINING: 'Training (Mad Trix)',
   MADTRIX_VA_VALDEZ_ALASKA: 'Valdez Alaska (Mad Trix)',
+  SLEDSTORM_TRACK01: 'Cedar Canyon',
+  SLEDSTORM_TRACK02: 'Polarfest',
+  SLEDSTORM_TRACK03: 'Bermuda Berg',
+  SLEDSTORM_TRACK04: 'Beast from the East',
+  SLEDSTORM_TRACK05: 'Rumble Ridge',
+  SLEDSTORM_TRACK06: 'Twinn Peaks',
+  SLEDSTORM_TRACK07: 'Black Diamond',
   // USA menu category/title table, indexed by source family/layout. [Trailmap: 600-course-names]
   AVALANCHE_CRS00_00: 'Half-Pipe',
   AVALANCHE_CRS00_03: "Sid's Night Midi",
@@ -168,7 +175,8 @@ const trickySlot = (slot: string): string | undefined => {
 };
 export function canonicalDiscCourse(course: string): string {
   const slot = course.toUpperCase();
-  return /^[A-Z0-9_-]+$/.test(slot) && !/^(SSXGBA_|TRICKY_|SSX_|SSX3B?_|SSXOT_|AVALANCHE_|MADTRIX_)/.test(slot)
+  return /^[A-Z0-9_-]+$/.test(slot) &&
+    !/^(SSXGBA_|TRICKY_|SSX_|SSX3B?_|SSXOT_|AVALANCHE_|MADTRIX_|SLEDSTORM_)/.test(slot)
     ? `TRICKY_${slot}`
     : course;
 }
