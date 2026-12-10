@@ -8,7 +8,9 @@ import struct
 import subprocess
 import sys
 import tempfile
+import wave
 
+from audio_container_test import bank, patch, stream
 from audio_import_test import disc
 from import_test import refpack
 from madtrix_import_test import raw_bin
@@ -198,8 +200,55 @@ def track(malformed=False):
     }
 
 
-def sled_disc(malformed=False, recognized=True, raw=True):
-    files = {'LEVEL1.VIV': level_archive(track(malformed))}
+def audio_fixture():
+    def abk(resident, loop=0):
+        streamed = loop != 0
+        header = bytearray(68 if streamed else 56)
+        header[:4] = b'AB\x08\0'
+        struct.pack_into('<I', header, 4, len(header) + len(resident))
+        struct.pack_into('<H', header, 26, streamed)
+        if resident:
+            struct.pack_into('<2I', header, 28, len(header), len(resident))
+        if streamed:
+            struct.pack_into('<4I', header, 52, 56, 0x010001f4, 0, loop)
+        return header + resident
+
+    def chunk(kind, data=b''):
+        return kind + struct.pack('<I', len(data) + 8) + data
+
+    # Each rear channel supplies a distinct component of the stereo fold-down.
+    frames = [bytes(4) + bytes((12, value)) + bytes(13) for value in (0x31, 0x42, 0x75, 0x26)]
+    quad = (chunk(b'SCHl', b'PT\x05\0' + patch(0x82, 4) + patch(0x84, 8000) + patch(0xa0, 10) + b'\xff')
+            + chunk(b'SCDl', struct.pack('<5I', 28, 0, 19, 38, 57) + b''.join(frames)) + chunk(b'SCEl'))
+
+    graph = bytearray(120)
+    graph[:6] = b'xDFP\x03\x02'
+    struct.pack_into('<5BH', graph, 13, 2, 1, 0, 0, 0, 3)
+    struct.pack_into('<3H', graph, 36, 11, 15, 19)
+    for offset, sample, channel, next_node in [(44, 0, 0, 1), (60, 1, 0, 1), (76, 2, 1, 2)]:
+        struct.pack_into('<hBBIIbbh', graph, offset, sample, channel, 0, 0, 1 << 24, 0, 127, next_node)
+    struct.pack_into('<7I', graph, 92, 24, 26, 28, 0, 4, 0, 1)
+    cue = bytearray(bank())
+    struct.pack_into('<H', cue, 6, 1)
+    wind = stream()
+    return {
+        'MUSIC/TUNE1.MPF': graph, 'MUSIC/TUNE1M.MUS': wind, 'MUSIC/TUNE1O.MUS': cue,
+        'STREAM/WIND1.AST': wind + wind, 'STREAM/SFX01.AST': quad + quad,
+    }, {
+        '../audio/wind1.abk': abk(b'', len(wind)),
+        '../audio/sfx01.abk': abk(bank(), len(quad)),
+    }
+
+
+def sled_disc(malformed=False, recognized=True, raw=True, bad_audio=False):
+    files, banks = audio_fixture()
+    members = track(malformed)
+    route = members[PREFIX + '.dat']
+    struct.pack_into('<4I', route, 72, 1, len(route), 0, len(route) + 36)
+    route.extend(struct.pack('<3fII16s', 1, 2, -3, 2, 80, b'water1'))
+    files['LEVEL1.VIV'] = level_archive(members | banks)
+    if bad_audio:
+        files['STREAM/WIND1.AST'] = files['STREAM/WIND1.AST'][:20]
     if recognized:
         files[BOOT] = b'fixture'
     image = disc(files)
@@ -272,12 +321,33 @@ def main():
         assert manifest['DisplayName'] == 'Cedar Canyon'
         assert (manifest['SceneryTriangles'], manifest['SkyTriangles']) == (3, 2)
         assert (manifest['SceneryCollisionTriangles'], manifest['AnimatedSceneryPlacements']) == (2, 1)
+        audio = course / 'Audio'
+        assert manifest['MusicSongs'] == 1 and 'Audio' in manifest['Outputs']
+        sound_index = json.loads((audio / 'SoundIndex.json').read_text())
+        assert sound_index['Level'] == COURSE and sound_index['RidingFallback'] == 'ssx-tricky'
+        assert sound_index['Banks'] == {} and sound_index['CollisionEvents'] == {}
+        assert json.loads((audio / 'Music/playlist.json').read_text()) == ['TUNE1']
+        graph = json.loads((audio / 'Music/TUNE1/graph.json').read_text())
+        assert graph['Tracks'] == 2 and graph['Nodes'][2]['Sample'] == 2
+        with wave.open(str(audio / 'Music/TUNE1/chunk_001.wav')) as clip:
+            assert struct.unpack('<3h', clip.readframes(3)) == (0, 32512, -32768)
+        environment = json.loads((audio / 'Environment.json').read_text())['Bed']
+        assert environment['Clip'] == 'Audio/SFX/WIND1/000.wav'
+        assert (audio / 'SFX/WIND1/000.loop.wav').is_file()
+        with wave.open(str(audio / 'SFX/SFX01_STREAM/000.wav')) as clip:
+            assert clip.getnchannels() == 2 and struct.unpack('<4h', clip.readframes(2)) == (5, 3, 3, 4)
+        assert (audio / 'SFX/SFX01/000.loop.wav').is_file()
+        sounds = json.loads((audio / 'SledStormAudio.json').read_text())
+        assert sounds['Placements'] == [dict(Name='water1', Position=[100, 300, 200], Type=2, Parameter=80)]
 
         source.write_bytes(sled_disc(malformed=True))
         failed_output = root / 'failed'
         result = subprocess.run([importer, 'extract', source, COURSE, failed_output], capture_output=True, text=True)
         assert result.returncode and 'Invalid Sled Storm terrain color packet' in result.stderr
         assert not list(failed_output.iterdir())
+        source.write_bytes(sled_disc(bad_audio=True))
+        result = subprocess.run([importer, 'extract', source, COURSE, failed_output], capture_output=True, text=True)
+        assert result.returncode and not list(failed_output.iterdir())
         source.write_bytes(sled_disc(recognized=False))
         assert subprocess.run([importer, 'list', source], capture_output=True).returncode
 

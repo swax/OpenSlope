@@ -83,12 +83,12 @@ void validate(const MusicGraph& g) {
 }
 } // namespace
 
-MusicGraph MusicGraph::decode(std::span<const std::uint8_t> source) {
+MusicGraph MusicGraph::decode(std::span<const std::uint8_t> source, unsigned revision) {
     // [Trailmap: 270-header, 270-node, 270-link, 270-tail] Every pointer is
     // in four-byte units. Variable lists are bounded by the next list or track.
     Bytes b{source};
     b.range(0, 36);
-    if (b.text(0, 4) != "xDFP" || b.le(4, 1) != 3 || b.le(5, 1) != 1)
+    if (b.text(0, 4) != "xDFP" || b.le(4, 1) != 3 || b.le(5, 1) != revision || (revision != 1 && revision != 2))
         throw std::runtime_error("Unsupported music graph signature/version");
     MusicGraph g;
     g.tracks = b.le(13, 1);

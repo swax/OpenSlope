@@ -3,6 +3,7 @@ import { readCachedAudio, readCachedCourse, readCachedCourseFile } from './iso-c
 import type { CollisionSoundIndex } from '../../core/effects/collision-sound';
 import type { ReferenceMusicGraph, ReferenceMusicIndex, ReferenceMusicSummary } from '../../core/reference/music';
 import { BOARD_BANK, BOOST_BANK } from '../../core/audio/board-sound';
+import { validEnvironmentDocument, type EnvironmentAudioDocument } from '../../core/audio/environment';
 import { legacyTrickyMapName } from '../../core/reference/map-source';
 import { mapSourceRequest } from '../net/map-source';
 import { compareBoardAudioSources, missingSnowLoopSources } from '../../core/audio/board-sources';
@@ -95,7 +96,14 @@ export async function localMapData(courses: string[], aliases: Record<string, st
       }
       if (intro) break;
     }
-    musicIndexes.set(level, { level, songs, intro, environment: null });
+    const environmentFile = files.get('audio/environment.json');
+    const environment = environmentFile ? (JSON.parse(await environmentFile.text()) as EnvironmentAudioDocument) : null;
+    musicIndexes.set(level, {
+      level,
+      songs,
+      intro,
+      environment: validEnvironmentDocument(environment) ? environment.Bed : null,
+    });
   }
   const ridingBank = (course: string, bank: string) =>
     soundIndexes.get(course.toLowerCase())?.Banks[bank === BOARD_BANK ? '1' : '0'] ?? bank;
@@ -199,13 +207,14 @@ export async function localMapData(courses: string[], aliases: Record<string, st
     }
     if (url.pathname === '/api/effect-sound') {
       const bank = q.get('bank') || 'course';
-      const files = all.get(level.toLowerCase());
       const actualBank = bank === 'course' ? soundIndexes.get(level.toLowerCase())?.Banks['2']
         : bank === 'crowd' ? soundIndexes.get(level.toLowerCase())?.Banks['3'] : bank;
-      const suffix = `/${(q.get('slot') ?? '0').padStart(3, '0')}.wav`;
-      const sound = [...(files?.keys() ?? [])].find(path => path.startsWith('audio/sfx/') && path.endsWith(suffix)
-        && path.split('/')[2] === actualBank?.toLowerCase());
-      return sound ? fileUrl(`${level}/${sound}`) : 'data:audio/wav;base64,';
+      if (!actualBank || !/^[a-z0-9_-]+$/i.test(actualBank)) return 'data:audio/wav;base64,';
+      const slot = (q.get('slot') ?? '0').padStart(3, '0');
+      if (!/^\d{3}$/.test(slot)) return 'data:audio/wav;base64,';
+      const clip = `${level}/Audio/SFX/${actualBank}/${slot}`;
+      if (q.get('loop') === '1' && blob(`${clip}.loop.wav`)) return fileUrl(`${clip}.loop.wav`);
+      return blob(`${clip}.wav`) ? fileUrl(`${clip}.wav`) : 'data:audio/wav;base64,';
     }
     // Missing optional disc channels remain local too; a guest never falls back to server retail bytes.
     if (url.pathname === '/api/board-sound' || url.pathname === '/api/environment-sound') {

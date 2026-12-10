@@ -27,7 +27,7 @@ struct MusicGraph {
     std::vector<std::uint8_t> event_table;
     std::vector<std::uint32_t> routers, variable_offsets;
     std::vector<std::vector<std::array<int, 2>>> variables;
-    static MusicGraph decode(std::span<const std::uint8_t> source);
+    static MusicGraph decode(std::span<const std::uint8_t> source, unsigned revision = 1);
     static MusicGraph load(const std::filesystem::path& path);
     void save(const std::filesystem::path& path, const std::string& name, double bpm = 120, double volume = 1) const;
 };

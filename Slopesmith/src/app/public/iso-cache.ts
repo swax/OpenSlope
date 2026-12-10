@@ -21,7 +21,7 @@ export const isoCourseCacheVersion = (course: string): number =>
         : /^MADTRIX_/i.test(course)
           ? 9
             : /^SLEDSTORM_/i.test(course)
-              ? 6
+              ? 8
               : /^SSXOT_/i.test(course)
                 ? 14
                 : /^SSX_/i.test(course)

@@ -35,6 +35,24 @@ Twinn Peaks uses the original `CIRA` texture found in Bermuda Berg's bank.
 Polarfest's `TOWN` and `COCB` references use `SNOW` and `COGU` from
 Polarfest's own bank. The two substitutions appear in `Import.json`.
 
+Each course imports one of the seven original race cues using OpenSlope's
+map-index assignment. The `MUSIC/TUNE*.MPF` graph retains the source nodes and
+links. The companion `M.MUS` chunks and segmented `O.MUS` overdub become WAVs
+in `Audio/Music`. The players use their existing race-music scheduler.
+
+The level's ABK banks supply resident effects, engine samples, and stream
+offsets for the wind, crowd, and course effects. The importer preserves the
+bank slots and loop files in `Audio/SFX`; it mixes four-channel crowd streams
+to stereo for playback. Courses with a wind bank use its loop as the off-board
+environment bed. `Audio/SledStormAudio.json` records the bank sources and the
+course's original sound marker names and positions. The marker-to-event
+bindings, engine mixing, overdub scheduling, speech, and menu and fly-in music
+are still pending.
+
+Board glides, carves, jumps, landings, grinds, and boost use the shared SSX Tricky
+banks when available. Native OpenSlope can use banks in the same Maps library.
+Slopesmith can use a local Tricky course as a donor for a browser-imported ride.
+
 Reimport the course to refresh Slopesmith's local cache. For a native import, use
 a fresh output folder.
 

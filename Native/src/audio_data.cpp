@@ -30,7 +30,7 @@ std::map<unsigned, std::uint32_t> patches(Bytes b, std::size_t& p) {
     throw std::runtime_error("Unterminated audio patch table");
 }
 
-PcmClip format(const std::map<unsigned, std::uint32_t>& fields) {
+PcmClip format(const std::map<unsigned, std::uint32_t>& fields, unsigned max_channels = 2) {
     const auto field = [&](unsigned tag, unsigned fallback) {
         const auto i = fields.find(tag);
         return i == fields.end() ? fallback : i->second;
@@ -39,7 +39,8 @@ PcmClip format(const std::map<unsigned, std::uint32_t>& fields) {
     clip.rate = field(0x84, 22050);
     clip.channels = field(0x82, 1);
     clip.priority = field(6, 90);
-    if (clip.rate < 8000 || clip.rate > 192000 || clip.channels < 1 || clip.channels > 2 || clip.priority > 255)
+    if (clip.rate < 8000 || clip.rate > 192000 || clip.channels < 1 || clip.channels > max_channels ||
+        clip.priority > 255)
         throw std::runtime_error("Unsupported audio channel/rate/priority");
     return clip;
 }
@@ -168,7 +169,7 @@ void write_audio_bank(const std::filesystem::path& output, const AudioBank& bank
         throw std::runtime_error("Cannot write audio bank metadata");
 }
 
-AudioStream decode_audio_stream(std::span<const std::uint8_t> source, std::size_t offset) {
+AudioStream decode_audio_stream(std::span<const std::uint8_t> source, std::size_t offset, AudioStreamMix mix) {
     // [Trailmap: 260-schl-chunks, 260-pt, 260-scdl-eaxa] Histories are
     // channel-local and continue across the independently addressed blocks.
     Bytes b{source};
@@ -191,8 +192,14 @@ AudioStream decode_audio_stream(std::span<const std::uint8_t> source, std::size_
                                       field(6, 90));
     }
     AudioStream result;
-    result.clip = format(fields);
-    std::array<AdpcmState, 2> histories;
+    result.clip = format(fields, mix == AudioStreamMix::Stereo && codec == 10 ? 4 : 2);
+    const auto channels = result.clip.channels;
+    if (channels == 3)
+        throw std::runtime_error("Unsupported three-channel audio layout");
+    const bool quad = channels == 4;
+    if (quad)
+        result.clip.channels = 2;
+    std::array<AdpcmState, 4> histories;
     std::size_t p = offset + header_size, blocks = 0;
     std::optional<unsigned> expected;
     while (p < source.size()) {
@@ -218,19 +225,26 @@ AudioStream decode_audio_stream(std::span<const std::uint8_t> source, std::size_
                 throw std::runtime_error("Too many stream blocks");
         }
         if (kind == "SCDl") {
-            if (++blocks > 100000 || size < 12 + result.clip.channels * 4)
+            if (++blocks > 100000 || size < 12 + channels * 4)
                 throw std::runtime_error("Invalid audio data block");
             const auto count = b.le(p + 8);
-            const auto base = p + 12 + result.clip.channels * 4;
-            std::array<std::vector<std::int16_t>, 2> channels;
-            for (unsigned c = 0; c < result.clip.channels; ++c) {
+            const auto base = 12 + channels * 4;
+            std::array<std::vector<std::int16_t>, 2> stereo;
+            for (unsigned c = 0; c < channels; ++c) {
                 const auto relative = b.le(p + 12 + c * 4);
-                const auto begin = base + relative + (codec == 10 ? 4 : 0);
-                if (begin > p + size)
+                const auto begin = std::uint64_t(base) + relative + (codec == 10 ? 4 : 0);
+                if (begin > size)
                     throw std::runtime_error("Stream channel offset exceeds its block");
-                channels[c] = decode_audio_frames(source.subspan(begin, p + size - begin), codec, count, histories[c]);
+                auto decoded = decode_audio_frames(source.subspan(p + begin, size - begin), codec, count, histories[c]);
+                if (c < 2)
+                    stereo[c] = std::move(decoded);
+                else {
+                    // Fold the rear left/right channels into their respective front channels.
+                    for (std::size_t i = 0; i < decoded.size(); ++i)
+                        stereo[c - 2][i] = std::int16_t((int(stereo[c - 2][i]) + decoded[i]) / 2);
+                }
             }
-            interleave(result.clip, channels);
+            interleave(result.clip, stereo);
         } else if (kind != "SCCl" && kind != "SCLl")
             throw std::runtime_error("Unsupported streamed audio chunk");
         p += size;

@@ -1,4 +1,5 @@
 #include "importer.hpp"
+#include "audio.hpp"
 #include "import/containers/disc.hpp"
 #include "import/strings.hpp"
 #include "openslope/appearance.hpp"
@@ -67,6 +68,7 @@ std::vector<DiscCourse> courses(const DiscInput& disc, const ImportCancel& cance
 struct TrackFiles {
     std::vector<std::uint8_t> geometry, symbols, route, sky, horizon, collision, fog;
     SceneryModels scenery_models;
+    SoundBanks sound_banks;
 };
 
 TrackFiles track_files(const DiscInput& disc, const Course& course, const ImportCancel& cancel, bool art_only = false) {
@@ -79,8 +81,9 @@ TrackFiles track_files(const DiscInput& disc, const Course& course, const Import
     const auto prefix = "../ART/TRACKS/" + course.track + "/" + course.track;
     const auto script_prefix = "../ART/TRACKS/" + course.track + "/SCRIPTS/";
     const auto model_prefix = "../ART/TRACKS/" + course.track + "/MODELS/";
+    constexpr std::string_view sound_prefix = "../AUDIO/";
     TrackFiles files;
-    std::size_t scenery_bytes = 0;
+    std::size_t scenery_bytes = 0, sound_bytes = 0;
     std::size_t p = 6;
     for (unsigned i = 0, count = bytes.be(4, 2); i < count; ++i) {
         check_cancel(cancel);
@@ -96,6 +99,7 @@ TrackFiles track_files(const DiscInput& disc, const Course& course, const Import
         // VIV names are literal labels. Read the selected members in place.
         auto* file = name == prefix + ".ORD" ? &files.geometry : name == prefix + ".ORL" ? &files.symbols : nullptr;
         const bool scenery_model = !art_only && name.starts_with(model_prefix) && name.ends_with(".CMO");
+        const bool sound_bank = !art_only && name.starts_with(sound_prefix) && name.ends_with(".ABK");
         if (!file && !art_only) {
             if (scenery_model) {
                 const auto model = name.substr(model_prefix.size(), name.size() - model_prefix.size() - 4);
@@ -107,6 +111,14 @@ TrackFiles track_files(const DiscInput& disc, const Course& course, const Import
                 if (files.scenery_models.contains(model))
                     continue;
                 file = &files.scenery_models[model];
+            } else if (sound_bank) {
+                const auto bank = name.substr(sound_prefix.size(), name.size() - sound_prefix.size() - 4);
+                require(
+                    !bank.empty() && bank.size() <= 24 && files.sound_banks.size() < 32 &&
+                        std::ranges::all_of(
+                            bank, [](char c) { return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }),
+                    "Invalid Sled Storm audio bank name");
+                file = &files.sound_banks[bank];
             } else
                 file = name == prefix + ".DAT"                  ? &files.route
                        : name == prefix + "_SKY.CMO"            ? &files.sky
@@ -124,6 +136,10 @@ TrackFiles track_files(const DiscInput& disc, const Course& course, const Import
         if (scenery_model) {
             scenery_bytes += file->size();
             require(scenery_bytes <= 32 * 1024 * 1024, "Sled Storm scenery models exceed their size limit");
+        }
+        if (sound_bank) {
+            sound_bytes += file->size();
+            require(sound_bytes <= 8 * 1024 * 1024, "Sled Storm audio banks exceed their size limit");
         }
     }
     require(!files.geometry.empty() && !files.symbols.empty() &&
@@ -442,14 +458,17 @@ void extract(const DiscInput& disc, const std::string& id, const std::filesystem
     const auto terrain = Terrain::load(output);
     write_route(Bytes{files.route}, terrain, output, cancel);
     require(Appearance::load(terrain).missing.empty(), "Sled Storm terrain texture did not load");
+    notify("Converting Sled Storm course sounds");
+    write_sounds(disc, id, files.sound_banks, Bytes{files.route}, output, cancel);
+    const auto music = write_music(disc, id, output, progress, cancel);
     save(output / "Origin.json", {{"Schema", "openslope-origin/v1"},
                                   {"Origin", "retail"},
                                   {"Game", game},
                                   {"Course", id},
                                   {"RetailData", true},
                                   {"Reasons", {"retail-extract"}}});
-    Json outputs = {"AIP.json",    "Instances.json", "Materials.json", "Models.json",
-                    "Origin.json", "Patches.json",   "Textures"};
+    Json outputs = {"AIP.json",    "Audio",       "Instances.json", "Materials.json",
+                    "Models.json", "Origin.json", "Patches.json",   "Textures"};
     if (visuals.scenery_triangles)
         outputs.push_back("Meshes");
     if (visuals.sky_triangles)
@@ -458,24 +477,30 @@ void extract(const DiscInput& disc, const std::string& id, const std::filesystem
         outputs.push_back("Collision");
     if (world)
         outputs.push_back("World.json");
-    save(output / "Import.json",
-         {{"Schema", "openslope-native-import/v1"},
-          {"Game", game},
-          {"Course", id},
-          {"SourcePackage", course->archive.name},
-          {"Complete", false},
-          {"TerrainPatches", terrain.patches().size()},
-          {"Textures", visuals.textures},
-          {"SceneryTriangles", visuals.scenery_triangles},
-          {"SkyTriangles", visuals.sky_triangles},
-          {"SceneryCollisionTriangles", collision_triangles},
-          {"AnimatedSceneryPlacements", visuals.animated_placements},
-          {"UnresolvedMaterialDraws", visuals.unresolved_materials},
-          {"MaterialSubstitutions", visuals.material_substitutions},
-          {"Outputs", outputs},
-          {"Deferred", {"animated-materials", "scenery-transform-clips", "scripted-scenery", "audio", "race-rules"}}});
+    save(output / "Import.json", {{"Schema", "openslope-native-import/v1"},
+                                  {"Game", game},
+                                  {"Course", id},
+                                  {"SourcePackage", course->archive.name},
+                                  {"Complete", false},
+                                  {"TerrainPatches", terrain.patches().size()},
+                                  {"Textures", visuals.textures},
+                                  {"SceneryTriangles", visuals.scenery_triangles},
+                                  {"SkyTriangles", visuals.sky_triangles},
+                                  {"SceneryCollisionTriangles", collision_triangles},
+                                  {"AnimatedSceneryPlacements", visuals.animated_placements},
+                                  {"UnresolvedMaterialDraws", visuals.unresolved_materials},
+                                  {"MaterialSubstitutions", visuals.material_substitutions},
+                                  {"MusicSongs", music},
+                                  {"Outputs", outputs},
+                                  {"Deferred",
+                                   {"animated-materials", "scenery-transform-clips", "scripted-scenery",
+                                    "sound-event-routing", "speech", "menu-and-fly-in-music", "race-rules"}}});
 }
 } // namespace
 
-const GameImporter sled_storm_importer{accepts, courses, extract};
+const GameImporter sled_storm_importer{
+    accepts, courses, extract, nullptr,
+    [](const DiscInput& disc, const std::string& id, const std::filesystem::path& output,
+       const ImportProgress& progress,
+       const ImportCancel& cancel) { write_music(disc, id, output, progress, cancel); }};
 } // namespace openslope::import_detail

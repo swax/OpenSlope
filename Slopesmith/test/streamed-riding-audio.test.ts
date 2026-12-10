@@ -92,6 +92,20 @@ try {
   assert.equal((await readBoardSoundBytes('zboard', 2, false, 'MADTRIX_LV_LAS_VEGAS')).toString(), 'tricky-jump');
   assert.equal((await readBoardSoundBytes('zbxsfx', 120, true, 'MADTRIX_LV_LAS_VEGAS')).toString(), 'tricky-boost');
   assert.equal((await boardSoundSource('zbxsfx', 'MADTRIX_LV_LAS_VEGAS'))?.level, 'GARI');
+  const sled = join(root, 'SLEDSTORM_TRACK03', 'Audio');
+  mkdirSync(sled, { recursive: true });
+  writeFileSync(
+    join(sled, 'SoundIndex.json'),
+    JSON.stringify({
+      Schema: 'openslope-sound-index/v1',
+      Level: 'SLEDSTORM_TRACK03',
+      Banks: {},
+      CollisionEvents: {},
+      RidingFallback: 'ssx-tricky',
+    }),
+  );
+  assert.equal((await readBoardSoundBytes('zboard', 4, true, 'SLEDSTORM_TRACK03')).toString(), 'tricky-glide');
+  assert.equal((await readBoardSoundBytes('zbxsfx', 120, true, 'SLEDSTORM_TRACK03')).toString(), 'tricky-boost');
   await assert.rejects(readBoardSoundBytes('zboard', 2, false, 'SSX3_A'), 'fallback requires explicit map metadata');
   console.log(
     'Common riding audio: map-specific banks, loop/attack selection, case matching and explicit Tricky fallback PASS',

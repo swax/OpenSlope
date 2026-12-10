@@ -21,5 +21,8 @@ struct AudioStream {
     std::size_t end{};
 };
 
-AudioStream decode_audio_stream(std::span<const std::uint8_t> source, std::size_t offset = 0);
+enum class AudioStreamMix { Source, Stereo };
+
+AudioStream decode_audio_stream(std::span<const std::uint8_t> source, std::size_t offset = 0,
+                                AudioStreamMix mix = AudioStreamMix::Source);
 } // namespace openslope
