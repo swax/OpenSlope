@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { CourseDistanceFog } from '../../../core/lighting/god-rays';
 import type { ReferencePropMesh } from './reference-prop-mesh';
 
 /**
@@ -123,6 +124,38 @@ export function createRangeCull(deps: RangeCullDeps) {
   let lastPass = 0;
   let lastPopulation = -1;
   let stats: RangeCullStats = IDLE;
+  let courseFog: CourseDistanceFog | null = null;
+  const courseFogAmount = { value: -1 };
+  const fogMaterials = new WeakSet<THREE.Material>();
+
+  function prepareCourseFog(): void {
+    for (const mesh of [...deps.chunks(), ...deps.propMeshes()]) {
+      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        if (fogMaterials.has(material)) continue;
+        fogMaterials.add(material);
+        const compile = material.onBeforeCompile;
+        const cacheKey = material.customProgramCacheKey();
+        material.onBeforeCompile = function (shader, renderer) {
+          compile.call(this, shader, renderer);
+          shader.uniforms.courseFogAmount = courseFogAmount;
+          shader.vertexShader = `varying vec3 courseFogPosition;\n${shader.vertexShader}`.replace(
+            '#include <fog_vertex>',
+            '#include <fog_vertex>\n#ifdef USE_FOG\ncourseFogPosition = mvPosition.xyz;\n#endif',
+          );
+          shader.fragmentShader =
+            `uniform float courseFogAmount;\nvarying vec3 courseFogPosition;\n${shader.fragmentShader}`.replace(
+              '#include <fog_fragment>',
+              THREE.ShaderChunk.fog_fragment.replace(
+                'smoothstep( fogNear, fogFar, vFogDepth )',
+                'courseFogAmount < 0.0 ? smoothstep( fogNear, fogFar, vFogDepth ) : courseFogAmount * clamp((length(courseFogPosition) - fogNear) / (fogFar - fogNear), 0.0, 1.0)',
+              ),
+            );
+        };
+        material.customProgramCacheKey = () => `${cacheKey}:course-fog`;
+        material.needsUpdate = true;
+      }
+    }
+  }
 
   /** Compare in the object's own frame: one inverse per mesh instead of transforming every cached centre.
    *  The reference root's placement is a translation plus the chirality REFLECTION, and a reflection
@@ -231,6 +264,21 @@ export function createRangeCull(deps: RangeCullDeps) {
     // Mutate an existing Fog rather than replacing it: `scene.fog` appearing or vanishing is part of every
     // fogged material's program key, so a swap recompiles them, while moving near/far is free.
     const fog = deps.scene.fog;
+    courseFogAmount.value = courseFog?.amount ?? -1;
+    if (courseFog) {
+      if (courseFog.amount === 0) {
+        deps.scene.fog = null;
+        return;
+      }
+      const { start, end, color } = courseFog;
+      const colour = new THREE.Color().setRGB(color[0] / 255, color[1] / 255, color[2] / 255, THREE.SRGBColorSpace);
+      if (fog instanceof THREE.Fog) {
+        fog.color.copy(colour);
+        fog.near = start;
+        fog.far = end;
+      } else deps.scene.fog = new THREE.Fog(colour, start, end);
+      return;
+    }
     if (range === null) {
       if (fogHeld && fog instanceof THREE.Fog) {
         fog.near = FOG_OUT_OF_REACH;
@@ -248,6 +296,12 @@ export function createRangeCull(deps: RangeCullDeps) {
   }
 
   return {
+    setCourseFog(next: CourseDistanceFog | null): void {
+      if (courseFog === next) return;
+      courseFog = next;
+      lastPopulation = -1;
+      applyFog();
+    },
     /** Arm the gate at a range in metres, or `null` to turn it off and re-show everything. Idempotent, so
      *  the frame loop can simply assert the range it wants every frame. `holdFog` turns it off but keeps the
      *  fog, pushed out of reach: for a pause inside a session that will want it again (a headset's EDIT,
@@ -279,12 +333,13 @@ export function createRangeCull(deps: RangeCullDeps) {
     /** Re-gate if the viewer has travelled far enough, enough time has passed, or the drawn population
      *  changed under us (a level load or a props rebuild). Cheap enough to call every frame. */
     update(eye: THREE.Vector3): void {
-      if (range === null) return;
       const population = deps.chunks().length * 4096 + deps.propMeshes().length;
       if (population !== lastPopulation) {
         lastPopulation = population;
         dirty = true;
+        if (courseFog?.amount) prepareCourseFog();
       }
+      if (range === null) return;
       const now = performance.now();
       if (
         armed &&

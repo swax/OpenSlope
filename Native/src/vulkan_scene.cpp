@@ -317,7 +317,9 @@ SceneAssets SceneAssets::prepare(Mesh mesh, std::span<const std::size_t> flag_mo
             if (found != appearance.images.end())
                 atlas = &found->second;
         }
-        appearance.images["@celestial-corona"] = celestial_corona(atlas);
+        appearance.images["@celestial-corona"] =
+            data.world.glare_texture.empty() ? celestial_corona(atlas)
+                                             : read_png(data.mesh.map_root / "Textures" / data.world.glare_texture);
     }
     data.world.fit_colours(appearance);
     if (progress)

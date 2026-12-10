@@ -57,7 +57,7 @@ vec3 presentHdr() {
     vec3 c=max(base+bloom*(light.presentation.y/weightSum),vec3(0));
     // Filmic shoulder retains bright-light detail in the display output.
     vec3 mapped=toneMap(c);
-    return transform.options.y!=0?mapped:displayColourOf(mapped);
+    return (transform.options.y&1)!=0?mapped:displayColourOf(mapped);
 }
 float shadowRay(vec3 n,vec3 direction,float distance,uint housing) {
 #ifdef RAY_QUERY
@@ -269,7 +269,7 @@ void main() {
        (mode==14||(mode==15&&dot(worldNormal,worldNormal)>0.00001)))))
         displayColour=displayColourOf(hdrOfOriginal(linearColour(displayColour)));
     if(mode!=7&&(mode<10||mode==14||mode==15||mode==17)&&transform.eyeEnd.w>transform.fogColourStart.w){
-        float fog=clamp((length(worldPosition-transform.eyeEnd.xyz)-transform.fogColourStart.w)/(transform.eyeEnd.w-transform.fogColourStart.w),0.0,1.0);
+        float fog=clamp((length(worldPosition-transform.eyeEnd.xyz)-transform.fogColourStart.w)/(transform.eyeEnd.w-transform.fogColourStart.w),0.0,1.0)*float(transform.options.y>>1)/65535.0;
         if(mode==4&&transform.options.w!=0)alpha*=1.0-fog;
         else if(mode==4||mode==6||mode==9)displayColour*=1.0-fog;
         else if(mode==5)alpha*=1.0-fog;
@@ -279,6 +279,6 @@ void main() {
     displayColour*=transform.presentation.x;
     // Byte-domain terrain blend above; convert only for an sRGB attachment,
     // whose hardware write converts linear output back to display values.
-    if(transform.options.y!=0)displayColour=mix(displayColour/12.92,pow((displayColour+0.055)/1.055,vec3(2.4)),greaterThan(displayColour,vec3(0.04045)));
+    if((transform.options.y&1)!=0)displayColour=mix(displayColour/12.92,pow((displayColour+0.055)/1.055,vec3(2.4)),greaterThan(displayColour,vec3(0.04045)));
     colour=vec4(displayColour,alpha);
 }

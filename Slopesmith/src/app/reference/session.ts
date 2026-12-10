@@ -41,7 +41,12 @@ import {
   type SunRecordCheck,
 } from '../../core/lighting/lightmap';
 import { bakeSunShadow, bakeAO } from '../../core/lighting/occlusion';
-import { DEFAULT_GODRAY_COURSE, normalizeGodRayCourse, type GodRayCourse } from '../../core/lighting/god-rays';
+import {
+  DEFAULT_GODRAY_COURSE,
+  normalizeGodRayCourse,
+  type CourseDistanceFog,
+  type GodRayCourse,
+} from '../../core/lighting/god-rays';
 import type { Viewport } from '../viewport/viewport';
 import { applyViewportSun, terrainSunOptions } from '../viewport/sun-lighting';
 import type { Store } from '../state/store';
@@ -68,7 +73,7 @@ import { createReferenceMusicStudy } from './music-study';
 import { authoredReferenceMesh } from './authored';
 import type { LoadStatus } from '../ui/components/load-status';
 import { godRaysForSkyWorld, type SkyPreviewTarget } from '../sky/preview';
-import { registerReferenceTextureRevisions } from '../net/asset-paths';
+import { registerReferenceTextureRevisions, textureUrl } from '../net/asset-paths';
 import type { PropLoadOptions } from '../props/level-loader';
 import { GameMapSelect } from '../ui/components/game-map-select';
 import { mapDisplayName, mapGame, mapGameLabel } from '../../core/reference/map-game';
@@ -194,6 +199,7 @@ export function createReference(deps: ReferenceDeps) {
   let refStorageKey: string | null = null;
   let refCourse: RefCourse | null = null; // the loaded reference's recovered main course line (SOP/AIP)
   let refGlare: GodRayCourse | null = null; // the loaded reference's own glare, from its World.json
+  let refFlareSprite: string | null = null;
   /** The glare panel's own primitives (lil-gui binds plain values; colours are hex strings). Declared with
    *  the rest of the session state rather than beside its panel code, so an early applyGodRays - a reference
    *  cleared during setup, say - can never read it before its initializer has run. */
@@ -752,6 +758,8 @@ export function createReference(deps: ReferenceDeps) {
     musicStudy.clear(); // ...and no PathFinder graph study
     setupRefSky(null); // ...and no level sky to preview or adopt
     refGlare = null;
+    refFlareSprite = null;
+    viewport.setReferenceFog(null);
     buildReferenceGlarePanel();
     applyGodRays(); // ...and no course sun or stale readout
     rebuildOutliner(); // the reference row falls back to "(none loaded)"
@@ -1380,6 +1388,8 @@ export function createReference(deps: ReferenceDeps) {
       // The level's own glare, straight from its World.json. Shown, not adopted: the ⟶ button in the panel
       // is what copies it onto the document, the same way a level's sky is offered rather than taken.
       refGlare = body.world ? normalizeGodRayCourse(body.world as Partial<GodRayCourse>) : null;
+      refFlareSprite = typeof body.flareTexture === 'string' ? textureUrl(name, body.flareTexture) : null;
+      viewport.setReferenceFog((body.fog as CourseDistanceFog | null) ?? null);
       buildReferenceGlarePanel();
       refLightCheck = null;
       loadStatus.update(statusToken, {
@@ -1972,7 +1982,7 @@ export function createReference(deps: ReferenceDeps) {
             : refGlare
               ? `${loadedLevelName() || 'the loaded level'} — its glare is off`
               : `${loadedLevelName() || 'the loaded level'} — no glare`;
-    viewport.setGodRays(shown);
+    viewport.setGodRays(shown, world === 'reference' ? refFlareSprite : null);
     glareSourceCtl?.updateDisplay();
   }
 

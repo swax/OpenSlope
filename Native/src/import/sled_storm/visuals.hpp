@@ -18,7 +18,8 @@ inline constexpr std::array terrain_rows{0, 2, 4, 6, 8, 7, 5, 3, 1};
 
 struct Visuals {
     std::map<std::size_t, TileMaterial> tiles;
-    std::size_t textures{}, scenery_triangles{}, sky_triangles{}, unresolved_materials{};
+    std::size_t textures{}, scenery_triangles{}, animated_placements{}, sky_triangles{}, unresolved_materials{};
+    std::map<std::string, std::string> material_substitutions;
 };
 
 struct Quantization {
@@ -50,6 +51,10 @@ void require(bool condition, const char* message);
 Vec3 point(Bytes bytes, std::size_t at);
 std::array<double, 3> raw(Vec3 p);
 
-Visuals write_visuals(const TrackObject& track, Bytes sky, Bytes horizon, const std::filesystem::path& output,
-                      const ImportCancel& cancel);
+using SceneryModels = std::map<std::string, std::vector<std::uint8_t>>;
+inline constexpr auto flare_texture = "sled-storm-sun-flare.png";
+Visuals write_visuals(const TrackObject& track, const TrackObject& sky, Bytes horizon, Bytes route,
+                      const SceneryModels& scenery_models, const TrackObject* shared_art, std::string_view course,
+                      const std::filesystem::path& output, const ImportCancel& cancel);
+void write_flare_texture(const TrackObject& sky, const std::filesystem::path& output);
 } // namespace openslope::import_detail::sled_storm

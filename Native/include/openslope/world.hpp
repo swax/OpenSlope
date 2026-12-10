@@ -19,6 +19,7 @@ struct LightingCalibration {
 struct World {
     Props sky;
     Glare glare;
+    std::string glare_texture;
     std::vector<LampGlint> glints;
     std::vector<PointLight> point_lights;
     DirectionalLight directional;
@@ -26,6 +27,8 @@ struct World {
     LightingCalibration calibration;
     std::array<float, 3> sky_colour{.065f, .11f, .18f}, fog_colour{};
     float fog_start{}, fog_end{};
+    float fog_amount = 1;
+    bool explicit_fog_amount = false;
     bool explicit_sky = false, explicit_fog_colour = false;
     static World load(const std::filesystem::path& root);
     void fit_colours(const Appearance& appearance);

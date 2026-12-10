@@ -1859,8 +1859,10 @@ void VulkanRenderer::render(unsigned image, const Matrix& camera, const Matrix& 
     vkCmdBindVertexBuffers(command_, 0, 1, &scene_->vertices_.buffer, &offset);
     vkCmdBindIndexBuffer(command_, scene_->indices_.buffer, 0, VK_INDEX_TYPE_UINT32);
     const auto fog = scene_->world_.draw_fog(float(terrain_draw_distance));
+    // The low bit is the target colour space. The other bits carry the course's fog ceiling.
+    const auto fog_options = (int(std::lround(scene_->world_.fog_amount * 65535)) << 1) | (linear ? 1 : 0);
     DrawPush push{camera,
-                  {0, linear ? 1 : 0, 0, 0},
+                  {0, fog_options, 0, 0},
                   {scene_->world_.fog_colour[0], scene_->world_.fog_colour[1], scene_->world_.fog_colour[2], fog[0]},
                   {float(eye.x), float(eye.y), float(eye.z), fog[1]}};
     push.presentation[0] = visibility;

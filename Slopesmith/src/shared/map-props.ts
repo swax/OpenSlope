@@ -11,6 +11,7 @@ import { gemEffectTemplate } from '../core/props/gem';
 import {
   combinePropAlphaModes,
   propAlphaMode,
+  readVisibilityCycle,
   type PropAlphaMode,
   type PropModelAnimation,
   type PropModelCurve,
@@ -336,6 +337,8 @@ interface InstancesJson {
      *  stream (`MeshData.VertexLightingBase`), 16 of 31 being the texture as drawn. Tricky lights by the
      *  record above instead and never writes it. [Trailmap: 513-vertex-light, 513-vertex-light-scale] */
     VertexLighting?: string;
+    TransformMatrix?: number[];
+    VisibilityCycle?: unknown;
   }[];
 }
 /** A level material record — only the fields props need: textures and the alpha-blend flag word. */
@@ -1160,14 +1163,27 @@ export async function buildLevelPropsUncached(
           ];
         },
       );
+      let { Location, Rotation, Scale } = instance;
+      const matrix = instance.TransformMatrix;
+      if (Array.isArray(matrix) && matrix.length === 16 && matrix.every(Number.isFinite)) {
+        const position = new THREE.Vector3();
+        const rotation = new THREE.Quaternion();
+        const scale = new THREE.Vector3();
+        new THREE.Matrix4().fromArray(matrix).decompose(position, rotation, scale);
+        Location = position.toArray();
+        Rotation = rotation.toArray();
+        Scale = scale.toArray();
+      }
+      const cycle = readVisibilityCycle(instance.VisibilityCycle);
       return {
         i: sourceIndex,
         m: instance.ModelID,
-        p: instance.Location,
-        q: instance.Rotation,
-        s: instance.Scale,
+        p: Location,
+        q: Rotation,
+        s: Scale,
         n: instance.InstanceName,
         v: instance.Visable !== false,
+        ...(cycle ? { vc: cycle } : {}),
         ...(isReferenceCourseHelper(
           helperSource,
           instance.InstanceName,

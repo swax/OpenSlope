@@ -58,7 +58,7 @@ Image decode_shape(Bytes data, const Symbol& shape, const std::string& name) {
         for (unsigned x = 0; x < width; ++x) {
             const auto p = std::size_t(y) * width + x;
             auto source = p;
-            if (flags) {
+            if (flags && count > 1) {
                 // GS column order for a PSMT8 upload stored as PSMCT32.
                 const auto block = (y & ~15u) * width + (x & ~15u) * 2;
                 const auto swap = (((y + 2) >> 2) & 1) * 4;
@@ -80,7 +80,7 @@ Image decode_shape(Bytes data, const Symbol& shape, const std::string& name) {
 }
 
 ArtBank write_art(const TrackObject& object, const std::string& prefix, const std::filesystem::path& out,
-                  const ImportCancel& cancel) {
+                  const ImportCancel& cancel, std::string_view only = {}) {
     constexpr std::string_view label = "__Shape::shape_";
     ArtBank result;
     for (const auto& symbol : object.symbols) {
@@ -88,6 +88,8 @@ ArtBank write_art(const TrackObject& object, const std::string& prefix, const st
             continue;
         check_cancel(cancel);
         const auto key = upper(std::string(symbol.name.substr(label.size())));
+        if (!only.empty() && key != only)
+            continue;
         require(key.size() == 4 &&
                     std::ranges::all_of(
                         key, [](char c) { return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }) &&
@@ -222,19 +224,34 @@ void triangle(Mesh& mesh, unsigned a, unsigned b, unsigned c) {
 
 void polygon_packet(Mesh& mesh, Bytes data, const Uploads& rows, const std::optional<Quantization>& quant, bool list,
                     bool specular) {
-    const unsigned pos = !quant ? 22 : specular ? 42 : 23;
-    const unsigned uv = !quant ? 98 : specular ? 102 : 95, rgb = !quant ? 174 : specular ? 162 : 167;
+    const bool instance = rows.contains(115) || rows.contains(36);
+    const unsigned pos = instance ? (rows.contains(115) ? 115 : 36) : !quant ? 22 : specular ? 42 : 23;
+    const unsigned uv = instance ? (pos == 115 ? 163 : 108) : !quant ? 98 : specular ? 102 : 95;
+    const unsigned rgb = instance ? (pos == 115 ? 259 : 252) : !quant ? 174 : specular ? 162 : 167;
     const auto count = rows.at(pos).count;
     require(count >= 3 && count <= 76, "Invalid Sled Storm polygon vertex count");
-    const auto positions = upload(rows, pos, quant ? 0x79 : 0x6c, count).offset;
-    const auto coords = upload(rows, uv, quant ? 0x75 : 0x6c, count).offset;
-    const auto colors = upload(rows, rgb, 0x6e, count).offset;
+    const auto positions = upload(rows, pos, instance ? 0x78 : quant ? 0x79 : 0x6c, count).offset;
+    const auto coords = upload(rows, uv, instance ? 0x74 : quant ? 0x75 : 0x6c, count).offset;
+    const auto colors = upload(rows, rgb, 0x6e, instance ? 1 : count).offset;
+    unsigned instance_color = 0;
+    if (instance) {
+        // Lit single-colour packets carry separate light-dependent and constant RGB terms.
+        // Bake their sum at neutral illumination for the shared vertex-colour format.
+        const auto constant = upload(rows, rgb + 1, 0x6e, 1).offset;
+        instance_color = data.le(constant) & 0xff000000;
+        for (unsigned channel = 0; channel < 3; ++channel) {
+            const auto value = std::min(255u, data.le(colors + channel, 1) + data.le(constant + channel, 1));
+            instance_color |= value << (channel * 8);
+        }
+    }
     const auto base = static_cast<unsigned>(mesh.vertices.size());
     for (unsigned i = 0; i < count; ++i) {
-        const auto p = quant ? quant->decode(data, positions + i * 6) : point(data, positions + i * 16) * 100000.;
-        const auto tex =
-            quant ? fixed_uv(data, coords + i * 4) : Uv{data.number(coords + i * 16), data.number(coords + i * 16 + 4)};
-        mesh.vertices.push_back({p, tex, data.le(colors + i * 4)});
+        const auto p = instance ? point(data, positions + i * 12)
+                       : quant  ? quant->decode(data, positions + i * 6)
+                                : point(data, positions + i * 16) * 100000.;
+        const auto tex_at = coords + i * (instance ? 8 : 16);
+        const auto tex = quant ? fixed_uv(data, coords + i * 4) : Uv{data.number(tex_at), data.number(tex_at + 4)};
+        mesh.vertices.push_back({p, tex, instance ? instance_color : data.le(colors + i * 4)});
     }
     std::array<unsigned, 12> restarts{};
     for (unsigned i = 0; i < 3; ++i) {
@@ -332,8 +349,126 @@ void mesh_file(const std::filesystem::path& path, const Mesh& mesh, Vec3 origin,
 
 constexpr double cell_width = 128.;
 
+Json write_parts(const Parts& parts, const ArtBank& art, const std::filesystem::path& out, std::size_t model,
+                 Vec3 origin, bool sky, Json& materials, std::map<std::string, unsigned>& ids,
+                 std::vector<std::uint8_t>& lights, std::size_t& triangles, const ImportCancel& cancel) {
+    Json meshes = Json::array();
+    for (const auto& [key, mesh] : parts) {
+        check_cancel(cancel);
+        if (mesh.faces.empty())
+            continue;
+        const auto [id, added] = ids.emplace(key, static_cast<unsigned>(materials.size()));
+        if (added) {
+            const auto it = art.find(key);
+            const auto alpha = it == art.end() ? "opaque" : it->second.alpha;
+            materials.push_back({{"TexturePath", key}, {"AlphaMode", alpha}, {"RepeatTexture", !sky}});
+        }
+        const auto name = "sled-storm-" + std::to_string(model) + "-" + std::to_string(id->second) + ".obj";
+        Json part{{"MeshPath", name}, {"MaterialID", id->second}};
+        if (!sky)
+            part["VertexLightingBase"] = lights.size() / 2;
+        mesh_file(out / "Meshes" / name, mesh, origin, lights);
+        meshes.push_back(std::move(part));
+        triangles += mesh.faces.size();
+    }
+    return meshes;
+}
+
+std::array<double, 16> instance_transform(Bytes data, std::size_t at) {
+    const auto orient = [](Vec3 p) { return std::array<double, 3>{p.x, -p.z, p.y}; };
+    const auto x = orient(point(data, at)), y = orient(point(data, at + 32) * -1), z = orient(point(data, at + 16));
+    const auto p = raw(point(data, at + 48));
+    return {x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, p[0], p[1], p[2], 1};
+}
+
+void write_animated_scenery(Bytes route, const SceneryModels& assets, const std::filesystem::path& out, Json& models,
+                            Json& instances, Json& materials, std::map<std::string, unsigned>& ids, Visuals& report,
+                            const ImportCancel& cancel) {
+    if (assets.empty())
+        return;
+    constexpr unsigned model_stride = 72, instance_stride = 220, max_frames = 8;
+    const auto model_count = route.le(56), model_start = route.le(60), instance_count = route.le(64),
+               instance_start = route.le(68);
+    require(model_count <= 256 && instance_count <= 4096, "Invalid Sled Storm scenery tables");
+    route.range(model_start, model_count * model_stride);
+    route.range(instance_start, instance_count * instance_stride);
+    std::filesystem::create_directories(out / "Meshes");
+
+    struct Model {
+        std::size_t id{};
+        std::string name, lights;
+    };
+
+    std::map<unsigned, Model> imported;
+    const auto load = [&](unsigned source) -> const Model& {
+        require(source < model_count, "Invalid Sled Storm scenery model index");
+        auto [it, fresh] = imported.try_emplace(source);
+        auto& result = it->second;
+        if (!fresh)
+            return result;
+        auto name = route.text(model_start + source * model_stride, 32);
+        name.resize(std::min(name.size(), name.find('\0')));
+        result.name = upper(std::move(name));
+        const auto asset = assets.find(result.name);
+        require(asset != assets.end(), "Missing Sled Storm scenery frame model");
+        const TrackObject object(Bytes{asset->second});
+        const auto art = write_art(object, "sled-model-" + std::to_string(source) + "-", out / "Textures", cancel);
+        report.textures += art.size();
+        ArtBank by_path;
+        for (const auto& [_, texture] : art)
+            by_path.emplace(texture.path, texture);
+        Parts parts;
+        DrawState state;
+        for (const auto& draw : draws(object)) {
+            check_cancel(cancel);
+            update_state(object, draw.state, state);
+            const auto rows = uploads(object.data, draw.start + 16, draw.end);
+            require(rows.contains(115) || rows.contains(36), "Unsupported Sled Storm scenery frame packet");
+            const auto texture = art.find(state.texture);
+            const auto path = texture == art.end() ? neutral_texture : texture->second.path;
+            if (texture == art.end() && state.texture != "____")
+                ++report.unresolved_materials;
+            polygon_packet(parts[path], object.data, rows, std::nullopt, state.triangle_list, false);
+        }
+        std::vector<std::uint8_t> lights;
+        result.id = models.size();
+        auto meshes = write_parts(parts, by_path, out, result.id, {}, false, materials, ids, lights,
+                                  report.scenery_triangles, cancel);
+        result.lights = base64(lights);
+        models.push_back({{"ModelName", result.name}, {"ModelObjects", {{{"ParentID", -1}, {"MeshData", meshes}}}}});
+        return result;
+    };
+    for (unsigned i = 0; i < instance_count; ++i) {
+        check_cancel(cancel);
+        const auto at = instance_start + i * instance_stride;
+        const auto count = route.le(at + 120);
+        if (count < 2)
+            continue;
+        require(count <= max_frames, "Invalid Sled Storm scenery frame count");
+        const auto period = route.number(at + 112), offset = route.number(at + 116);
+        require(period > 0 && period <= 120 && offset >= 0, "Invalid Sled Storm scenery cycle");
+        const auto phase = std::fmod(offset, period);
+        const auto transform = instance_transform(route, at);
+        for (unsigned j = 0; j < count; ++j) {
+            const auto start = route.number(at + 156 + j * 4), end = route.number(at + 188 + j * 4);
+            require(start >= 0 && start < end && end <= period + 1e-5, "Invalid Sled Storm scenery frame window");
+            const auto& model = load(route.le(at + 124 + j * 4));
+            instances.push_back({{"InstanceName", model.name + " " + std::to_string(i + 1)},
+                                 {"ModelID", model.id},
+                                 {"TransformMatrix", transform},
+                                 {"Visable", true},
+                                 {"CollsionMode", 0},
+                                 {"PlayerCollision", false},
+                                 {"VertexLighting", model.lights},
+                                 {"VisibilityCycle", {period, phase, start, std::min(period, end)}}});
+        }
+        ++report.animated_placements;
+    }
+}
+
 std::size_t write_scene(const Scene& scene, const ArtBank& art, const std::filesystem::path& out, bool sky,
-                        const ImportCancel& cancel) {
+                        const ImportCancel& cancel, Bytes route = {}, const SceneryModels* scenery_models = nullptr,
+                        Visuals* report = nullptr) {
     if (!scene.empty())
         std::filesystem::create_directories(out / "Meshes");
     Json models = Json::array(), instances = Json::array(), materials = Json::array();
@@ -341,26 +476,9 @@ std::size_t write_scene(const Scene& scene, const ArtBank& art, const std::files
     std::size_t triangles = 0;
     for (const auto& [cell, parts] : scene) {
         const auto origin = Vec3{cell.first * cell_width, 0, cell.second * cell_width};
-        Json meshes = Json::array();
         std::vector<std::uint8_t> lights;
-        for (const auto& [key, mesh] : parts) {
-            check_cancel(cancel);
-            if (mesh.faces.empty())
-                continue;
-            const auto [id, added] = ids.emplace(key, static_cast<unsigned>(materials.size()));
-            if (added) {
-                const auto it = art.find(key);
-                const auto alpha = it == art.end() ? "opaque" : it->second.alpha;
-                materials.push_back({{"TexturePath", key}, {"AlphaMode", alpha}, {"RepeatTexture", !sky}});
-            }
-            const auto name = "sled-storm-" + std::to_string(models.size()) + "-" + std::to_string(id->second) + ".obj";
-            Json part{{"MeshPath", name}, {"MaterialID", id->second}};
-            if (!sky)
-                part["VertexLightingBase"] = lights.size() / 2;
-            mesh_file(out / "Meshes" / name, mesh, origin, lights);
-            meshes.push_back(std::move(part));
-            triangles += mesh.faces.size();
-        }
+        auto meshes =
+            write_parts(parts, art, out, models.size(), origin, sky, materials, ids, lights, triangles, cancel);
         if (meshes.empty())
             continue;
         const auto name = sky ? "Sled Storm backdrop" : "Sled Storm scenery " + std::to_string(models.size() + 1);
@@ -375,6 +493,11 @@ std::size_t write_scene(const Scene& scene, const ArtBank& art, const std::files
                                  {"PlayerCollision", false},
                                  {"VertexLighting", base64(lights)}});
         models.push_back({{"ModelName", name}, {"ModelObjects", {{{"ParentID", -1}, {"MeshData", meshes}}}}});
+    }
+    if (scenery_models) {
+        report->scenery_triangles = triangles;
+        write_animated_scenery(route, *scenery_models, out, models, instances, materials, ids, *report, cancel);
+        triangles = report->scenery_triangles;
     }
     save(out / "Materials.json", Json{{"Materials", materials}}.dump());
     save(out / "Models.json", Json{{"Models", models}}.dump());
@@ -418,24 +541,41 @@ void collect(const TrackObject& object, const ArtBank& art, Visuals& visuals, Sc
 }
 } // namespace
 
-Visuals write_visuals(const TrackObject& track, Bytes sky, Bytes horizon, const std::filesystem::path& output,
-                      const ImportCancel& cancel) {
+void write_flare_texture(const TrackObject& sky, const std::filesystem::path& output) {
+    const auto symbol = std::ranges::find(sky.symbols, "__Shape::shape_SFLR", &Symbol::name);
+    require(symbol != sky.symbols.end() && symbol->section == 1, "Missing Sled Storm flare texture");
+    auto image = decode_shape(sky.data, *symbol, flare_texture);
+    write_png(output / "Textures" / flare_texture, image);
+}
+
+Visuals write_visuals(const TrackObject& track, const TrackObject& dome, Bytes horizon, Bytes route,
+                      const SceneryModels& scenery_models, const TrackObject* shared_art, std::string_view course,
+                      const std::filesystem::path& output, const ImportCancel& cancel) {
     Visuals result;
     const auto textures = output / "Textures";
     std::filesystem::create_directory(textures);
     write_png(textures / neutral_texture, Image{neutral_texture, 1, 1, {255, 255, 255, 255}});
-    const auto track_art = write_art(track, "sled-storm-", textures, cancel);
+    auto track_art = write_art(track, "sled-storm-", textures, cancel);
+    if (shared_art && !track_art.contains("CIRA"))
+        track_art.merge(write_art(*shared_art, "sled-storm-", textures, cancel, "CIRA"));
+    result.textures = track_art.size();
+    if (course == "TRACK02") {
+        for (const auto& [missing, nearby] : {std::pair{"TOWN", "SNOW"}, std::pair{"COCB", "COGU"}})
+            if (const auto found = track_art.find(nearby); found != track_art.end() && !track_art.contains(missing)) {
+                track_art.emplace(missing, found->second);
+                result.material_substitutions.emplace(missing, nearby);
+            }
+    }
     ArtBank materials;
     for (const auto& [_, art] : track_art)
         materials.emplace(art.path, art);
     Scene scenery;
     collect(track, track_art, result, scenery, false, cancel);
-    result.scenery_triangles = write_scene(scenery, materials, output, false, cancel);
-    result.textures = track_art.size();
+    result.scenery_triangles = write_scene(scenery, materials, output, false, cancel, route, &scenery_models, &result);
 
     const auto root = output / "Skybox";
     std::filesystem::create_directories(root / "Textures");
-    const TrackObject dome(sky), ring(horizon);
+    const TrackObject ring(horizon);
     const auto skies = write_art(dome, "sled-backdrop-dome-", root / "Textures", cancel);
     const auto surrounds = write_art(ring, "sled-backdrop-horizon-", root / "Textures", cancel);
     Scene backdrop;

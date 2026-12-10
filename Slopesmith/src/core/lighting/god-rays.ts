@@ -63,6 +63,13 @@ export const GODRAY_LAW = {
   coronaDisplayGain: 255 / 128,
 } as const;
 
+export interface CourseDistanceFog {
+  start: number;
+  end: number;
+  amount: number;
+  color: readonly [number, number, number];
+}
+
 /**
  * A course's glare settings — the mountain-level values, NOT engine constants. These are map data: an
  * imported course carries what it shipped with (snowknife reads the world-configuration record off the disc

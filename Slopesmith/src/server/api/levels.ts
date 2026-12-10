@@ -132,7 +132,7 @@ export const levelRoutes: Record<string, ApiHandler> = {
           aiPaths,
           laps,
           showoffSeconds,
-          world,
+          ...world,
           billboards,
           textureRevisions,
         };

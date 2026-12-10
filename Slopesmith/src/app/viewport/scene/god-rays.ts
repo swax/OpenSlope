@@ -9,6 +9,7 @@ import {
 } from '../../../core/lighting/god-rays';
 import { rideTree, type TreeGeometry } from '../mesh/surface-trees';
 import type { Stage } from '../stage';
+import { loadAssetTexture } from '../../net/asset-images';
 
 /**
  * SUN GOD-RAYS — the beams that fan across the view when you look toward the sun
@@ -124,6 +125,8 @@ function createSunMaterial() {
     visibility: { value: 1 },
     intensity: { value: DEFAULT_GODRAY_COURSE.spriteIntensity },
     displayGain: { value: GODRAY_LAW.coronaDisplayGain },
+    sprite: { value: null as THREE.Texture | null },
+    useSprite: { value: false },
   };
   const material = new THREE.ShaderMaterial({
     uniforms,
@@ -143,8 +146,15 @@ function createSunMaterial() {
       uniform float visibility;
       uniform float intensity;
       uniform float displayGain;
+      uniform sampler2D sprite;
+      uniform bool useSprite;
       varying vec2 vDisc;
       void main() {
+        if (useSprite) {
+          vec4 art = texture2D(sprite, vDisc * 0.5 + 0.5);
+          gl_FragColor = vec4(art.rgb * art.a * sunColor * intensity * visibility * displayGain, 1.0);
+          return;
+        }
         float r = length(vDisc);
         if (r >= 1.0) discard;
         // Retail selects only the atlas's white top-right corona tile. Its alpha is almost exactly inverse
@@ -196,6 +206,32 @@ export function createGodRayLayer(stage: Stage) {
   desktopMesh.renderOrder = xrMesh.renderOrder = 4000;
 
   let course: GodRayCourse | null = null;
+  let spriteUrl: string | null = null;
+  const spriteLoader = new THREE.TextureLoader();
+
+  function useSprite(url: string | null) {
+    if (spriteUrl === url) return;
+    spriteUrl = url;
+    sun.uniforms.sprite.value?.dispose();
+    sun.uniforms.sprite.value = null;
+    sun.uniforms.useSprite.value = false;
+    if (!url) return;
+    const texture = loadAssetTexture(
+      spriteLoader,
+      url,
+      loaded => {
+        if (sun.uniforms.sprite.value !== loaded) return;
+        sun.uniforms.useSprite.value = true;
+      },
+      undefined,
+      () => {
+        if (sun.uniforms.sprite.value !== texture) return;
+        texture.dispose();
+        sun.uniforms.sprite.value = null;
+      },
+    );
+    sun.uniforms.sprite.value = texture;
+  }
   // Prop lighting is a Play presentation layer. Its switch can suppress the fan without throwing away the
   // course glare selected by the Skybox/Test context, so re-enabling it restores on the next frame.
   let enabled = true;
@@ -263,8 +299,9 @@ export function createGodRayLayer(stage: Stage) {
   }
 
   /** Turn the glare and its authored sun on with a course's settings, or off. */
-  function setCourse(next: GodRayCourse | null) {
+  function setCourse(next: GodRayCourse | null, texture: string | null = null) {
     course = next;
+    useSprite(next ? texture : null);
     if (next) {
       for (const uniforms of [desktopUniforms, xrUniforms]) {
         // The final retail draw path uses CoreColour for every fan vertex; it is not an RGB core→rim ramp.

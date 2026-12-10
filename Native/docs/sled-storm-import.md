@@ -16,15 +16,27 @@ dome and horizon textures and geometry. Extracted assets come from the local dis
 The track and backdrop objects supply texture binds through their relocated draw
 commands. The importer decodes the embedded 4-bit and 8-bit SHPS images and
 converts the authored triangle strips and lists to the shared map format.
-Static scenery is grouped by location for rendering. Draws whose texture is
-missing from the track object use a neutral texture and contribute to
-`UnresolvedMaterialDraws` in `Import.json`.
+Static scenery is grouped by location for rendering. The separate version-3
+collision mesh supplies the original world-space ramp, wall and object triangles.
+Both players use the authored outward normals for contact. Upward-facing surfaces
+with sufficient slope clearance support the board, and walls use solid contact
+with zero restitution.
 
-The conversion uses the base texture and alpha for each draw. Animated materials,
-dynamic scenery, distance fog, lens flares, object collision, audio and race rules
-remain outside the current import. Slopesmith refreshes the previous terrain-only
-cache on reimport. For an existing native import, use a fresh output folder to view
-the new conversion while keeping the earlier map.
+The route's timed model sequences supply flashing signs, lights and changing
+screens. The sequence retains each frame's model, visibility interval and phase.
+Compressed transform clips and gameplay-scripted props remain deferred.
+
+The importer reads the distance, color and maximum amount from each course's
+compiled fog setup. Sky objects with a compact directional sun record use the
+disc's flare sprite at that direction. The renderer supplies the sprite's size
+and brightness. Black Diamond's extended flare record remains unsupported.
+
+Twinn Peaks uses the original `CIRA` texture found in Bermuda Berg's bank.
+Polarfest's `TOWN` and `COCB` references use `SNOW` and `COGU` from
+Polarfest's own bank. The two substitutions appear in `Import.json`.
+
+Reimport the course to refresh Slopesmith's local cache. For a native import, use
+a fresh output folder.
 
 Use the OpenSlope CLI to list the courses and import Cedar Canyon.
 

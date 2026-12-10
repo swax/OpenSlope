@@ -181,6 +181,7 @@ struct WorldLogic::Data {
     std::vector<Host> hosts;
     std::vector<Property> properties;
     std::vector<std::uint8_t> initial, flags;
+    std::vector<std::pair<std::size_t, prop_detail::VisibilityCycle>> visibility_cycles;
     std::vector<bool> busy;
 
     struct Mover {
@@ -216,6 +217,15 @@ struct WorldLogic::Data {
     std::vector<std::size_t> motion_ids;
     std::vector<double> cooldowns;
     double clock = 0;
+
+    void update_visibility_cycles() {
+        for (const auto& [host, cycle] : visibility_cycles) {
+            flags[host] &= ~WorldDraw;
+            if ((initial[host] & WorldDraw) && cycle.visible(clock))
+                flags[host] |= WorldDraw;
+        }
+    }
+
     std::vector<double> reset_due;
     std::map<std::size_t, double> interaction_due, rail_reset_due;
     std::map<std::size_t, bool> mode_rails;
@@ -1497,6 +1507,8 @@ WorldLogic WorldLogic::load(const std::filesystem::path& root) {
         d.hosts.back().inverse = inverse_transform(placements[i]);
         d.initial.push_back(std::uint8_t((row.value("Visable", true) ? WorldDraw : 0) |
                                          (row.value("PlayerCollision", false) ? WorldCollide : 0)));
+        if (row.contains("VisibilityCycle"))
+            d.visibility_cycles.emplace_back(i, prop_detail::visibility_cycle(row.at("VisibilityCycle")));
     }
     d.pad_instances.resize(d.hosts.size());
     d.reward_marks.resize(d.hosts.size());
@@ -1620,6 +1632,7 @@ void WorldLogic::restart(RunMode mode, bool preserve_collected_pads) {
         d.flags[host] = 0;
     }
     d.refresh_frames();
+    d.update_visibility_cycles();
 }
 
 void WorldLogic::tick(double seconds, double speed, std::span<const Vec3> observers,
@@ -1633,6 +1646,7 @@ void WorldLogic::tick(double seconds, double speed, std::span<const Vec3> observ
     d.budget = 4096;
     d.rider_speeds[0] = speed;
     d.clock += seconds;
+    d.update_visibility_cycles();
     d.reset_interactions();
     d.particles.step(seconds);
     for (auto& motion : d.motions)

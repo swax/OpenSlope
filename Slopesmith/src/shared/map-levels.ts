@@ -359,22 +359,34 @@ export async function readLevelBillboards(io: MapDataSource, name: string): Prom
 
 /**
  * Read a level's World.json — the course's world-configuration settings, which do NOT live in its level
- * files: they are per-course data the executable carries, so `snowknife import` reads them off the disc and
- * writes them beside the geometry. Today that means the celestial glare (docs/049). Returns null when the
- * level has no World.json (extracted before the contract existed, or an authored map that never set one),
- * which every consumer treats as "no glare" rather than an error.
+ * files. Disc importers write the recovered celestial glare and distance fog beside the geometry.
  */
-export async function readLevelWorld(io: MapDataSource, name: string): Promise<GodRayCourse | null> {
+export async function readLevelWorld(io: MapDataSource, name: string) {
   const safe = safeDataName(name);
   const raw = await io.readJsonOr<RawWorldFile | null>(join(io.root, safe, 'World.json'), null);
+  const f = raw?.Fog;
+  const fog =
+    f &&
+    typeof f.Amount === 'number' &&
+    Number.isFinite(f.Amount) &&
+    f.Amount >= 0 &&
+    f.Amount <= 1 &&
+    Number.isFinite(f.Start) &&
+    Number.isFinite(f.End) &&
+    f.Start >= 0 &&
+    f.End > f.Start &&
+    Array.isArray(f.Color) &&
+    f.Color.length === 3 &&
+    f.Color.every(v => Number.isFinite(v) && v >= 0 && v <= 255)
+      ? { start: f.Start, end: f.End, amount: f.Enabled === false ? 0 : f.Amount, color: f.Color }
+      : null;
   const g = raw?.Glare;
-  if (!g) return null;
   // These are required parts of the current contract. Old extracts must be re-run rather than silently
   // receiving project-authored brightness values that did not come from their WorldConf record.
-  if (!Number.isFinite(g.FanIntensity) || !Number.isFinite(g.SpriteIntensity)) return null;
+  if (!g || !Number.isFinite(g.FanIntensity) || !Number.isFinite(g.SpriteIntensity)) return { world: null, fog };
   const rgb = (a: number[] | undefined, fb: [number, number, number]): [number, number, number] =>
     a && a.length >= 3 ? [Number(a[0]), Number(a[1]), Number(a[2])] : fb;
-  return normalizeGodRayCourse({
+  const world: GodRayCourse = normalizeGodRayCourse({
     enabled: !!g.Enabled,
     core: rgb(g.CoreColour, [255, 255, 255]),
     fanIntensity: Number(g.FanIntensity),
@@ -385,16 +397,27 @@ export async function readLevelWorld(io: MapDataSource, name: string): Promise<G
     distance: Number(g.DistanceUnits),
     size: Number(g.SizeUnits),
   });
+  const flareTexture =
+    typeof g.SpriteTexture === 'string' && /^[a-z0-9_-]+\.png$/i.test(g.SpriteTexture) ? g.SpriteTexture : undefined;
+  return { world, fog, flareTexture };
 }
 
 /** The slice of World.json this reads. Written by `snowknife import` / `snowknife world`. */
 interface RawWorldFile {
+  Fog?: {
+    Enabled?: boolean;
+    Start: number;
+    End: number;
+    Amount?: number;
+    Color?: [number, number, number];
+  };
   Glare?: {
     Enabled?: boolean;
     CoreColour?: number[];
     FanIntensity: number;
     RimColour?: number[];
     SpriteIntensity: number;
+    SpriteTexture?: string;
     AzimuthDegrees?: number;
     ElevationDegrees?: number;
     DistanceUnits?: number;

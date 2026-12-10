@@ -96,14 +96,60 @@ def polygon(sky=False):
     return header + unpack(0x6e, 174 if sky else 167, 3, bytes([64, 96, 128, 128]) * 3)
 
 
-def backdrop(label, color):
+def backdrop(label, color, flare=False):
     data = bytearray(bytes(4) + label + bytes(8))
     rels = []
     add_draw(data, rels, polygon(sky=True), material=0)
     bank_at = len(data)
     data.extend(shape(label, color))
-    obj, trailer = elf(data, [(f'__Shape::shape_{label.decode()}', bank_at + 112)], rels)
+    symbols = [(f'__Shape::shape_{label.decode()}', bank_at + 112)]
+    if flare:
+        symbols.append(('Flare.sun_flare', len(data)))
+        data.extend(struct.pack('<4f', 0.8, 0.6, 0, 0))
+        symbols.append(('__Shape::shape_SFLR', len(data) + 112))
+        data.extend(shape(b'SFLR', (248, 222, 196, 128)))
+    obj, trailer = elf(data, symbols, rels)
     return obj + trailer
+
+
+def scenery_frame(label, color, diffuse, ambient, addresses):
+    data = bytearray(bytes(4) + label + bytes(8))
+    pos, uv, tint = addresses
+    rows = unpack(0x6c, 0, 1, bytes(16))
+    for address in range(pos - 3, pos):
+        rows += unpack(0x6e, address, 1, bytes(4))
+    rows += unpack(0x78, pos, 3, struct.pack('<9f', 0, 0, 0, 1, 0, 0, 0, 1, 0))
+    rows += unpack(0x74, uv, 3, struct.pack('<6f', 0, 1, 1, 1, 0, 0))
+    rows += unpack(0x6e, tint, 1, bytes((*diffuse, 0)))
+    rows += unpack(0x6e, tint + 1, 1, bytes((*ambient, 128)))
+    rels = []
+    add_draw(data, rels, rows, material=0)
+    offset = len(data)
+    data.extend(shape(label, color))
+    obj, trailer = elf(data, [(f'__Shape::shape_{label.decode()}', offset + 112)], rels)
+    return obj + trailer
+
+
+def fog_script():
+    data = bytearray(218)
+    struct.pack_into('<I', data, 0, 1)
+    struct.pack_into('<3I', data, 20, 4, 64, 54)
+    data[64:118] = b'fog::colour\0fog::neardist\0fog::fardist\0fog::faramount\0'
+    struct.pack_into('<2H4f', data, 0x96, 0, 2, .25, .5, .75, 1)
+    for at, prop, opcode, value in [(0xaa, 0, 5, 10), (0xb6, 1, 3, 500), (0xc2, 2, 3, .75)]:
+        struct.pack_into('<HIHf', data, at, prop, opcode, 1, value)
+    struct.pack_into('<HI', data, 0xce, 3, 3)
+    return data
+
+
+def collision():
+    floor = ((0, 10, -12, 1), (4, 12, -12, 1), (0, 10, -8, 1), (-.4472136, .8944272, 0, 0))
+    wall = ((0, 10, -8, 1), (4, 12, -8, 1), (0, 13, -8, 1), (0, 0, 1, 0))
+    return (
+        struct.pack('<2I', 3, 2)
+        + b''.join(struct.pack('<4f', *vector) for triangle in (floor, wall) for vector in triangle)
+        + struct.pack('<4I', 1, 0, 2, 0)
+    )
 
 
 def track(malformed=False):
@@ -129,10 +175,26 @@ def track(malformed=False):
     struct.pack_into('<III', route, 28, 112, 1, 3)
     for i in range(3):
         struct.pack_into('<III3f', route, 112 + i * 56, 0, i, 1, -5, 3, -20 + i * 8)
+    model_start = len(route)
+    instance_start = model_start + 144
+    struct.pack_into('<4I', route, 56, 2, model_start, 1, instance_start)
+    route.extend(struct.pack('<72s72s', b'lighta', b'lightb') + bytes(220))
+    struct.pack_into('<16f', route, instance_start, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -5, 8, -4, 1)
+    struct.pack_into('<ff3I', route, instance_start + 112, 1, 0, 2, 0, 1)
+    struct.pack_into('<2f', route, instance_start + 156, 0, .25)
+    struct.pack_into('<2f', route, instance_start + 188, .25, 1)
     return {
         PREFIX + '.ord': geometry, PREFIX + '.orl': trailer, PREFIX + '.dat': route,
-        PREFIX + '_sky.cmo': backdrop(b'MORN', (105, 164, 221, 128)),
+        PREFIX + '.scm': collision(),
+        PREFIX + '_sky.cmo': backdrop(b'MORN', (105, 164, 221, 128), flare=True),
         PREFIX + '_ground.cmo': backdrop(b'HILL', (45, 91, 124, 64)),
+        '../art/tracks/track01/scripts/levelfog.smc': fog_script(),
+        '../art/tracks/track01/models/lighta.cmo': scenery_frame(
+            b'ONAA', (250, 80, 30, 128), (128, 128, 128), (0, 0, 0), (115, 163, 259)
+        ),
+        '../art/tracks/track01/models/lightb.cmo': scenery_frame(
+            b'OFFB', (90, 10, 5, 128), (96, 64, 48), (32, 48, 32), (36, 108, 252)
+        ),
     }
 
 
@@ -181,20 +243,35 @@ def main():
         assert route['StartPosList'] == [0] and len(route['AIPaths'][0]['PathPoints']) == 2
         assert patches[0]['TexturePath'] == 'sled-storm-TILE.png'
         assert patches[0]['UVPoints'] == [[.25, 1], [1.125, 1], [.25, .5], [1.125, .5]]
-        instance, = json.loads((course / 'Instances.json').read_bytes())['Instances']
+        instance, lamp_a, lamp_b, collider = json.loads((course / 'Instances.json').read_bytes())['Instances']
         assert instance['PlayerCollision'] is False
         assert base64.b64decode(instance['VertexLighting']) == struct.pack('<3H', *([0xc188] * 3))
-        model, = json.loads((course / 'Models.json').read_bytes())['Models']
+        model, *_ = json.loads((course / 'Models.json').read_bytes())['Models']
         part, = model['ModelObjects'][0]['MeshData']
         assert (course / 'Meshes' / part['MeshPath']).read_text().count('\nf ') == 1
         sky = json.loads((course / 'Skybox/Materials.json').read_bytes())['Materials']
         assert [(row['TexturePath'], row['AlphaMode']) for row in sky] == [
             ('sled-backdrop-dome-MORN.png', 'opaque'), ('sled-backdrop-horizon-HILL.png', 'blend'),
         ]
+        assert lamp_a['TransformMatrix'][12:15] == [-500, 400, 800]
+        assert lamp_a['VisibilityCycle'] == [1, 0, 0, .25]
+        assert lamp_b['VisibilityCycle'] == [1, 0, .25, 1]
+        assert base64.b64decode(lamp_a['VertexLighting']) == struct.pack('<3H', *([0xc210] * 3))
+        assert base64.b64decode(lamp_b['VertexLighting']) == struct.pack('<3H', *([0xa9d0] * 3))
+        assert collider['PlayerCollision'] and collider['PlayerBounce'] and not collider['Visable']
+        assert collider['SurfaceType'] == 1
+        proxy = course / 'Collision' / collider['CollsionModelPaths'][0]
+        assert 'f 1//1 2//1 3//1' in proxy.read_text()
+        assert proxy.read_text().splitlines()[1] == 'v 0 800 1000'  # order corrected to source normal
+        world = json.loads((course / 'World.json').read_bytes())
+        assert world['Fog'] == dict(Enabled=True, Start=10, End=500, Color=[64, 128, 191], Amount=.75)
+        assert math.isclose(world['Glare']['ElevationDegrees'], math.degrees(math.asin(.6)), abs_tol=1e-5)
+        assert (course / 'Textures' / world['Glare']['SpriteTexture']).is_file()
         assert json.loads((course / 'Origin.json').read_bytes())['Game'] == 'sled-storm'
         manifest = json.loads((course / 'Import.json').read_bytes())
         assert manifest['DisplayName'] == 'Cedar Canyon'
-        assert (manifest['Textures'], manifest['SceneryTriangles'], manifest['SkyTriangles']) == (3, 1, 2)
+        assert (manifest['SceneryTriangles'], manifest['SkyTriangles']) == (3, 2)
+        assert (manifest['SceneryCollisionTriangles'], manifest['AnimatedSceneryPlacements']) == (2, 1)
 
         source.write_bytes(sled_disc(malformed=True))
         failed_output = root / 'failed'

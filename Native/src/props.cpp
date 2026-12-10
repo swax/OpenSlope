@@ -16,6 +16,20 @@
 #include <tuple>
 
 namespace openslope {
+bool prop_detail::VisibilityCycle::visible(double seconds) const {
+    const auto time = std::fmod(seconds + phase, period);
+    return time >= start && time < end;
+}
+
+prop_detail::VisibilityCycle prop_detail::visibility_cycle(const nlohmann::json& value) {
+    const auto [period, phase, start, end] = value.get<std::array<double, 4>>();
+    if (!value.is_array() || value.size() != 4 || !std::isfinite(period) || !std::isfinite(phase) ||
+        !std::isfinite(start) || !std::isfinite(end) || period <= 0 || phase < 0 || phase > period || start < 0 ||
+        end <= start || end > period)
+        throw std::runtime_error("Invalid prop visibility cycle");
+    return {period, phase, start, end};
+}
+
 namespace {
 using Json = nlohmann::json;
 
@@ -744,6 +758,8 @@ Props Props::load(const std::filesystem::path& root, bool model_only, std::span<
         if (instance.model >= result.models.size())
             throw std::runtime_error("Prop instance references a missing model");
         instance.visible = row.value("Visable", true);
+        if (row.contains("VisibilityCycle"))
+            instance.visible &= prop_detail::visibility_cycle(row.at("VisibilityCycle")).visible(0);
         auto raw = row_pose(row);
         raw[12] /= 100;
         raw[13] /= 100;

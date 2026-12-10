@@ -1,5 +1,6 @@
 #include "openslope/world.hpp"
 #include "openslope/appearance.hpp"
+#include "openslope/import.hpp"
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <set>
@@ -143,11 +144,28 @@ World World::load(const std::filesystem::path& root) {
         glare.elevation = scalar("ElevationDegrees", glare.elevation, -90, 90);
         glare.distance = scalar("DistanceUnits", glare.distance, 1, 1e8);
         glare.radius = scalar("SizeUnits", glare.radius, 0, 1e8);
+        if (fields.contains("SpriteTexture")) {
+            const auto name = fields.at("SpriteTexture").get<std::string>();
+            if (!valid_map_name(name) || std::filesystem::path(name).extension() != ".png")
+                throw std::runtime_error("Invalid world flare texture name");
+            const auto asset = root / "Textures" / name;
+            within(root, asset);
+            if (std::filesystem::is_regular_file(asset))
+                result.glare_texture = name;
+        }
     }
     if (profile.contains("Fog")) {
         const auto& fog = profile.at("Fog");
+        if (fog.contains("Amount")) {
+            result.fog_amount = fog.at("Amount").get<float>();
+            if (!std::isfinite(result.fog_amount) || result.fog_amount < 0 || result.fog_amount > 1)
+                throw std::runtime_error("Invalid world fog amount");
+            result.explicit_fog_amount = true;
+        }
         if (!fog.value("Enabled", true)) {
             result.fog_start = result.fog_end = 0;
+            if (result.explicit_fog_amount)
+                result.fog_amount = 0;
             return result;
         }
         result.fog_start = fog.at("Start").get<float>();
@@ -166,6 +184,8 @@ World World::load(const std::filesystem::path& root) {
 std::array<float, 2> World::draw_fog(float range) const {
     if (!std::isfinite(range) || range <= 0)
         throw std::invalid_argument("Invalid fog draw range");
+    if (explicit_fog_amount)
+        return {fog_start, fog_end};
     if (fog_end > 0 && fog_end <= range)
         return {fog_start, fog_end};
     return {fog_end > 0 ? std::min(fog_start, range * .5f) : range * .5f, range};

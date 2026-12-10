@@ -196,6 +196,20 @@ export interface PropModel {
 }
 
 /** One placement of a model in the level: a raw-space transform + which model it draws. */
+export type VisibilityCycle = readonly [period: number, phase: number, start: number, end: number];
+
+export function readVisibilityCycle(value: unknown): VisibilityCycle | undefined {
+  if (!Array.isArray(value) || value.length !== 4 || !value.every(Number.isFinite)) return undefined;
+  const [period, phase, start, end] = value as [number, number, number, number];
+  if (period <= 0 || phase < 0 || phase > period || start < 0 || end <= start || end > period) return undefined;
+  return [period, phase, start, end];
+}
+
+export function cycleVisible([period, phase, start, end]: VisibilityCycle, seconds: number): boolean {
+  const time = (seconds + phase) % period;
+  return time >= start && time < end;
+}
+
 export interface PropInstance {
   /** Original zero-based Instances.json index; stable across the effects/props reference join. */
   sourceIndex: number;
@@ -214,6 +228,8 @@ export interface PropInstance {
   name: string;
   /** Native Instances.json visibility. Hidden placements are retained for Effects-mode wireframe picking. */
   visible: boolean;
+  /** Loop period, phase, and visible start/end in seconds. */
+  visibilityCycle?: VisibilityCycle;
   /** Imported course utility: editor wireframe even when its original script is still deferred. */
   editorHelper?: boolean;
   /** Exact native contact gate, preserved separately from the derived contact preview class. */
@@ -383,6 +399,7 @@ export interface PropsPayload {
     s: number[];
     n: string;
     v?: boolean;
+    vc?: VisibilityCycle;
     /** Editor-only helper overlay; independent of having a translated effect slot. */ eh?: boolean;
     /** Native LTG list state; omitted for the common state 0. */ ls?: number;
     /** Native ambient RGB plus three flattened key RGB / direction vectors. */
@@ -539,6 +556,7 @@ export function decodeProps(payload: PropsPayload): LevelProps {
     scale: [i.s[0], i.s[1], i.s[2]],
     name: i.n,
     visible: i.v !== false,
+    ...(i.vc ? { visibilityCycle: i.vc } : {}),
     ...(i.eh ? { editorHelper: true } : {}),
     playerCollision: i.pc !== false,
     playerBounce: i.pb !== false,

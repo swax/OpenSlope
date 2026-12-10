@@ -11,7 +11,7 @@ import type { ViewportCallbacks } from '../viewport/types';
 import { createStore } from '../state/store';
 import { createPlay } from '../ride/play';
 import { rideControlHelp, type RideControlHelp } from '../ride/control-help';
-import { customSkyUrl, customSoundUrl, setAssetUrlResolver } from '../net/asset-paths';
+import { customSkyUrl, customSoundUrl, setAssetUrlResolver, textureUrl } from '../net/asset-paths';
 import { sharedAudioBuffer } from '../audio/runtime';
 import { setClientProjectId } from '../net/client';
 import type { SessionChannel } from '../net/session-channel';
@@ -176,15 +176,21 @@ export async function preparePublicPlayer(
   if (course.kind === 'reference') {
     applyViewportSun(viewport, DEFAULT_SUN);
     const level = course.id;
+    const installAtmosphere = (atmosphere: Awaited<ReturnType<typeof levels.readLevelWorld>>) => {
+      viewport.setReferenceFog(atmosphere.fog ?? null);
+      if (atmosphere.world?.enabled && atmosphere.flareTexture)
+        viewport.setGodRays(atmosphere.world, textureUrl(level, atmosphere.flareTexture));
+    };
     if (course.retailData) {
       const patches = await levels.readLevelPatches(local.source, level);
-      const [mesh, path, splines, aiPaths, laps, seconds] = await Promise.all([
+      const [mesh, path, splines, aiPaths, laps, seconds, atmosphere] = await Promise.all([
         buildReferenceMeshProgressive(patches.patches, { yieldControl: yieldFrame }),
         levels.readLevelCourse(local.source, level),
         levels.readLevelSplines(local.source, level),
         levels.readLevelAiPaths(local.source, level),
         levels.readLevelLaps(local.source, level),
         levels.readLevelShowoffSeconds(local.source, level),
+        levels.readLevelWorld(local.source, level),
       ]);
       await lightPublicReference(mesh, patches.patches, id =>
         local.fileUrl(`${level}/Lightmaps/${String(id).padStart(4, '0')}.png`),
@@ -196,6 +202,7 @@ export async function preparePublicPlayer(
       viewport.setReferenceAiPaths(aiPaths);
       viewport.setReferenceLaps(laps);
       viewport.setReferenceShowoffSeconds(seconds);
+      installAtmosphere(atmosphere);
       progress('Preparing scenery and collision…');
       const props = decodeProps(await buildLevelPropsUncached(local.source, level));
       viewport.registerPropModels(props);
@@ -205,7 +212,7 @@ export async function preparePublicPlayer(
       localSky = await installLocalSky(viewport, local.source, level, local.fileUrl);
     } else {
       const data = await json<
-        Awaited<ReturnType<typeof levels.readLevelPatches>> & {
+        Awaited<ReturnType<typeof levels.readLevelPatches>> & Awaited<ReturnType<typeof levels.readLevelWorld>> & {
           course: Awaited<ReturnType<typeof levels.readLevelCourse>>;
           splines: Awaited<ReturnType<typeof levels.readLevelSplines>>;
           aiPaths: Awaited<ReturnType<typeof levels.readLevelAiPaths>>;
@@ -222,6 +229,7 @@ export async function preparePublicPlayer(
       viewport.setReferenceAiPaths(data.aiPaths);
       viewport.setReferenceLaps(data.laps);
       viewport.setReferenceShowoffSeconds(data.showoffSeconds);
+      installAtmosphere(data);
       const props = decodeProps(
         await resolvePropCrowdFrames(await json<PropsPayload>(`/api/props?level=${encodeURIComponent(level)}`)),
       );

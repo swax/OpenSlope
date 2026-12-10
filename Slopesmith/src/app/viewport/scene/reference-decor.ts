@@ -5,6 +5,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import type { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import type { V3 } from '../../../core/doc/types';
 import {
+  cycleVisible,
   isPropModelAnimation,
   propModelAnimationChannels,
   samplePropModelRotation,
@@ -12,6 +13,7 @@ import {
   type LevelProps,
   type PropInstance,
   type PropModelClip,
+  type VisibilityCycle,
 } from '../../../core/reference/props';
 import {
   referenceAnimComboEffects,
@@ -272,6 +274,8 @@ export function createReferenceDecor(stage: Stage, assets: PropAssets) {
   const stoppedInstanceEffects = new Set<number>();
   const animObjectScrubs = new Map<number, number>();
   let worldEffectsEnabled = false;
+  let scenerySeconds = 0;
+  const sceneryCycles = new Map<number, { cycle: VisibilityCycle; visible: boolean }>();
   let refLightData: LightRig | null = null;
   let refLightSources: LightRig['lights'] = [];
   interface RefSoundSource {
@@ -370,6 +374,12 @@ export function createReferenceDecor(stage: Stage, assets: PropAssets) {
       runtimePieceMotions.clear();
     }
     refPropData = props;
+    sceneryCycles.clear();
+    if (replacingLevel) scenerySeconds = 0;
+    for (const instance of props?.instances ?? []) {
+      const cycle = instance.visibilityCycle;
+      if (cycle) sceneryCycles.set(instance.sourceIndex, { cycle, visible: cycleVisible(cycle, scenerySeconds) });
+    }
     assets.propTex.setNativeLighting(props?.instances ?? null);
     assets.propTex.setVertexLighting(props?.instances ?? null);
     rebuildSoundMarkers();
@@ -690,10 +700,14 @@ export function createReferenceDecor(stage: Stage, assets: PropAssets) {
             bucket.controlSourceIndex === null ? undefined : `${props.level}:${bucket.controlSourceIndex}`;
           // Owning an effect graph does not itself make the geometry unbatchable. BatchedMesh retains a mutable
           // matrix per source slot, so collision/sound/particle hosts, Rollers, spline movers, hide/show, and piece
-          // throws can all update in Play without spending one draw per submesh. Only continuously animated pose or
-          // private material state needs the narrower InstancedMesh path.
+          // throws can all update in Play without spending one draw per submesh. Visibility cycles also keep their
+          // own draw so the merged fallback doesn't rebuild static scenery when a bank of lights changes frame.
+          const visibilityAnimated = bucket.instances.some(instance => !!instance.visibilityCycle);
           const staticBatch =
-            !bucket.animation && !(model.animation ?? model.rotation) && bucket.controlSourceIndex === null;
+            !visibilityAnimated &&
+            !bucket.animation &&
+            !(model.animation ?? model.rotation) &&
+            bucket.controlSourceIndex === null;
           // Streamed imports also retain an averaged ambient record for consumers without vertex lighting.
           // Prefer the full bake here so its shadows and tint survive; use the record when the bake is absent.
           const vertexLit = !!sub.light && !!bucket.instances[0]?.vertexLight?.length;
@@ -736,7 +750,7 @@ export function createReferenceDecor(stage: Stage, assets: PropAssets) {
               ? 'material-control'
               : bucket.animation
                 ? 'effect-animation'
-                : (model.animation ?? model.rotation)
+                : visibilityAnimated || (model.animation ?? model.rotation)
                   ? 'model-animation'
                   : bucket.effect
                     ? 'material-effect'
@@ -1232,7 +1246,10 @@ export function createReferenceDecor(stage: Stage, assets: PropAssets) {
 
   function displayMatrix(entry: RuntimeInstanceEntry, matrix: THREE.Matrix4): THREE.Matrix4 {
     const visible =
-      entry.proxy || (!entry.editorHelper && (runtimeVisibility.get(entry.sourceIndex) ?? entry.defaultVisible));
+      entry.proxy ||
+      (!entry.editorHelper &&
+        (runtimeVisibility.get(entry.sourceIndex) ?? entry.defaultVisible) &&
+        (sceneryCycles.get(entry.sourceIndex)?.visible ?? true));
     return visible ? matrix : hiddenMatrix(matrix);
   }
 
@@ -1737,6 +1754,15 @@ export function createReferenceDecor(stage: Stage, assets: PropAssets) {
    * curves are applied in raw model-local space before RAW_TO_EDITOR, preserving axes and handedness. */
   function stepWorldEffects(dt: number) {
     if (dt <= 0) return;
+    if (sceneryCycles.size) {
+      scenerySeconds += dt;
+      for (const [sourceIndex, state] of sceneryCycles) {
+        const visible = cycleVisible(state.cycle, scenerySeconds);
+        if (visible === state.visible) continue;
+        state.visible = visible;
+        applyRuntimeInstance(sourceIndex);
+      }
+    }
     const previewFrames = new Map<number, number>();
     const deltaFrames = new Map<number, number>();
     for (const [sourceIndex, installed] of installedAnimDeltas) {

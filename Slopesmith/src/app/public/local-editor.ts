@@ -265,7 +265,7 @@ export async function prepareEditorWorkspace(account: Account): Promise<void> {
           levels.readLevelWorld(local.source, level),
           levels.readLevelBillboards(local.source, level),
         ]);
-        return json({ ...patches, course, light, splines, aiPaths, laps, showoffSeconds, world, billboards });
+        return json({ ...patches, ...world, course, light, splines, aiPaths, laps, showoffSeconds, billboards });
       }
       if (path === '/api/props' && knownLevel(level)) return json(await localBank.props(level, q.get('asset') ?? undefined));
       if (path === '/api/physics-body' && knownLevel(level))

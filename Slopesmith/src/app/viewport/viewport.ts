@@ -155,7 +155,7 @@ import { createScreensLayer, type ScreenDraw, type ScreensLayer } from './scene/
 import { createLightsLayer, type LightsLayer } from './scene/lights';
 import { createGlintLayer, type GlintLayer } from './scene/glints';
 import { createGodRayLayer, type GodRayLayer } from './scene/god-rays';
-import { sceneDirFromGlareAzEl, type GodRayCourse } from '../../core/lighting/god-rays';
+import { sceneDirFromGlareAzEl, type CourseDistanceFog, type GodRayCourse } from '../../core/lighting/god-rays';
 import { createSky, type SkyLayer, type SkyView } from './scene/sky';
 import { createSnowfallLayer, type SnowfallLayer } from './scene/snowfall';
 import {
@@ -535,6 +535,7 @@ export class Viewport {
   private reference: THREE.Mesh | null = null;
   private referenceBatch: THREE.Group | null = null;
   private readonly rangeCull: RangeCull;
+  private referenceFog: CourseDistanceFog | null = null;
   private rideDrawDistance: DrawDistance = DEFAULT_DRAW_DISTANCE;
   /** Test's checkbox remains the user's preference while Jukebox playback temporarily wins the music mix. */
   private rideMusicChecked = true;
@@ -1821,7 +1822,9 @@ export class Viewport {
       // inside the session, so it drops the gate but holds the session's fog, out of reach, for its return.
       const riding = this.rideCtl.riding || this.rideCtl.xrPresenting;
       const xrEditing = this.rideCtl.xrEditing;
-      this.rangeCull.setRange(riding && !xrEditing ? drawDistanceMetres(this.rideDrawDistance) : null, xrEditing);
+      const rideView = riding && !xrEditing;
+      this.rangeCull.setRange(rideView ? drawDistanceMetres(this.rideDrawDistance) : null, xrEditing);
+      this.rangeCull.setCourseFog(rideView && this.rideCtl.playTarget === 'reference' ? this.referenceFog : null);
       this.rangeCull.update(this.eyeWorld);
       // Play mode is the in-world presentation boundary, including its setup/spectator views. Everywhere
       // else the same decoder belongs in Users → Jukebox rather than on the mountain's screens.
@@ -4328,8 +4331,12 @@ export class Viewport {
    * ([Trailmap: 400-rendering], the celestial-glare section; docs/049). A course opts into this — most
    * ship without one — so the settings arrive from the map rather than from any table here. Null = off.
    */
-  setGodRays(course: GodRayCourse | null) {
-    this.godRays.setCourse(course);
+  setReferenceFog(fog: CourseDistanceFog | null) {
+    this.referenceFog = fog;
+  }
+
+  setGodRays(course: GodRayCourse | null, sprite: string | null = null) {
+    this.godRays.setCourse(course, sprite);
     if (course) this.godRays.setSunDirection(new THREE.Vector3(...sceneDirFromGlareAzEl(course.az, course.el)));
   }
 
