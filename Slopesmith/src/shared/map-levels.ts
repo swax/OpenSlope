@@ -29,6 +29,7 @@ import type { LightRigPayload } from '../core/reference/lights';
 import { decodeBillboards, type ReferenceScreen } from '../core/reference/screens';
 import { normalizeGodRayCourse, type GodRayCourse } from '../core/lighting/god-rays';
 import type { V3 } from '../core/doc/types';
+import type { RevisionTerrain } from '../core/reference/revise';
 import { normalizeLaps, normalizeShowoffSeconds, referenceLaps, referenceShowoffSeconds } from '../core/doc/race';
 import {
   MAP_ORIGIN_FILE,
@@ -118,6 +119,22 @@ export async function listLevelOrigins(io: MapDataSource, selected?: readonly st
     const { origin, ...presentation } = await readLevelSource(io, name);
     return { ...originSummary(name, origin), ...presentation };
   });
+}
+
+export async function readReferenceRevisionTerrain(io: MapDataSource, name: string): Promise<RevisionTerrain> {
+  const [terrain, course, laps, showoffSeconds, placements, splines, light] = await Promise.all([
+    readLevelPatches(io, name),
+    readLevelCourse(io, name),
+    readLevelLaps(io, name),
+    readLevelShowoffSeconds(io, name),
+    io.readJsonOr<{ Instances?: RevisionTerrain['instances'] }>(
+      join(io.root, safeDataName(name), 'Instances.json'),
+      {},
+    ),
+    readLevelSplines(io, name),
+    readLevelLights(io, name),
+  ]);
+  return { ...terrain, course, laps, showoffSeconds, instances: placements.Instances, splines, light };
 }
 
 /** Read a level's Patches.json, trimmed to what the reference renderer needs (points + surface). */

@@ -34,7 +34,7 @@ const { forgetRateLimits } = await import('../src/server/accounts/rate-limit');
 const { configureAccounts } = await import('../src/server/accounts/policy');
 const { mintInvite } = await import('../src/server/accounts/invites');
 const { startApiService } = await import('../src/server/main');
-const { adoptAccount, administersServer, currentAccount, forgetAccount, gateFor, inviteIn } =
+const { adoptAccount, administersServer, canCreateServerProject, currentAccount, forgetAccount, gateFor, inviteIn } =
   await import('../src/app/net/account');
 
 /**
@@ -88,6 +88,7 @@ try {
     'and an invite link pointed at it changes nothing, because it has no accounts to join',
   );
   const owner = await currentAccount();
+  check(canCreateServerProject(owner), 'an open server allows server revisions without sign-in');
   check(
     owner.accounts === 'open',
     'the owner is not a member, so the editor installs no account menu or session refresh',
@@ -127,6 +128,7 @@ try {
     (await gate()) === 'sign-in',
     'a browser with no session gets the login page — the editor is never fetched for somebody who cannot use it',
   );
+  check(!canCreateServerProject(await currentAccount()), 'a guest on an accounts server gets local revisions only');
   check(
     (await gate('#invite=link-tok-en')) === 'redeem',
     'arriving on an invite link opens the form that spends it, rather than a sign-in for an account nobody has yet',
@@ -155,6 +157,7 @@ try {
     (await gate()) === 'editor' && !(await administersServer()),
     'who then boots the editor as a viewer, and is not offered the settings that belong to the server',
   );
+  check(!canCreateServerProject(await currentAccount()), 'a viewer gets local revisions only');
 
   // A sign-in does not reload any more: the page hands the member it was given straight to the editor, which
   // is one page load instead of two — and it must be THIS browser's member, not a re-probe of the server.
@@ -172,6 +175,7 @@ try {
     availability: 'available',
   });
   const adopted = await currentAccount();
+  check(canCreateServerProject(adopted), 'a signed-in editor can create server revisions');
   check(
     'user' in adopted && adopted.user.username === 'kaz' && browser.calls === before,
     "the account a sign-in returned becomes this browser's, with no second request on the wire",
@@ -186,6 +190,7 @@ try {
   );
   browser.broken = false;
   const disconnected = await currentAccount();
+  check(!canCreateServerProject(disconnected), 'an unreachable server cannot create a revision');
   check(
     disconnected.accounts === 'open' && disconnected.offline === true && !(await administersServer()),
     'a failed probe selects local editing without granting server owner permissions',

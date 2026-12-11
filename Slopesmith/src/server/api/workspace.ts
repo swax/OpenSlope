@@ -7,6 +7,8 @@ import type { EditDoc } from '../../core/doc/doc-edit';
 import type { LabelDefinition, V3 } from '../../core/doc/types';
 import { changeSummary, describeChanges } from '../../core/doc/compare';
 import { blankMountain, migrateMountain } from '../../core/doc/mountain';
+import { safeDataName } from '../../core/export/names';
+import { splitMapSource } from '../../core/reference/map-source';
 import {
   documentRegisters,
   objectFamilyOf,
@@ -46,7 +48,8 @@ import {
   type RevertRequest,
 } from '../session/room';
 import { broadcastRegisters } from '../session/register-messages';
-import { saveWorkspaceConfig, workspaceConfig } from '../workspace-config';
+import { mapsRoot, saveWorkspaceConfig, workspaceConfig } from '../workspace-config';
+import { runInWorker } from '../worker-pool';
 import { jsonResponse, readJsonBody, type ApiHandler } from './common';
 import { gate, link, type ApiAction, type ApiActionTemplate, type ApiLink, type HateoasEnvelope } from './hateoas';
 import { courseRuler, expandIntents } from './intents';
@@ -878,6 +881,15 @@ export const workspaceRoutes: Record<string, ApiHandler> = {
               ...gate(identity, 'editor'),
             },
             {
+              rel: 'reviseReference',
+              href: '/api/projects/revise-reference',
+              method: 'POST',
+              title: 'Create an editable server mountain from a reference map in /api/levels',
+              schema: '/api/schemas/ReviseReference',
+              body: { reference: '' },
+              ...gate(identity, 'editor'),
+            },
+            {
               rel: 'validate',
               href: '/api/projects/validate',
               method: 'POST',
@@ -914,6 +926,29 @@ export const workspaceRoutes: Record<string, ApiHandler> = {
         );
         systemEvent(`${actor(identity)} created ${created.project.name}`);
         jsonResponse(res, 201, { ...created, ...projectEnvelope(created.project, identity) });
+        return;
+      }
+      if (parts.length === 1 && parts[0] === 'revise-reference' && req.method === 'POST') {
+        const body = (await readJsonBody(req, 4096)) as { reference?: unknown } | null;
+        const { name, source } = splitMapSource(typeof body?.reference === 'string' ? body.reference : '');
+        if (source === 'local' || !name || safeDataName(name) !== name)
+          throw new Error('Choose a reference map from the server library.');
+        const document = (await runInWorker({
+          kind: 'reference-revision',
+          level: name,
+          mapsRoot: mapsRoot(),
+        })) as EditDoc;
+        const revisionName = `${document.name.slice(0, 60)}_REV`;
+        const { project } = await projects.createProject(
+          document,
+          clientId,
+          false,
+          projectActor(identity).id,
+          revisionName,
+        );
+        systemEvent(`${actor(identity)} created ${project.name}`);
+        res.setHeader('Location', `/api/projects/${encodeURIComponent(project.id)}`);
+        jsonResponse(res, 201, { project });
         return;
       }
       // The same read a create does, without the map (docs/052). A caller composing a document by hand — the

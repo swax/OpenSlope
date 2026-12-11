@@ -43,7 +43,18 @@ process.env.SLOPESMITH_MAPS_ROOT = root;
 const probe = join(root, 'PROBE');
 mkdirSync(join(probe, 'Meshes'), { recursive: true });
 mkdirSync(join(probe, 'Textures'), { recursive: true });
-writeFileSync(join(probe, 'Patches.json'), '{"Patches":[]}');
+writeFileSync(
+  join(probe, 'Patches.json'),
+  JSON.stringify({
+    Patches: [
+      {
+        SurfaceType: 1,
+        TexturePath: '0000.png',
+        Points: Array.from({ length: 16 }, (_, i) => [(i % 4) * 1000, Math.floor(i / 4) * 1000, 0]),
+      },
+    ],
+  }),
+);
 writeFileSync(
   join(probe, 'Models.json'),
   JSON.stringify({
@@ -298,6 +309,22 @@ try {
     'POST /api/projects preserves an explicitly supplied generated mountain, whole',
   );
   const mine = created.body.project.id as string;
+  const revisionPath = '/api/projects/revise-reference';
+  const revision = await call('POST', revisionPath, { key, body: { reference: 'server:PROBE' } });
+  check(
+    revision.status === 201 && revision.body.project?.name === 'PROBE_REV' && revision.body.project?.revision === 1,
+    'an editor can create a server project from a reference folder',
+  );
+  const revised = await call('GET', `/api/projects/${revision.body.project?.id}`, { key });
+  check(
+    revised.body.document?.quads?.length === 1 &&
+      revised.body.document?.props?.[0]?.level === 'server:PROBE' &&
+      revised.body.document?.quadTex?.['0'] === 'server:PROBE/0000.png' &&
+      revised.body.document?.referenceRevision?.retailData === true,
+    'the persisted copy keeps editable terrain, placements and source asset references',
+  );
+  const localRevision = await call('POST', revisionPath, { key, body: { reference: 'local:PROBE' } });
+  check(localRevision.status === 400, 'a browser-only reference cannot silently use a server folder of the same name');
   const mineActions = actions(created.body);
   check(
     mineActions.get('assignRegisters')?.disabled === undefined &&
@@ -1071,6 +1098,10 @@ try {
   check(noted.status === 201, 'a checkpoint sets the pass down in history');
 
   await setUserRole('grace', 'viewer');
+  check(
+    (await call('POST', revisionPath, { key, body: { reference: 'PROBE' } })).status === 403,
+    'a viewer cannot create a server reference revision',
+  );
   const demoted = await call('GET', `/api/projects/${mine}`, { key });
   check(
     actions(demoted.body).get('assignRegisters')?.disabled === true &&

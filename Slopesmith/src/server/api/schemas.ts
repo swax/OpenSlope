@@ -96,6 +96,15 @@ const SCHEMAS: Record<string, Record<string, unknown>> = {
     },
   },
 
+  ReviseReference: {
+    type: 'object',
+    description: 'POST /api/projects/revise-reference creates an editable mountain and returns its project manifest.',
+    properties: {
+      reference: { type: 'string', description: 'A server reference map folder listed by GET /api/levels.' },
+    },
+    required: ['reference'],
+  },
+
   SaveDocument: {
     type: 'object',
     description:

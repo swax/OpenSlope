@@ -1,5 +1,5 @@
 import './home.css';
-import { revButton } from './rev-button';
+import { localRevButton, serverRevButton } from './rev-button';
 import type { PublicCourse } from '../../core/session/public-courses';
 import { referenceRoom } from '../../core/session/public-courses';
 import type { ChatActivity } from '../../core/session/chat-activity';
@@ -12,7 +12,7 @@ import {
   normalizeMapDisplayName,
 } from '../../core/reference/disc-courses';
 import { importedCourseLayouts, isoCourseVisible } from '../../core/reference/course-layout';
-import { currentAccount } from '../net/account';
+import { canCreateServerProject, currentAccount } from '../net/account';
 import {
   cachedIsoCourses,
   clearIsoCache,
@@ -75,7 +75,9 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
   const account = options?.account ?? (await currentAccount());
   const admin =
     ('user' in account && account.user.role === 'admin') || (account.accounts === 'open' && !account.offline);
-  const referenceLibrary = options?.references ?? createReferenceLibrary();
+  const canReviseOnServer = canCreateServerProject(account);
+  const canReadServer = 'user' in account || (account.accounts === 'open' && !account.offline);
+  const referenceLibrary = options?.references ?? createReferenceLibrary(admin);
   let referenceDialog = false;
   let transferringReference = false;
   const referenceMessages = new Map<string, string>();
@@ -502,9 +504,11 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
     const exportMap = element('button', '', 'Export…');
     exportMap.type = 'button';
     let exportCourse: PublicCourse = course;
-    const rev = revButton(() => exportCourse);
+    let serverId: string | undefined;
+    const localRev = localRevButton(() => exportCourse);
+    const serverRev = serverRevButton(() => serverId ? { id: serverId, name: exportCourse.name } : null);
     exportMap.onclick = () => { void import('./export-map').then(({ showMapExportDialog }) => showMapExportDialog(exportCourse)); };
-    const menu = createActionMenu([rev, exportMap, reference], {
+    const menu = createActionMenu([localRev, serverRev, exportMap, reference], {
       label: '⋯', name: `Map actions for ${discCourseName(slot)}`,
       className: 'library-map-actions', iconOnly: true,
     });
@@ -528,7 +532,8 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
       message,
       open,
       inspect,
-      rev,
+      localRev,
+      serverRev,
       reference,
       exportMap,
       menu,
@@ -538,7 +543,10 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
       online,
       title: heading.querySelector('h3')!,
       setReference: (value: ServerReference | undefined) => { installedReference = value; },
-      setExportCourse: (value: PublicCourse) => { exportCourse = value; },
+      setCourses(value: PublicCourse, serverReferenceId: string | undefined) {
+        exportCourse = value;
+        serverId = serverReferenceId;
+      },
     };
   }
 
@@ -708,7 +716,8 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
         message,
         open,
         inspect,
-        rev,
+        localRev,
+        serverRev,
         reference,
         exportMap,
         menu,
@@ -789,15 +798,20 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
         busy ||
         pending ||
         (!loaded &&
-          !('user' in account || (account.accounts === 'open' && !account.offline)) &&
+          !canReadServer &&
           entry.publication?.retailData !== false);
       exportMap.setAttribute('aria-label', `Export ${name}`);
-      rev.hidden = exportMap.hidden || exportMap.disabled;
-      rev.setAttribute('aria-label', `Rev ${name}`);
-      card.setExportCourse(
+      const serverId = installed?.name ?? entry.publication?.id;
+      serverRev.hidden = !canReviseOnServer || !serverId;
+      const canReadReference = loaded || (serverId && (canReadServer || entry.publication?.retailData === false));
+      localRev.hidden = busy || pending || !canReadReference;
+      localRev.setAttribute('aria-label', `Create Local Rev of ${name}`);
+      serverRev.setAttribute('aria-label', `Create Rev on Server for ${name}`);
+      card.setCourses(
         loaded
           ? { ...course, name, source: 'iso' }
-          : { ...course, id: installed?.name ?? slot, name, source: 'server', isoCourses: [], retailData: installed?.retailData ?? true },
+          : { ...course, id: serverId ?? slot, name, source: 'server', isoCourses: [], retailData: installed?.retailData ?? entry.publication?.retailData ?? true },
+        serverId,
       );
       const phase = state?.phase ?? (loaded ? 'loaded' : 'missing');
       row.dataset.state = phase;
@@ -807,7 +821,7 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
       if (unloadInMenu) {
         if (button.parentElement !== menu.panel) menu.panel.prepend(button);
       } else if (button.parentElement !== controls) controls.prepend(button);
-      menu.el.hidden = !unloadInMenu && reference.hidden && exportMap.hidden;
+      menu.el.hidden = !unloadInMenu && reference.hidden && exportMap.hidden && localRev.hidden && serverRev.hidden;
       if (row.hidden || menu.el.hidden) menu.close();
       row.setAttribute('aria-busy', String(state?.phase === 'loading' || upload?.phase === 'uploading'));
       badge.className = `public-iso-badge ${phase}`;
@@ -1009,7 +1023,7 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
     if (event.persisted) location.reload(); // A history-restored page must recreate its cancelled load queue.
   });
   render();
-  if (admin) {
+  if (canReviseOnServer) {
     const refreshReferences = async () => {
       if (busy || uploads.busy) return;
       try {

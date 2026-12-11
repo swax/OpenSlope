@@ -26,6 +26,12 @@ export interface PropsWorkerTask {
   workspaceRoot: string;
 }
 
+export interface ReferenceRevisionWorkerTask {
+  kind: 'reference-revision';
+  level: string;
+  mapsRoot: string;
+}
+
 /** Canonicalization and storage serialization are pure but CPU-heavy whole-document walks. They use a
  * separate pool so a sixteen-second cold prop build can never postpone room durability. */
 export interface DocumentWorkerTask {
@@ -39,7 +45,7 @@ export interface DocumentReadWorkerTask {
   file: string;
 }
 
-export type WorkerTask = PropsWorkerTask | DocumentWorkerTask | DocumentReadWorkerTask;
+export type WorkerTask = PropsWorkerTask | ReferenceRevisionWorkerTask | DocumentWorkerTask | DocumentReadWorkerTask;
 
 interface Pending {
   task: WorkerTask;
@@ -237,7 +243,7 @@ const referencePool = new WorkerPool(REFERENCE_POOL_SIZE);
 const documentPool = new WorkerPool(DOCUMENT_POOL_SIZE);
 
 export const runInWorker = (task: WorkerTask): Promise<unknown> =>
-  (task.kind === 'props' ? referencePool : documentPool).run(task);
+  (task.kind === 'document' || task.kind === 'document-read' ? documentPool : referencePool).run(task);
 
 export const workerPoolStats = () => ({
   parallelism: WORKER_SIZES.parallelism,

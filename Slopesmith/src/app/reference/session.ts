@@ -53,6 +53,9 @@ import type { Store } from '../state/store';
 import { referenceStorageKey, loadStored, type StoredRef } from '../state/storage';
 import { clearGui, note, tip } from '../ui/components/gui';
 import { toast } from '../ui/components/toast';
+import { MODE_ICON } from '../ui/components/icons';
+import { reviseServerReference } from './server-revision';
+import { canCreateServerProject, currentAccount } from '../net/account';
 import { fetchJson } from '../net/fetch-json';
 import {
   UNCLASSIFIED_EXPORT_REASON,
@@ -77,7 +80,7 @@ import { registerReferenceTextureRevisions, textureUrl } from '../net/asset-path
 import type { PropLoadOptions } from '../props/level-loader';
 import { GameMapSelect } from '../ui/components/game-map-select';
 import { mapDisplayName, mapGame, mapGameLabel } from '../../core/reference/map-game';
-import { findMapChoice } from '../../core/reference/map-source';
+import { findMapChoice, splitMapSource } from '../../core/reference/map-source';
 import { referencePropBuildStatus, referencePropLoadStatus } from './prop-progress';
 import {
   listEditableReferences,
@@ -150,6 +153,7 @@ export type ReferenceDeps = {
   onReferenceEffects: (state: ReferenceEffectsState) => void; // Effects-mode read-only graph + preview runtime
   /** Publish the extracted mountain currently loaded in this tab's Reference slot. */
   onReferenceChanged: (level: string | null) => void;
+  navigateFromEditor: (url: string) => Promise<void>;
 };
 
 export function createReference(deps: ReferenceDeps) {
@@ -254,7 +258,8 @@ export function createReference(deps: ReferenceDeps) {
   let refGeneration = 0; // changes as soon as a new reference load starts
   let refLoadStatusToken: number | null = null;
   let refPickerLoading = false;
-  let updateRefPickerLoad = () => {};
+  let revisingReference = false;
+  let updateRefPickerControls = () => {};
   let refOwner: ReferenceOwner | null = null; // binds level + mesh + patches to one completed load
   let refLightingIntent: LitView = 'lightmap'; // desired study view, even while its data is still loading
   let refLightmapStatus: 'idle' | 'loading' | 'ready' | 'missing' | 'placeholder' | 'error' = 'idle';
@@ -351,26 +356,17 @@ export function createReference(deps: ReferenceDeps) {
     if (selectedReferenceLight && store.currentMode === 'info') selectScene('lighting', 'reference');
   }
 
-  /** Inject an ✕ button into a level dropdown's widget (beside the <select>) that clears the loaded
-   *  reference and snaps the combo back to its neutral "(none)" entry. */
-  function addRefClearButton(
-    ctl: { domElement: HTMLElement; $widget: HTMLElement; updateDisplay(): void },
-    opts: string[],
-  ) {
-    ctl.domElement.classList.add('ref-has-clear');
-    const x = document.createElement('button');
-    x.type = 'button';
-    x.className = 'ref-clear-btn';
-    x.textContent = '✕';
-    x.title = 'clear the loaded reference';
-    x.addEventListener('click', e => {
-      e.stopPropagation();
-      const neutral = opts.find(o => o.startsWith('(')) ?? opts[0]; // back to "(none)" (clears via the dropdown's onChange path too)
-      refState.level = neutral;
-      ctl.updateDisplay();
-      clearReference();
-    });
-    ctl.$widget.appendChild(x);
+  async function createServerRevision(level: string) {
+    revisingReference = true;
+    updateRefPickerControls();
+    try {
+      await reviseServerReference(level, levelDisplayName(level), deps.navigateFromEditor);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), 'err', 8000);
+    } finally {
+      revisingReference = false;
+      updateRefPickerControls();
+    }
   }
 
   /**
@@ -562,8 +558,9 @@ export function createReference(deps: ReferenceDeps) {
     } catch {
       /* static build / server down - leave the placeholder */
     }
-    const savedMaps = await editablePending;
+    const [savedMaps, account] = await Promise.all([editablePending, currentAccount()]);
     if (generation !== refGeneration || key !== referenceStorageKey()) return;
+    const canRevise = canCreateServerProject(account);
     editableMaps = savedMaps;
     if (editableMaps.length)
       opts = ['(none)', ...opts.filter(name => !name.startsWith('(')), ...editableMaps.map(map => map.name)];
@@ -586,7 +583,7 @@ export function createReference(deps: ReferenceDeps) {
     const picker = new GameMapSelect(
       document.createElement('select'),
       'Reference',
-      () => updateRefPickerLoad(),
+      () => updateRefPickerControls(),
       neutralLevel,
       referenceMapGames,
     );
@@ -617,28 +614,49 @@ export function createReference(deps: ReferenceDeps) {
       refState.level = chosen;
       void loadReference();
     };
-    const loadRow = document.createElement('div');
-    loadRow.className = 'lil-controller sp-gui-custom';
-    loadRow.appendChild(loadButton);
-    refFolder.$children.appendChild(loadRow);
-    updateRefPickerLoad = () => {
+    const clearButton = document.createElement('button');
+    clearButton.type = 'button';
+    clearButton.className = 'sp-btn';
+    clearButton.textContent = 'Clear reference';
+    clearButton.style.width = '100%';
+    clearButton.onclick = () => clearReference();
+    for (const button of [loadButton, clearButton]) {
+      const row = document.createElement('div');
+      row.className = 'lil-controller sp-gui-custom';
+      row.appendChild(button);
+      refFolder.$children.appendChild(row);
+    }
+    const revButton = document.createElement('button');
+    revButton.type = 'button';
+    revButton.className = 'sp-btn ref-rev-btn';
+    revButton.setAttribute('aria-label', 'Rev reference map');
+    revButton.innerHTML = MODE_ICON.edit;
+    revButton.onclick = () => void createServerRevision(picker.mapSelect.value);
+    rows[2].classList.add('ref-map-row');
+    rows[2].appendChild(revButton);
+    updateRefPickerControls = () => {
       const chosen = picker.mapSelect.value;
-      loadButton.disabled = refPickerLoading || !chosen || chosen.startsWith('(');
+      const hasChoice = !!chosen && chosen !== neutralLevel;
+      const serverReference =
+        hasChoice && splitMapSource(chosen).source !== 'local' && !findEditableReference(editableMaps, chosen);
+      loadButton.disabled = refPickerLoading || !hasChoice;
+      clearButton.disabled = !refMesh && !hasChoice && !refPickerLoading;
+      revButton.disabled = !canRevise || !serverReference || refPickerLoading || revisingReference;
+      revButton.title =
+        canRevise && !serverReference
+          ? 'Choose a reference map from the server library'
+          : 'Create an editable revision on the server';
     };
-    updateRefPickerLoad();
+    updateRefPickerControls();
     levelCtl = {
       updateDisplay: () => {
         const editable = findEditableReference(editableMaps, refState.level);
         const available = picker.has(refState.level);
         picker.select(editable?.name ?? refState.level);
         if (available && !editable) refState.level = picker.mapSelect.value;
-        updateRefPickerLoad();
+        updateRefPickerControls();
       },
     };
-    addRefClearButton(
-      { domElement: rows[2], $widget: picker.controls[2], updateDisplay: levelCtl.updateDisplay },
-      opts,
-    );
     buildOriginRow();
     buildCostRows();
     refInfoCtl = tip(
@@ -706,8 +724,8 @@ export function createReference(deps: ReferenceDeps) {
     refGeneration++;
     refPickerLoading = false;
     refState.level = neutralLevel;
+    refMesh = null;
     levelCtl?.updateDisplay();
-    updateRefPickerLoad();
     refDocument = null;
     if (refLoadStatusToken !== null) {
       loadStatus.cancel(refLoadStatusToken);
@@ -719,7 +737,6 @@ export function createReference(deps: ReferenceDeps) {
     onReferenceChanged(null);
     onReferenceEffects({ status: 'empty' });
     store.playSpawnRef = null; // a future reference must derive its own course-based ride default
-    refMesh = null;
     refOwner = null;
     refSun = null;
     refModel = null;
@@ -788,6 +805,7 @@ export function createReference(deps: ReferenceDeps) {
     if (generation !== refGeneration) return; // the slot moved on while the quilt was being tessellated
     refMesh = mesh;
     refDocument = label;
+    updateRefPickerControls();
     // The combo names extracted levels, and this is not one, so it goes back to its "nothing loaded" entry
     // rather than sitting on a name that no longer describes what is in the slot.
     if (refState.level !== neutralLevel) {
@@ -1260,7 +1278,7 @@ export function createReference(deps: ReferenceDeps) {
     const editable = findEditableReference(editableMaps, name);
     let releaseSource: (() => void) | null = null;
     refPickerLoading = true;
-    updateRefPickerLoad();
+    updateRefPickerControls();
     const statusToken = loadStatus.begin({
       title: `Loading ${levelDisplayName(name)}`,
       label: editable ? 'Reading editable map' : 'Downloading reference terrain',
@@ -1336,6 +1354,7 @@ export function createReference(deps: ReferenceDeps) {
         detail: `${((mesh.positions.length / 3) | 0).toLocaleString()} rendered vertices`,
       });
       await loadStatus.afterPaint();
+      if (generation !== refGeneration || name !== refState.level) return;
       refMesh = mesh;
       refDocument = null;
       disposeReferenceSource?.();
@@ -1490,7 +1509,7 @@ export function createReference(deps: ReferenceDeps) {
       if (refLoadStatusToken === statusToken) refLoadStatusToken = null;
       if (refGeneration === generation) {
         refPickerLoading = false;
-        updateRefPickerLoad();
+        updateRefPickerControls();
       }
     }
   }

@@ -682,27 +682,24 @@ body.os-xr-editing .pl-head {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* reference "level" dropdown: an ✕ clear button sits beside the combo (Scene ▸ Reference).
-   lil-gui forces `button { width:100% }`, so the ✕ rules below must out-specify that (id-scoped). */
-#dock-right .sp-scene-gui .lil-controller.ref-has-clear .lil-widget {
+/* Keep the Rev action beside the Map label and select. */
+#dock-right .sp-scene-gui .ref-map-row {
+  display: flex;
   gap: 5px;
 }
-#dock-right .sp-scene-gui .lil-controller.ref-has-clear .lil-display {
-  flex: 1 1 auto;
-} /* combo fills the row */
-/* shrink the invisible overlay <select> so it doesn't sit on top of the ✕ (keeps it clickable) */
-#dock-right .sp-scene-gui .lil-controller.ref-has-clear select {
-  width: calc(100% - 30px);
+#dock-right .sp-scene-gui .ref-map-row .sp-game-map-control {
+  flex: 1 1 0;
 }
-#dock-right .sp-scene-gui .lil-controller.ref-has-clear .ref-clear-btn {
-  flex: 0 0 auto;
-  width: auto;
-  padding: 0 8px;
-  border: 1px solid #34506b;
+#dock-right .sp-scene-gui .ref-map-row .ref-rev-btn {
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  width: 30px;
+  padding: 0;
 }
-#dock-right .sp-scene-gui .lil-controller.ref-has-clear .ref-clear-btn:hover {
-  background: #25425c;
-  color: #eaf6ff;
+#dock-right .sp-scene-gui .ref-rev-btn svg {
+  width: 14px;
+  height: 14px;
 }
 .sp-outliner {
   flex: 0 0 auto;

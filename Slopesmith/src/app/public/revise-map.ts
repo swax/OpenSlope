@@ -2,14 +2,7 @@ import type { PublicCourse } from '../../core/session/public-courses';
 import { mapSourceId } from '../../core/reference/map-source';
 import { revisionDiscSlot } from '../../core/export/disc';
 import { reviseReference, type RevisionTerrain } from '../../core/reference/revise';
-import {
-  readLevelCourse,
-  readLevelPatches,
-  readLevelLaps,
-  readLevelShowoffSeconds,
-  readLevelSplines,
-  readLevelLights,
-} from '../../shared/map-levels';
+import { readReferenceRevisionTerrain } from '../../shared/map-levels';
 import { localEditorUrl } from '../navigation';
 import { openLocalProjects } from '../state/local-projects';
 import { lazyLocalMapData } from './lazy-local-map-data';
@@ -21,16 +14,7 @@ export async function reviseMap(course: PublicCourse): Promise<string> {
   if (device) {
     const map = await lazyLocalMapData([course.id]);
     try {
-      const [data, path, laps, showoffSeconds, instances, splines, light] = await Promise.all([
-        readLevelPatches(map.source, course.id),
-        readLevelCourse(map.source, course.id),
-        readLevelLaps(map.source, course.id),
-        readLevelShowoffSeconds(map.source, course.id),
-        map.source.readJsonOr<{ Instances?: RevisionTerrain['instances'] }>(`${course.id}/Instances.json`, {}),
-        readLevelSplines(map.source, course.id),
-        readLevelLights(map.source, course.id),
-      ]);
-      terrain = { ...data, course: path, laps, showoffSeconds, instances: instances.Instances, splines, light };
+      terrain = await readReferenceRevisionTerrain(map.source, course.id);
     } finally {
       map.dispose();
     }

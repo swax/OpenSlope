@@ -62,6 +62,10 @@ interface SessionBody {
   user?: Member;
 }
 
+export function canCreateServerProject(account: Account): boolean {
+  return 'user' in account ? account.user.role !== 'viewer' : account.accounts === 'open' && !account.offline;
+}
+
 /**
  * Ask who this browser is.
  *

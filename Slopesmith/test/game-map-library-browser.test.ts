@@ -126,6 +126,7 @@ try {
   );
   const game = (context: string) => page!.getByRole('combobox', { name: `${context} game`, exact: true });
   const maps = (context: string) => page!.getByRole('combobox', { name: `${context} map`, exact: true });
+  const source = (context: string) => page!.getByRole('combobox', { name: `${context} source`, exact: true });
   const storedReference = () =>
     page!.evaluate(async () => {
       const moduleUrl = '/src/app/state/storage.ts';
@@ -170,6 +171,37 @@ try {
     await page!.locator('#load-status').waitFor({ state: 'hidden', timeout: 60_000 });
     await page!.getByRole('button', { name: 'Scene', exact: true }).first().click();
   };
+  const load = page.getByRole('button', { name: 'Load reference', exact: true });
+  const clear = page.getByRole('button', { name: 'Clear reference', exact: true });
+  const rev = page.getByRole('button', { name: 'Rev reference map', exact: true });
+  assert((await clear.boundingBox())!.y > (await load.boundingBox())!.y, 'Clear reference sits below Load reference');
+  assert((await rev.boundingBox())!.x > (await maps('Reference').boundingBox())!.x, 'Rev sits beside the Map selector');
+  await clear.click();
+  assert.equal(await maps('Reference').inputValue(), '(none)');
+  assert.equal(await storedReference(), null);
+  await game('Reference').selectOption('ssx');
+  await maps('Reference').selectOption('BANK_0_0');
+  let revisionRequests = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/projects/revise-reference') revisionRequests++;
+  });
+  await rev.click();
+  const confirmation = page.getByRole('alertdialog', { name: 'Rev reference map?' });
+  assert.match((await confirmation.textContent()) ?? '', /BANK_0_0 on the server.*might take a minute/);
+  await confirmation.getByRole('button', { name: 'Cancel' }).click();
+  await confirmation.waitFor({ state: 'hidden' });
+  assert.equal(revisionRequests, 0);
+  await rev.click();
+  await confirmation.getByRole('button', { name: 'Create server revision' }).click();
+  await page.waitForURL(url => url.pathname === '/editor/BANK_0_0_REV' && url.searchParams.has('project'));
+  await page.waitForFunction(() => document.title === 'BANK_0_0_REV - Slopesmith');
+  assert.equal(revisionRequests, 1);
+  const revisionId = new URL(page.url()).searchParams.get('project');
+  const revised = await fetch(api.url + `/api/projects/${revisionId}`);
+  assert(revised.ok);
+  assert.equal((await revised.json()).document.referenceRevision.level, 'server:BANK_0_0');
+  await openMountain('GAME_PICKERS');
+
   await page.evaluate(async () => {
     const path = '/src/app/state/storage.ts';
     const { referenceStorageKey } = await import(/* @vite-ignore */ path);
@@ -192,6 +224,7 @@ try {
     readsBeforeCreate,
     'creating from the library never reloads the previous reference',
   );
+  await source('Reference').selectOption('server');
   await game('Reference').selectOption('ssx');
   await maps('Reference').selectOption('BANK_0_0');
   await page.getByRole('button', { name: 'Load reference', exact: true }).click();
@@ -215,14 +248,14 @@ try {
     'server:BANK_0_0',
     'switching back restores the other mountain’s own reference',
   );
-  await page.locator('.ref-clear-btn').click();
+  await page.getByRole('button', { name: 'Clear reference', exact: true }).click();
   await page.reload();
   await page.locator('#load-status').waitFor({ state: 'hidden', timeout: 60_000 });
   assert.equal(await storedReference(), null, 'clearing remains empty on reload');
   assert.equal(await maps('Reference').inputValue(), '(none)');
   await openMountain('GAME_PICKERS');
   assert.equal(await storedReference(), 'BANK_2_4', 'clearing the other mountain preserves this selection');
-  await page.locator('.ref-clear-btn').click();
+  await page.getByRole('button', { name: 'Clear reference', exact: true }).click();
   assert.equal(await maps('Reference').inputValue(), '(none)');
   await game('Reference').selectOption({ label: 'Custom Ref' });
   assert.deepEqual(await maps('Reference').locator('option').allTextContents(), ['(none)', 'AUTHORED', 'MYSTERY']);
@@ -390,7 +423,6 @@ try {
   }, Array.from(png));
   await page.reload();
   await page.locator('#load-status').waitFor({ state: 'hidden', timeout: 60_000 });
-  const source = (context: string) => page!.getByRole('combobox', { name: `${context} source`, exact: true });
   await page.getByRole('button', { name: 'Scene', exact: true }).first().click();
   await source('Reference').selectOption('server');
   await game('Reference').selectOption('ssx');
@@ -403,6 +435,7 @@ try {
   await page.getByRole('button', { name: 'Load reference', exact: true }).click();
   await page.locator('#load-status').waitFor({ state: 'hidden' });
   assert.deepEqual(await maps('Reference').locator('option').allTextContents(), ['(none)', 'Local shared map']);
+  assert(await rev.isDisabled(), 'a local ISO reference cannot be revised on the server');
   const copies = await page.evaluate(async () => {
     const moduleUrl = '/src/app/net/fetch-json.ts';
     const { fetchJson } = (await import(/* @vite-ignore */ moduleUrl)) as typeof import('../src/app/net/fetch-json');
@@ -657,6 +690,7 @@ try {
     },
     'sampling an unavailable original preserves its identity instead of selecting the changed texture',
   );
+
   assert.deepEqual(errors, []);
   console.log(
     `Source → Game → Map: duplicate copies, terrain/models/pixels, failure isolation, restore, 100 server maps across 10 games PASS. ${root}`,

@@ -1843,6 +1843,7 @@ const reference = createReference({
     flushPendingRefEffectSelect();
   },
   onReferenceChanged: level => session.reference(level),
+  navigateFromEditor,
 });
 referenceTitle = () => (reference.hasReference() ? reference.getRefDisplayName() : '');
 const {

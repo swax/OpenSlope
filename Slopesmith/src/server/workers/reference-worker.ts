@@ -38,6 +38,34 @@ parentPort?.on('message', async (task: WorkerTask) => {
       return;
     }
 
+    if (task.kind === 'reference-revision') {
+      const [
+        { referenceMapData },
+        { readLevelOrigin, readReferenceRevisionTerrain },
+        { reviseReference },
+        { mapSourceId },
+        { revisionDiscSlot },
+      ] = await Promise.all([
+        import('../reference-map-paths'),
+        import('../../shared/map-levels'),
+        import('../../core/reference/revise'),
+        import('../../core/reference/map-source'),
+        import('../../core/export/disc'),
+      ]);
+      const source = referenceMapData(task.mapsRoot);
+      const [terrain, origin] = await Promise.all([
+        readReferenceRevisionTerrain(source, task.level),
+        readLevelOrigin(source, task.level),
+      ]);
+      const slot =
+        origin.RetailData && (!origin.Game || origin.Game === 'ssx-tricky')
+          ? (revisionDiscSlot(origin.Course) ?? revisionDiscSlot(task.level))
+          : undefined;
+      const document = reviseReference(mapSourceId('server', task.level), terrain, origin.RetailData, slot);
+      parentPort?.postMessage({ ok: true, value: document });
+      return;
+    }
+
     process.env.SLOPESMITH_MAPS_ROOT = task.mapsRoot;
     process.env.SLOPESMITH_WORKSPACE_ROOT = task.workspaceRoot;
     const { forgetWorkspaceConfig } = await import('../workspace-config');

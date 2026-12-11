@@ -12,6 +12,7 @@ import { forgetAccounts } from '../src/server/accounts/store';
 import { defaultMountain } from '../src/core/doc/mountain';
 import type { PublicCourse } from '../src/core/session/public-courses';
 import { encodePng } from '../src/server/routes/png';
+import { ISO_GAMES } from '../src/app/public/iso-discs';
 
 const root = mkdtempSync(join(tmpdir(), 'slopesmith-library-'));
 process.env.SLOPESMITH_WORKSPACE_ROOT = join(root, 'workspace');
@@ -113,7 +114,7 @@ try {
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'ISO', exact: true }).count(),
     0,
   );
-  assert.equal(await page.getByRole('region', { name: 'References' }).getByRole('button').count(), 10);
+  assert.equal(await page.getByRole('region', { name: 'References' }).getByRole('button').count(), ISO_GAMES.length + 2);
   assert(await page.getByRole('heading', { name: 'References', exact: true }).isVisible());
   const loadMap = page.getByRole('button', { name: 'Load map', exact: true });
   const loadMapPanel = page.getByRole('group', { name: 'Load map', exact: true });
@@ -438,12 +439,13 @@ try {
   assert.equal(deviceRevision.revision, 'local:SSXGBA_GARIBALDI');
   const rowActions = card.getByRole('button', { name: 'Map actions for Garibaldi', exact: true });
   const rowPanel = card.getByRole('group', { name: 'Map actions for Garibaldi', exact: true });
-  assert(await card.getByRole('button', { name: 'Rev Garibaldi', exact: true }).isHidden());
+  assert(await card.getByRole('button', { name: 'Create Local Rev of Garibaldi', exact: true }).isHidden());
   assert.equal(await card.getByRole('button', { name: 'Unload Garibaldi', exact: true }).count(), 0);
   await rowActions.focus();
   await page.keyboard.press('ArrowDown');
   await rowPanel.waitFor();
-  assert(await rowPanel.getByRole('button', { name: 'Rev Garibaldi', exact: true }).isVisible());
+  assert(await rowPanel.getByRole('button', { name: 'Create Local Rev of Garibaldi', exact: true }).isVisible());
+  assert(await rowPanel.getByRole('button', { name: 'Create Rev on Server for Garibaldi', exact: true }).isVisible());
   assert(
     await rowPanel
       .getByRole('button', { name: 'Unload Garibaldi', exact: true })
@@ -821,6 +823,23 @@ try {
     'management uses the physical server folder without a Tricky prefix',
   );
   assert.equal(await otherView.locator('.library-game-count').innerText(), '3');
+  const libraryUrl = page.url();
+  const trainingMenu = training.getByRole('button', { name: 'Map actions for Training Hill' });
+  await trainingMenu.click();
+  const createServerRev = training.getByRole('button', { name: 'Create Rev on Server for Training Hill' });
+  await createServerRev.click();
+  const revDialog = page.getByRole('alertdialog', { name: 'Rev reference map?' });
+  assert.match(await revDialog.innerText(), /editable revision of Training Hill on the server.*might take a minute/);
+  await revDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await trainingMenu.click();
+  await createServerRev.click();
+  await revDialog.getByRole('button', { name: 'Create server revision' }).click();
+  await page.waitForURL(url => url.pathname === '/editor/Training_Hill_REV' && !!url.searchParams.get('project'));
+  const serverProject = new URL(page.url()).searchParams.get('project');
+  const snapshot = await (await fetch(`${api.url}/api/projects/${serverProject}`)).json();
+  assert.equal(snapshot.document.referenceRevision.level, 'server:Training_Hill');
+  await page.goto(libraryUrl);
+  await training.waitFor();
   const serverTexture = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.pathname === '/api/texture' && url.searchParams.get('level') === 'Training_Hill';
@@ -829,9 +848,9 @@ try {
   assert.equal((await serverTexture).status(), 200, 'clean server references use their server textures');
   await page.getByRole('button', { name: 'Play', exact: true }).waitFor({ timeout: 90_000 });
   const playOptions = page.getByRole('group', { name: 'Play options', exact: true });
-  assert(await playOptions.getByRole('button', { name: 'Rev', exact: true }).isHidden());
+  assert(await playOptions.getByRole('button', { name: 'Create Local Rev', exact: true }).isHidden());
   await playOptions.getByRole('button', { name: 'Map actions', exact: true }).click();
-  await playOptions.getByRole('group', { name: 'Map actions', exact: true }).getByRole('button', { name: 'Rev', exact: true }).click();
+  await playOptions.getByRole('group', { name: 'Map actions', exact: true }).getByRole('button', { name: 'Create Local Rev', exact: true }).click();
   await page.waitForURL(url => url.pathname.includes('/editor/Training_Hill_REV_1') && !!url.searchParams.get('local'));
   await page.goto(page.url() + '&agent=1');
   await page.waitForFunction(() =>

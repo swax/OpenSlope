@@ -1,9 +1,17 @@
 import type { ServerReference } from '../../shared/reference-transfer';
 import { createReferenceUploadQueue } from './reference-upload-queue';
 import { listServerReferences, uploadReference } from './reference-upload';
+import type { MapOriginSummary } from '../../core/export/origin';
+import { publicJson } from './dom';
+
+async function listEditorReferences() {
+  const { maps } = await publicJson<{ maps: MapOriginSummary[] }>('/api/levels');
+  return { maps: maps.map(map => ({ ...map, course: map.course ?? map.name })) };
+}
 
 /** Shared reference state and one upload queue across the catalogue and embedded game importer. */
-export function createReferenceLibrary() {
+export function createReferenceLibrary(admin: boolean) {
+  const list = admin ? listServerReferences : listEditorReferences;
   let maps: ServerReference[] = [];
   let ready = false;
   let refreshing: Promise<void> | null = null;
@@ -12,7 +20,7 @@ export function createReferenceLibrary() {
     for (const listener of listeners) listener();
   };
   const refresh = (): Promise<void> => {
-    refreshing ??= listServerReferences()
+    refreshing ??= list()
       .then(result => {
         maps = result.maps;
         ready = true;

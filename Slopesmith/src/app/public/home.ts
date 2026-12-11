@@ -1,9 +1,9 @@
 import './home.css';
-import { revButton } from './rev-button';
+import { localRevButton, serverRevButton } from './rev-button';
 import type { PublicCourse } from '../../core/session/public-courses';
 import { referenceRoom } from '../../core/session/public-courses';
 import { discContainsCourse, discCourseName, isDiscCourse } from '../../core/reference/disc-courses';
-import { currentAccount } from '../net/account';
+import { canCreateServerProject, currentAccount } from '../net/account';
 import { localEditorUrl } from '../navigation';
 import { deleteLocalProject, openLocalProjects } from '../state/local-projects';
 import type { ClientProject } from '../state/project-sync';
@@ -39,20 +39,12 @@ import { createLoadStatus } from '../ui/components/load-status';
 import { assetReadFailures, importedAssetReplacements, watchAssetReadFailures } from '../net/asset-versions';
 import { mapLabelWithGame } from '../../core/reference/map-game';
 
-function exportMenu(course: PublicCourse, actions: HTMLButtonElement[] = []) {
-  const button = element('button', '', 'Export…');
-  button.type = 'button';
-  button.setAttribute('aria-label', `Export ${course.name}`);
-  button.onclick = () => { void import('./export-map').then(({ showMapExportDialog }) => showMapExportDialog(course)); };
-  const buttons = course.kind === 'reference' ? [revButton(() => course), button, ...actions] : [button, ...actions];
-  return createActionMenu(buttons, { label: '⋯', name: `Map actions for ${course.name}`, className: 'library-map-actions', iconOnly: true }).el;
-}
-
 export async function showPublicHome(): Promise<void> {
   document.body.classList.add('public-play');
   const loadStatus = createLoadStatus();
   loadStatus.cancel(0);
   const account = await currentAccount();
+  const canReviseOnServer = canCreateServerProject(account);
   const offline = account.accounts === 'open' && account.offline;
   const member: SessionMember | null =
     'user' in account
@@ -76,7 +68,7 @@ export async function showPublicHome(): Promise<void> {
   let room: string | null = null;
   let preparing = false;
   const admin = member?.role === 'admin';
-  const referenceLibrary = createReferenceLibrary();
+  const referenceLibrary = createReferenceLibrary(admin);
   referenceLibrary.subscribe(renderCourses);
   let published: PublicCourse[] = [];
   let serverProjects: ClientProject[] = [];
@@ -231,6 +223,7 @@ export async function showPublicHome(): Promise<void> {
   stop.append(publicGlyph('stop'), element('span', 'public-stop-label', 'Exit'));
   header.append(stop);
   const mapControls = publicMapControls({
+    canReviseOnServer,
     course: () => selected,
     play: () => {
       void player?.play().catch(showPlayerError);
@@ -340,6 +333,19 @@ export async function showPublicHome(): Promise<void> {
       requirements.querySelector('summary')?.focus();
     }
   });
+  function exportMenu(course: PublicCourse, actions: HTMLButtonElement[] = []) {
+    const button = element('button', '', 'Export…');
+    button.type = 'button';
+    button.setAttribute('aria-label', `Export ${course.name}`);
+    button.onclick = () => { void import('./export-map').then(({ showMapExportDialog }) => showMapExportDialog(course)); };
+    const buttons: HTMLButtonElement[] = [];
+    if (course.kind === 'reference') {
+      buttons.push(localRevButton(() => course));
+      if (canReviseOnServer && course.source !== 'iso') buttons.push(serverRevButton(() => course));
+    }
+    return createActionMenu([...buttons, button, ...actions], { label: '⋯', name: `Map actions for ${course.name}`, className: 'library-map-actions', iconOnly: true }).el;
+  }
+
   function renderCourses() {
     mapCounters.clear();
     const groups = publicCourseGroups(published, cached);
@@ -779,7 +785,7 @@ export async function showPublicHome(): Promise<void> {
             return null;
           })
         : null,
-      admin && !linked
+      canReviseOnServer && !linked
         ? referenceLibrary.refresh().catch(error => {
             status.textContent = `Could not load server references: ${error instanceof Error ? error.message : String(error)}`;
             return null;

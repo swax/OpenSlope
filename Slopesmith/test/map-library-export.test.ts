@@ -223,6 +223,19 @@ try {
   const guestDownload = guest.waitForEvent('download');
   await guestDialog.getByRole('button', { name: 'Download .snowknife.zip', exact: true }).click();
   assert(readFileSync((await (await guestDownload).path())!).includes(Buffer.from('public-snow.png')));
+  await guest.goto(origin + '/?view=other');
+  const publicReference = guest.locator('.public-iso-map[data-course="ORIGINAL_EXPORT"]');
+  await publicReference.getByRole('button', { name: /^Map actions for / }).click();
+  assert(await publicReference.getByRole('button', { name: /^Create Local Rev/ }).isVisible());
+  assert(await publicReference.getByRole('button', { name: /^Create Rev on Server/ }).isHidden());
+  await addUser({ username: 'editor', password: 'library editor password', role: 'editor', inviteHandle: 'editor-test' });
+  assert((await anonymous.request.post(`${origin}/api/auth/login`, {
+    data: { username: 'editor', password: 'library editor password' },
+  })).ok());
+  await guest.reload();
+  const privateReference = guest.locator('.public-iso-map[data-course="RETAIL_EXPORT"]');
+  await privateReference.getByRole('button', { name: /^Map actions for / }).click();
+  assert(await privateReference.getByRole('button', { name: /^Create Rev on Server/ }).isVisible());
   await anonymous.close();
 
   await page.locator('#public-iso').setInputFiles(gba);

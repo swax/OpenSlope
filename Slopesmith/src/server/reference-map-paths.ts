@@ -67,8 +67,7 @@ export async function isFile(file: string) {
 }
 
 /** Keep logical names in reader payloads while resolving physical folders for all reference reads. */
-export function referenceMapData(): MapDataSource {
-  const root = mapsRoot();
+export function referenceMapData(root = mapsRoot()): MapDataSource {
   const banks = new Map<string, Promise<string>>();
   const path = (file: string) => referencePath(file, root, banks);
   return {

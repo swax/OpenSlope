@@ -2,11 +2,11 @@ import { element } from './dom';
 import { publicGlyph } from './presentation';
 import type { RideControlHelp } from '../ride/control-help';
 import type { PublicCourse, PublicCourseKind } from '../../core/session/public-courses';
-import { revButton } from './rev-button';
+import { localRevButton, serverRevButton } from './rev-button';
 import { createActionMenu } from './game-actions';
 
 /** Keep launch choices and movement help on the mountain while previewing the map. */
-export function publicMapControls(deps: { play: () => void; vr: () => void; inspect: () => void; course: () => PublicCourse | null; resetStart: () => void }) {
+export function publicMapControls(deps: { play: () => void; vr: () => void; inspect: () => void; course: () => PublicCourse | null; resetStart: () => void; canReviseOnServer: boolean }) {
   const el = element('div', 'public-map-overlays'); el.hidden = true;
   let customStart = false, playing = false;
   const legend = element('section', 'public-view-controls');
@@ -41,7 +41,8 @@ export function publicMapControls(deps: { play: () => void; vr: () => void; insp
   inspect.onclick = deps.inspect;
   play.onclick = () => { error.hidden = true; deps.play(); };
   vr.onclick = () => { error.hidden = true; deps.vr(); };
-  const menu = createActionMenu([revButton(deps.course)], {
+  const serverRev = serverRevButton(deps.course);
+  const menu = createActionMenu([localRevButton(deps.course), serverRev], {
     label: '⋯', name: 'Map actions', className: 'library-map-actions', iconOnly: true,
   });
   choices.append(play, vr, inspect, menu.el); launch.append(reset, choices, error); el.append(legend, launch, rideLegend);
@@ -50,6 +51,7 @@ export function publicMapControls(deps: { play: () => void; vr: () => void; insp
     setMapType(kind: PublicCourseKind) {
       menu.close();
       menu.el.hidden = kind !== 'reference';
+      serverRev.hidden = !deps.canReviseOnServer || deps.course()?.source === 'iso';
       inspect.replaceChildren(publicGlyph(kind === 'project' ? 'editor' : 'view'),
         document.createTextNode(kind === 'project' ? 'Edit map' : 'Inspect map'));
     },
