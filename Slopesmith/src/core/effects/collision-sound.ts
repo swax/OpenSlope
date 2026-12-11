@@ -35,6 +35,7 @@ export interface CollisionSoundIndex {
 }
 
 const indexes = new Map<string, CollisionSoundIndex>();
+const sourceIndexes = new Map<string, CollisionSoundIndex>();
 
 /** Mutable-in-place so existing UI imports see newly loaded map sidecars without a second state channel. */
 export const COURSE_BANK_LEVELS: string[] = [];
@@ -50,11 +51,16 @@ function validIndex(value: CollisionSoundIndex | null | undefined): value is Col
 }
 
 /** Register one Snowknife-generated map sidecar. Invalid or unsupported documents are ignored. */
-export function registerCollisionSoundIndex(value: CollisionSoundIndex | null | undefined): boolean {
+export function registerCollisionSoundIndex(
+  value: CollisionSoundIndex | null | undefined,
+  sourceLevel?: string,
+): boolean {
   if (!validIndex(value)) return false;
   const level = value.Level.trim().toUpperCase();
   if (!level) return false;
   indexes.set(level, value);
+  // A device extraction and a server bank with the same folder name can carry different event tables.
+  if (sourceLevel && splitMapSource(sourceLevel).source) sourceIndexes.set(sourceLevel.trim().toUpperCase(), value);
   COURSE_BANK_LEVELS.splice(
     0,
     COURSE_BANK_LEVELS.length,
@@ -68,13 +74,14 @@ export function registerCollisionSoundIndex(value: CollisionSoundIndex | null | 
 
 export function clearCollisionSoundIndexes(): void {
   indexes.clear();
+  sourceIndexes.clear();
   COURSE_BANK_LEVELS.splice(0);
 }
 
 function indexFor(level?: string): CollisionSoundIndex | undefined {
   const exact = level?.trim().toUpperCase();
   if (!exact) return indexes.values().next().value;
-  const found = indexes.get(exact);
+  const found = sourceIndexes.get(exact) ?? indexes.get(exact);
   if (found) return found;
   const asset = parseAssetVersion(level!.trim());
   return asset?.kind

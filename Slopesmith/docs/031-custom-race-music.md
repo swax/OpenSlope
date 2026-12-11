@@ -72,10 +72,11 @@ settings. Intro/start-gate stems are a different system in `DATA\AUDIO\<LEVEL>.B
 For either arrangement mode, Snowknife:
 
 1. Reads the target course's first retail song as a compatible graph donor.
-2. Converts the WAV to 36,000 Hz stereo and slices it to the exact frame count of every retail sample slot.
+2. Converts the WAV to the donor song's stereo sample rate and slices it to the exact frame count of every
+   retail sample slot.
    The source first plays from zero to loop end, then wraps to loop start while filling the donor's full span.
-3. Encodes every slice as an independent PS2 EA-XA v1 SCHl stream and installs it at the corresponding
-   128-byte-aligned retail MUS offset. Sample metadata, chunk-count fields, and offsets remain unchanged.
+3. Re-encodes each slot's PS2 EA-XA v1 audio using its original SCHl block layout. Sample metadata, block
+   sizes, and 128-byte-aligned MUS offsets remain unchanged.
 4. For **linear loop**, rewrites every audio node's existing target fields to the next sample-table node, sends
    the last sample back to the first, and maps mid-race gameplay-event slots to a retained no-jump router. The
    native event-zero race-reset/start dispatcher and final finish dispatcher are required and remain unchanged.
@@ -85,6 +86,8 @@ For either arrangement mode, Snowknife:
    through unchanged.
 6. Narrows the target course playlist to the donor song, writes the arranged BPM, and sets its
    asynchronous/delay mix to zero so the retail `.bnk` phrases do not play over the custom master.
+
+Single-course ISOs also retain the shared `[TRICK]` song and its files so the configured special track remains playable.
 
 Both modes retain the game's original short-stream loading and buffering shape. Linear loop removes normal
 path-level/event jumps and is the default for new selections; retail adaptive deliberately retains them for

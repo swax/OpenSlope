@@ -51,7 +51,14 @@ import {
   type PreparedPatches,
 } from '../../core/mesh/tessellation';
 import { patchDependency, patchVertexSpans, type NetChange } from '../../core/mesh/incremental';
-import { aiLineRatings, aiPathLines, courseCenters, DEFAULT_AI_SEED, finishFrame } from '../../core/doc/course';
+import {
+  aiLineRatings,
+  aiPathLines,
+  courseCenters,
+  courseShowoffCheckpoints,
+  DEFAULT_AI_SEED,
+  finishFrame,
+} from '../../core/doc/course';
 import { DEFAULT_LAPS, DEFAULT_RACE_MODE, DEFAULT_SHOWOFF_SECONDS, type RaceMode } from '../../core/doc/race';
 import { normalizeBoardSound } from '../../core/audio/board-sound';
 import { normalizeAnnouncer } from '../../core/audio/announcer';
@@ -69,6 +76,7 @@ import { normalizeEnvironmentBed } from '../../core/audio/environment';
 import { authoredOwnerKey, referenceOwnerKey } from './scene/prop-sound';
 import {
   authoredAmbientEvent,
+  authoredAmbientOffsetRaw,
   authoredAmbientRecord,
   AUTHORED_AMBIENT_DEFAULT_M,
 } from '../../core/effects/external-sound';
@@ -1093,10 +1101,7 @@ export class Viewport {
       getRails: () => this.rails.rails,
       getRefSplines: () => this.refSplines,
       getRefCourse: () => this.refCourse,
-      getCourseCheckpoints: () =>
-        (this.meshDoc?.course.knots ?? [])
-          .filter(knot => (knot.checkpointBonus ?? 0) > 0)
-          .map(knot => ({ pos: knot.pos, bonusSeconds: knot.checkpointBonus! })),
+      getCourseCheckpoints: () => (this.meshDoc ? courseShowoffCheckpoints(this.meshDoc.course) : []),
       getRefCheckpoints: () => this.refAnchors?.checkpoints ?? [],
       getRefStart: () => this.refAnchors?.start ?? null,
       getAiLines: () => {
@@ -4907,7 +4912,7 @@ export class Viewport {
         emitter: {
           type: prop.ambientHalfExtents ? 1 : 0,
           sound: event,
-          offset: [0, 0, 0],
+          offset: authoredAmbientOffsetRaw(prop.ambientOffset),
           params: authoredAmbientRecord({
             event,
             radius: prop.ambientRadius ?? AUTHORED_AMBIENT_DEFAULT_M,

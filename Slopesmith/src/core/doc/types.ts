@@ -51,6 +51,8 @@ export interface CourseKnot {
  */
 export interface CoursePath {
   knots: CourseKnot[];
+  /** Checkpoint locations imported from the source SOP. Alternate routes share one award group. */
+  showoffCheckpoints?: CourseShowoffCheckpoint[];
   /** Lateral falloff beyond the profile's outer edge — how many metres the shaping takes to fade back into
    *  the surrounding terrain. Wider reads as a natural bench, narrower as a cut. */
   blend: number;
@@ -61,6 +63,12 @@ export interface CoursePath {
   start?: CourseAnchor;
   /** Where the race is won, when it is not the tail of the line. Absent means the tail. */
   finish?: CourseAnchor;
+}
+
+export interface CourseShowoffCheckpoint {
+  pos: V3;
+  bonusSeconds: number;
+  group: number;
 }
 
 /**
@@ -113,7 +121,11 @@ export interface MountainMeta {
     /** Original terrain slots and their exact source references, including verified asset upgrades. */
     nativeTexturePages?: Record<string, string>;
     course: CoursePath;
-    placements?: { index: number; original: PlacedProp; scale: V3 }[];
+    placements?: { index: number; original: PlacedProp; scale: V3; effectSlot?: string }[];
+    /** Baseline signatures of the native effect slots materialized for editable play. */
+    effectSlots?: Record<string, string>;
+    /** The editable fog list has been initialized, including when the author later deletes every volume. */
+    particleVolumesImported?: true;
     rails?: Rail[];
     sun?: SunLight;
     patches: Record<string, Omit<import('../reference/terrain').RawPatch, 'Points'>>;
@@ -847,6 +859,8 @@ export interface NativeCollisionProfile {
   /** Optional native sphere-tree shape/inertia donor [Trailmap: 130-collision-data]. Required for a usable mode-3 lab fixture and for
    *  Roller to move a custom prop in a PS2 ISO. The donor must belong to the repack target level. */
   physicsSource?: { level: string; body: number; instance?: number };
+  /** Original placement's collision proxy and shape convention for a revised native instance. */
+  instanceSource?: { level: string; index: number };
 }
 
 /**
@@ -867,6 +881,8 @@ export interface PlacedProp {
   model: number;
   /** ModelName — for the outliner / tooltip. */
   name: string;
+  /** A native helper can be invisible while its collision graph remains active. */
+  visible?: boolean;
   /** Which native event layer owns this placement. Absent means the common layer shown in every mode;
    *  `showoff` exports through LTG GemIndex (state 2) and is absent in Race and Freeride. This deliberately
    *  does not expose raw LTG state 1: its general-purpose runtime semantics have not been validated. */
@@ -929,6 +945,8 @@ export interface PlacedProp {
   /** Present = the ambient region is an axis-aligned ELLIPSOID with these half-extents in editor metres,
    *  rather than the `ambientRadius` sphere. Editor axes; the export reorders them to native. */
   ambientHalfExtents?: V3;
+  /** World-axis displacement of the ambient emitter from the prop position, in editor metres. */
+  ambientOffset?: V3;
   /** Legacy pre-profile Solid preference. New documents materialize `nativeCollision`; this remains readable so
    *  older maps preserve their established inferred result [Trailmap: 130-collision-data, 150-logic]. */
   solid?: boolean;
@@ -973,6 +991,7 @@ export type PropBehaviour = Pick<
   | 'ambientRadius'
   | 'ambientFalloff'
   | 'ambientHalfExtents'
+  | 'ambientOffset'
   | 'fullBright'
   | 'memberBehaviour'
 >;

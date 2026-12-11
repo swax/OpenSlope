@@ -188,6 +188,43 @@ public class EaXaStreamEncoderTests
                 $"sample {i} across the block boundary drifted by {Math.Abs(pcm[i] - decoded[i])}");
     }
 
+    [Theory]
+    [InlineData(36000, 2408)]
+    [InlineData(44100, 2940)]
+    public void RewritingAStockSlotKeepsItsBlockCadenceAndUpdatesBothPredictors(int rate, int cadence)
+    {
+        int frames = cadence * 2 + 1110;
+        short[] pcm = Interleave(frames, 2, (i, c) => Tone(i, 0.003 + c * 0.004, 18000));
+        byte[] donor = EaXaStreamEncoder.EncodeSchl(new short[pcm.Length], 2, rate, cadence);
+        byte[] rewritten = (byte[])donor.Clone();
+
+        EaXaStreamEncoder.RewriteStereoSchl(rewritten, pcm);
+
+        var handler = Read(rewritten);
+        short[] decoded = handler.DecodeAudio();
+        Assert.Equal(rate, handler.SampleRate);
+        Assert.Equal(frames, handler.SampleCount);
+        Assert.Equal(pcm.Length, decoded.Length);
+        Assert.True(RootMeanSquareError(pcm, decoded) < 120);
+        int block = BitConverter.ToInt32(donor, 4) + 12;
+        Assert.Equal(donor[..block], rewritten[..block]);
+        for (int first = 0; first < frames; first += cadence)
+        {
+            Assert.Equal(Math.Min(cadence, frames - first), BitConverter.ToInt32(rewritten, block + 8));
+            Assert.Equal(donor[block..(block + 20)], rewritten[block..(block + 20)]);
+            int right = BitConverter.ToInt32(rewritten, block + 16);
+            if (first > 0)
+            {
+                Assert.Equal(decoded[(first - 1) * 2], BitConverter.ToInt16(rewritten, block + 20));
+                Assert.Equal(decoded[(first - 2) * 2], BitConverter.ToInt16(rewritten, block + 22));
+                Assert.Equal(decoded[(first - 1) * 2 + 1], BitConverter.ToInt16(rewritten, block + 20 + right));
+                Assert.Equal(decoded[(first - 2) * 2 + 1], BitConverter.ToInt16(rewritten, block + 22 + right));
+            }
+            block += BitConverter.ToInt32(rewritten, block + 4);
+        }
+        Assert.Equal(donor[block..], rewritten[block..]);
+    }
+
     [Fact]
     public void EncodingIsDeterministic()
     {

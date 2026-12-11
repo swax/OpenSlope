@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { customSoundUrl } from '../../net/asset-paths';
+import { collisionSoundLevel } from '../../../core/effects/collision-sound';
 import {
   externalSoundField,
   externalSoundReach,
@@ -78,7 +79,7 @@ export interface AmbientSoundHooks {
  * used clip before the listener enters its region instead of putting I/O on the first audible scan. */
 export function ambientSoundUrl(installedLevel: string, source: AmbientSoundSource): string | null {
   if (source.file) return customSoundUrl(source.file);
-  const bankLevel = source.level || installedLevel;
+  const bankLevel = collisionSoundLevel(source.level || installedLevel);
   const route = source.emitter.route;
   if (route) {
     if (

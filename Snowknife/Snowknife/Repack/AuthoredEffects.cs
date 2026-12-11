@@ -35,11 +35,10 @@ namespace Snowknife.Repack;
 ///
 /// Two node kinds name ANOTHER instance, and their payload is a raw index into the level instance table —
 /// one u32 per Instances.json row, in row order [Trailmap: 230-level-ssf]. MainType 7 runs a graph over there;
-/// MainType 24 puts the RIDER there. That index does not exist yet when this runs: the authored rows are
-/// appended afterwards by <see cref="CanonicalMapProps.Append"/>. So the document's instance rows name a
-/// Slopesmith PLACEMENT, compilation emits the node with a -1 index and records it, and
-/// <see cref="ResolveHops"/> back-patches the packed indices in the window between the prop append and the
-/// level build. Getting this wrong is silent — both opcodes go through the same resolver, which bounds-checks,
+/// MainType 24 puts the RIDER there. A retained reference placement already has its validated donor index.
+/// Authored rows are appended afterwards by <see cref="CanonicalMapProps.Append"/>. For those, compilation
+/// emits a -1 index and <see cref="ResolveHops"/> fills it after the prop append. Getting this wrong is silent:
+/// both opcodes go through the same resolver, which bounds-checks,
 /// so a bad index is an invisible no-op — hence the compiler refuses a reference it cannot resolve rather than
 /// shipping a plausible one. For the teleport the stakes are higher than for the hop, because an in-range
 /// WRONG index does not do nothing: it drops the rider somewhere the author never placed anything.
@@ -124,7 +123,7 @@ internal static class AuthoredEffects
     /// export carries no compilable attachments; the work file is only rewritten when something compiled.
     /// </summary>
     public static Dictionary<string, Wiring>? Compile(string customDir, string workDir, out List<Hop> hops,
-        bool keepHudText = false)
+        bool keepHudText = false, IReadOnlyDictionary<string, int>? retainedEffectTargets = null)
     {
         hops = new List<Hop>();
         string fxPath = Path.Combine(customDir, "Effects.json");
@@ -154,18 +153,22 @@ internal static class AuthoredEffects
         // An instance-naming node names a document instance row; that row names a Slopesmith placement through
         // its extensions, and bakedGroups joins the placement to the Props.obj group the append names the packed
         // instance after. Resolve that whole chain here — only the packed array INDEX has to wait.
-        var hopTargets = new Dictionary<string, (string InstanceName, string TargetId)>(StringComparer.Ordinal);
+        var hopTargets = new Dictionary<string, (int Index, string? InstanceName, string TargetId)>(StringComparer.Ordinal);
         foreach (var instance in (doc["instances"] as JArray ?? new JArray()).OfType<JObject>())
         {
             if ((string?)instance["id"] is not { Length: > 0 } instanceId) continue;
             if ((string?)instance["extensions"]?["slopesmith"]?["placement"] is not { Length: > 0 } placement) continue;
+            if (retainedEffectTargets?.TryGetValue(instanceId, out int index) == true)
+            {
+                hopTargets[instanceId] = (index, null, placement);
+                continue;
+            }
             var targetGroups = (bakedGroups[placement] as JArray)?
                 .Select(t => (string?)t).Where(s => !string.IsNullOrEmpty(s)).ToList();
-            if (targetGroups == null || targetGroups.Count == 0)
-            { Log.Warn($"  WARN: hop target {placement} has no baked Props.obj group — graphs acting on it are skipped."); continue; }
+            if (targetGroups == null || targetGroups.Count == 0) continue;
             if (targetGroups.Count > 1)
                 Log.Warn($"  WARN: hop target {placement} baked as {targetGroups.Count} groups — the node names ONE instance; using {targetGroups[0]}.");
-            hopTargets[instanceId] = (SanitizeGroupName(targetGroups[0]!), placement);
+            hopTargets[instanceId] = (-1, SanitizeGroupName(targetGroups[0]!), placement);
         }
 
         int splineCount = 0;
@@ -267,15 +270,13 @@ internal static class AuthoredEffects
                     { Log.Warn($"  WARN: graph {graphId} acts on an instance but names no graph to run on it — its slot is skipped."); return null; }
                     int hopGraph = AppendGraph(hopGraphId);
                     if (hopGraph < 0) return null;
-                    // -1 stands in until ResolveHops knows the packed row. The pair is written whole so a
-                    // half-populated payload can never fall back to the "instance 0, graph 0" the native
-                    // struct's defaults would produce.
                     compiledPayload["Instance"] = new JObject
                     {
-                        ["InstanceIndex"] = -1,
+                        ["InstanceIndex"] = target.Index,
                         ["EffectIndex"] = hopGraph,
                     };
-                    graphHops.Add((effects.Count, target.InstanceName, target.TargetId, mainType));
+                    if (target.InstanceName != null)
+                        graphHops.Add((effects.Count, target.InstanceName, target.TargetId, mainType));
                 }
                 if (mainType == 21)
                 {
@@ -300,8 +301,9 @@ internal static class AuthoredEffects
                     if ((string?)refs?["instance"] is not { Length: > 0 } instanceId
                         || !hopTargets.TryGetValue(instanceId, out var target))
                     { Log.Warn($"  WARN: graph {graphId} teleports to instance {named}, which no placement-bound instance row resolves — its slot is skipped."); return null; }
-                    compiledPayload["TeleportInstanceIndex"] = -1;
-                    graphHops.Add((effects.Count, target.InstanceName, target.TargetId, mainType));
+                    compiledPayload["TeleportInstanceIndex"] = target.Index;
+                    if (target.InstanceName != null)
+                        graphHops.Add((effects.Count, target.InstanceName, target.TargetId, mainType));
                 }
                 // MainType + the payload verbatim, minus explicit nulls: the exact EffectHeaders node dialect.
                 var entry = new JObject { ["MainType"] = mainType };

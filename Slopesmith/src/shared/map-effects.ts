@@ -91,15 +91,30 @@ export async function readMapEffectsDocument(io: MapDataSource, directory: strin
   return document;
 }
 
+/** Standalone PBD fog can exist independently of the map's SSF effects and scenery. */
+export async function readReferenceParticleVolumes(io: MapDataSource, level: string) {
+  const safe = safeDataName(level);
+  const dir = join(io.root, safe);
+  const [instances, models] = await Promise.all([
+    io.readJsonOr<{ Particles?: unknown[] } | null>(join(dir, 'ParticleInstances.json'), null),
+    io.readJsonOr<{ ParticlePrefabs?: unknown[] } | null>(join(dir, 'ParticleModels.json'), null),
+  ]);
+  const volumes = particleVolumesFromNative(instances?.Particles, models?.ParticlePrefabs);
+  if (!volumes.length) return volumes;
+  const texture = await readParticleTextureReference(io, 'fog0.png', [safe]).catch(() => undefined);
+  return volumes.map(volume => ({ ...volume, donor: safe, ...(texture && { texture }) }));
+}
+
 /** Read the canonical instance-to-effect-slot join used by the reference Effects viewer/runtime. */
 export async function readReferenceEffects(io: MapDataSource, level: string): Promise<ReferenceEffectsPayload> {
   const safe = safeDataName(level);
   const dir = join(io.root, safe);
   // Effects.json and Instances.json are the two large reads of this route and are independent, so they are
   // fetched together rather than one after the other.
-  const [rawDocument, rawInstancesFile] = await Promise.all([
+  const [rawDocument, rawInstancesFile, particleVolumes] = await Promise.all([
     readMapEffectsDocument(io, dir),
     io.readJsonOr<{ Instances?: RawInstance[] } | null>(join(dir, 'Instances.json'), null),
+    readReferenceParticleVolumes(io, safe),
   ]);
   if (rawDocument === null) throw new Error(`${safe} has no Effects.json; re-extract or re-export the level`);
   if (!rawInstancesFile) throw new Error(`no Instances.json for ${safe}; re-extract or re-export the level`);
@@ -138,23 +153,6 @@ export async function readReferenceEffects(io: MapDataSource, level: string): Pr
         : -1,
     contact: instanceContact(raw),
   }));
-  const [particleInstancesFile, particleModelsFile] = await Promise.all([
-    io.readJsonOr<{ Particles?: unknown[] } | null>(join(dir, 'ParticleInstances.json'), null),
-    io.readJsonOr<{ ParticlePrefabs?: unknown[] } | null>(join(dir, 'ParticleModels.json'), null),
-  ]);
-  // Both files are needed to place a volume; a level shipping only one contributes none.
-  const particleVolumes =
-    particleInstancesFile && particleModelsFile
-      ? particleVolumesFromNative(particleInstancesFile.Particles ?? [], particleModelsFile.ParticlePrefabs ?? [])
-      : ([] as ReturnType<typeof particleVolumesFromNative>);
-  if (particleVolumes.length) {
-    const texture = await readParticleTextureReference(io, 'fog0.png', [safe]).catch(() => undefined);
-    for (const volume of particleVolumes) {
-      volume.donor = safe;
-      if (texture) volume.texture = texture;
-    }
-  }
-
   return {
     level: safe,
     document: rawDocument,

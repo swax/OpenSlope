@@ -147,6 +147,8 @@ export interface AuthoredAmbientSpec {
   falloff?: number;
   /** Present = an axis-aligned ellipsoid region (native type 1) with these half-extents in editor metres. */
   halfExtents?: V3;
+  /** World-axis displacement in editor metres. */
+  offset?: V3;
 }
 
 /** Authored ambience is bounded to the same range the radius control has always offered, in metres. */
@@ -178,7 +180,7 @@ export function authoredAmbientEmitter(spec: AuthoredAmbientSpec): ExternalSound
     return {
       type: 1,
       sound: spec.event,
-      offset: [0, 0, 0],
+      offset: spec.offset ?? [0, 0, 0],
       // Axis-aligned by construction, written as the UNIT axis rather than a zero vector. Both read as "no
       // orientation to apply" here — the region maths short-circuits an axis already parallel to local +Z —
       // but retail ships only three type-1 records and every one carries a real axis, so a zero vector is
@@ -198,9 +200,15 @@ export function authoredAmbientEmitter(spec: AuthoredAmbientSpec): ExternalSound
   return {
     type: 0,
     sound: spec.event,
-    offset: [0, 0, 0],
+    offset: spec.offset ?? [0, 0, 0],
     params: [clampMetres(spec.radius, AUTHORED_AMBIENT_DEFAULT_M), curve],
   };
+}
+
+/** Convert authored emitter displacement into the native raw world frame. */
+export function authoredAmbientOffsetRaw([x, y, z]: V3 = [0, 0, 0]): V3 {
+  const cm = (metres: number) => Math.round(metres * 100) || 0;
+  return [cm(-x), cm(-z), cm(y)];
 }
 
 /**

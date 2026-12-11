@@ -22,6 +22,7 @@ import {
 } from '../src/core/particles/volumes';
 import { createEmptyEffectsDocument } from '../src/core/effects/authoring';
 import { readReferenceEffects } from '../src/shared/map-effects';
+import { readReferenceRevisionTerrain } from '../src/shared/map-levels';
 
 const root = mkdtempSync(join(tmpdir(), 'slopesmith-particle-sources-'));
 process.env.SLOPESMITH_MAPS_ROOT = root;
@@ -46,10 +47,19 @@ assert(
 const native = particleVolumesToNative([createFogVolume([0, 2, 0])]);
 writeFileSync(join(level, 'Effects.json'), JSON.stringify(createEmptyEffectsDocument('TRICKY_GARI')));
 writeFileSync(join(level, 'Instances.json'), JSON.stringify({ Instances: [] }));
+writeFileSync(join(level, 'Patches.json'), JSON.stringify({ Patches: [] }));
 writeFileSync(join(level, 'ParticleInstances.json'), JSON.stringify(native.instances));
 writeFileSync(join(level, 'ParticleModels.json'), JSON.stringify(native.models));
 const reference = await readReferenceEffects(referenceMapData(), 'TRICKY_GARI');
 assert.equal(reference.particleVolumes?.[0].texture, pinned, 'native reference fog exposes its asset2 texture');
+unlinkSync(join(level, 'Effects.json'));
+const revisionSource = await readReferenceRevisionTerrain(referenceMapData(), 'TRICKY_GARI');
+assert.equal(revisionSource.effects, null);
+assert.deepEqual(
+  revisionSource.particleVolumes,
+  reference.particleVolumes,
+  'revisions read fog even without SSF effects',
+);
 const copy = cloneParticleVolume(reference.particleVolumes![0], []);
 assert.equal(
   normalizeParticleVolumes(JSON.parse(JSON.stringify([copy])))[0].texture,

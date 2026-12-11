@@ -2,9 +2,12 @@
 
 import * as THREE from 'three';
 import { createCheckpointTracker } from '../src/app/ride/checkpoints';
+import { courseShowoffCheckpoints } from '../src/core/doc/course';
 import { blankMountain, migrateMountain } from '../src/core/doc/mountain';
 import { normalizeCheckpointBonus } from '../src/core/doc/race';
+import { serializeMountain } from '../src/core/doc/serialize';
 import { buildLevelFiles } from '../src/core/export/level';
+import { reviseReference } from '../src/core/reference/revise';
 import { showoffCheckpoints, type CoursePathFile } from '../src/core/reference/terrain';
 import { check, failures } from './check';
 
@@ -71,6 +74,58 @@ check(normalizeCheckpointBonus(999) === 600, 'authoring: a malformed oversized p
   check(
     Math.abs(checkpoints[0].pos[0] + 50) < 0.01 && Math.abs(checkpoints[1].pos[2] - 20) < 0.01,
     'reference: EventStart is interpolated to each route’s own editor-space position',
+  );
+
+  const doc = reviseReference(
+    'MESA',
+    {
+      patches: [
+        { SurfaceType: 1, Points: Array.from({ length: 16 }, (_, i) => [Math.floor(i / 4) * 3333, (i % 4) * 700, 0]) },
+      ],
+      course: {
+        points: [
+          [0, 0, 0],
+          [-100, 0, 0],
+        ],
+        checkpoints,
+      },
+    },
+    true,
+    'MESA',
+  );
+  const loaded = migrateMountain(JSON.parse(JSON.stringify(serializeMountain(doc))));
+  const imported = courseShowoffCheckpoints(loaded.course);
+  check(
+    imported.length === 2 && imported.every(cp => cp.group === checkpoints[0].group),
+    'revision: both locations and their shared group survive saving',
+  );
+  const untouched = buildLevelFiles(loaded, [], { lighting: false });
+  check(
+    !untouched.text['AIP.json'] && !untouched.text['SOP.json'],
+    'revision: an unchanged course keeps the native route files',
+  );
+
+  const worldLine = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(-100, 0, 0)];
+  const tracker = createCheckpointTracker(
+    worldLine,
+    imported.map(cp => ({ ...cp, pos: new THREE.Vector3(...cp.pos) })),
+  )!;
+  tracker.step(new THREE.Vector3(-45, 0, 18));
+  const awards = tracker.step(new THREE.Vector3(-55, 0, 18));
+  check(
+    awards.length === 1 && awards[0].bonusSeconds === 120,
+    'revision: crossing the alternate route awards its bonus once',
+  );
+
+  loaded.course.knots.at(-1)!.checkpointBonus = 30;
+  const edited = buildLevelFiles(loaded, [], { lighting: false });
+  const sop = JSON.parse(edited.text['SOP.json']) as CoursePathFile;
+  const awardsOnExport = sop.RaceLines?.[0].PathEvents?.filter(event => event.EventType === 11).map(
+    event => event.EventValue,
+  );
+  check(
+    JSON.stringify(awardsOnExport) === '[150,30]',
+    'revision: a regenerated line keeps the nearest imported award and the authored checkpoint',
   );
 }
 

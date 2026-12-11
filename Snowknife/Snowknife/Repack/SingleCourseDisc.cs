@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using DiscUtils;
 using DiscUtils.Iso9660;
+using Snowknife.Export;
 using Snowknife.Formats;
 using Snowknife.Services;
 
@@ -50,9 +51,13 @@ internal sealed class SingleCourseDisc(IsoService iso, string source, string lev
             image.Add(path, Required(cd, path));
         if (authoredMusic)
         {
-            var song = CustomMusicInject.LeadSong(level, ReadText(cd, Playlist), ReadText(cd, MusicInf));
-            var members = song.Entries.Where(e => e.Key is "PATHDATA" or "MUSDATA" or "LOOPDATA")
-                .Select(e => e.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            string map = ReadText(cd, Playlist), inf = ReadText(cd, MusicInf);
+            var entries = CustomMusicInject.LeadSong(level, map, inf).Entries.AsEnumerable();
+            // TRICK is a shared special song, even on discs with only one playable course.
+            if (MusicExporter.ParseInf(map).ContainsKey("TRICK"))
+                entries = entries.Concat(CustomMusicInject.LeadSong("TRICK", map, inf).Entries);
+            var members = entries.Where(e => e.Key is "PATHDATA" or "MUSDATA" or "LOOPDATA")
+                .Select(e => BigfPaths.FileName(e.Value)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             image.Builder.AddFile(Music + ";1", Select(cd, Music, members.Contains));
             image.Add(Playlist, Required(cd, Playlist));
             image.Add(MusicInf, Required(cd, MusicInf));

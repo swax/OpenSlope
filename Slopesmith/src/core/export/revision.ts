@@ -4,6 +4,7 @@ import { canonicalJson } from '../doc/canonical';
 import { toRaw } from './level';
 import { revisionDiscSlot } from './disc';
 import { effectAttachments } from '../effects/authoring';
+import { revisionEffectSignatures } from '../reference/revision-gameplay';
 
 /** Retail effects address splines by ordinal. Keep those slots across deletes and reordering,
  * then append newly drawn paths. A retired rail keeps a non-grind route for native consumers. */
@@ -35,20 +36,28 @@ export function revisionPlacements(doc: QuadMeshDoc) {
   const revision = doc.referenceRevision;
   const slot = revisionDiscSlot(revision?.slot);
   if (!revision || !slot) return;
-  const retained = new Set<string>();
+  const retained = new Map<string, { index: number; model: number; name: string }>();
   const current = new Map(doc.props?.map(p => [p.id, p]));
   const edits = [];
-  const attached = new Set(doc.effects ? effectAttachments(doc.effects).map(a => a.target.id) : []);
+  const attached = new Map(doc.effects && effectAttachments(doc.effects).map(a => [a.target.id, a]));
+  const signatures = revision.effectSlots && doc.effects ? revisionEffectSignatures(doc.effects) : null;
   const behaviour = ({ pos, yaw, pitch, roll, scale, labels, assembly, ...rest }: PlacedProp) => rest;
-  for (const { index, original, scale } of revision.placements ?? []) {
+  for (const { index, original, scale, effectSlot } of revision.placements ?? []) {
     const id = original.id!;
     const prop = current.get(id);
     const target = { index, model: original.model, name: original.name };
-    if (!prop || canonicalJson(behaviour(prop)) !== canonicalJson(behaviour(original)) || attached.has(id)) {
+    const attachment = attached.get(id);
+    const effectChanged = effectSlot
+      ? !attachment?.enabled ||
+        attachment.slot !== effectSlot ||
+        !signatures?.has(effectSlot) ||
+        signatures.get(effectSlot) !== revision.effectSlots?.[effectSlot]
+      : !!attachment;
+    if (!prop || canonicalJson(behaviour(prop)) !== canonicalJson(behaviour(original)) || effectChanged) {
       edits.push({ ...target, hide: true });
       continue;
     }
-    retained.add(id);
+    retained.set(id, target);
     const moved = prop.pos.some((n, i) => n !== original.pos[i]);
     const rotated =
       prop.yaw !== original.yaw ||
@@ -62,5 +71,5 @@ export function revisionPlacements(doc: QuadMeshDoc) {
         ...(prop.scale !== original.scale && { Scale: scale.map(n => (n * prop.scale) / original.scale) }),
       });
   }
-  return { slot, edits, additions: doc.props?.filter(p => !p.id || !retained.has(p.id)) };
+  return { slot, edits, retained, additions: doc.props?.filter(p => !p.id || !retained.has(p.id)) };
 }

@@ -2121,6 +2121,64 @@ selectionLayer.setSelection(null);
   selectionLayer.setPlacedProps([], null);
 }
 
+{
+  const shard = {
+    mat: -1,
+    positions: new Float32Array([0, 0, 0, 45, 0, 0, 0, 30, 0]),
+    uvs: new Float32Array(6),
+    indices: new Uint32Array([0, 1, 2]),
+  };
+  const pivot: V3 = [40, 15, 0];
+  extentAssets.registerPropModels({
+    level: 'TEST',
+    instances: [],
+    materials: new Map(),
+    crowdFrames: [],
+    models: [
+      {
+        id: 100,
+        name: 'LCD debris',
+        subs: [
+          { ...shard, piece: 1, piecePivot: pivot },
+          { ...shard, piece: 2 },
+        ],
+      },
+    ],
+  });
+  const id = 'prop-lcd-debris';
+  selectionLayer.setPlacedProps(
+    [{ id, level: 'TEST', model: 100, name: 'LCD debris', pos: [2, 3, 4], yaw: 32, scale: 2, visible: false }],
+    null,
+  );
+  const root = selectionLayer.placedPropMeshes[0];
+  const [first, second] = root.children[0].children;
+  root.updateWorldMatrix(true, true);
+  const start = first.matrix.clone();
+  const other = second.matrix.clone();
+  const pivotBefore = new THREE.Vector3().fromArray(pivot).applyMatrix4(first.matrixWorld);
+  const offset = new THREE.Vector3(2, 3, 4);
+  check(
+    !root.visible && selectionLayer.runtimePropPieceIds(id).join() === '1,2',
+    'Hidden native LCD debris exposes its shards without a model clip',
+  );
+  selectionLayer.setRuntimePropVisible(id, true);
+  selectionLayer.setRuntimePropPieceMotions(id, [
+    { piece: 1, offset, rotation: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.7) },
+  ]);
+  root.updateWorldMatrix(true, true);
+  const pivotAfter = new THREE.Vector3().fromArray(pivot).applyMatrix4(first.matrixWorld);
+  check(
+    root.visible &&
+      pivotAfter.distanceTo(pivotBefore.add(offset)) < 1e-8 &&
+      !first.matrix.equals(start) &&
+      second.matrix.equals(other),
+    'A native shard rotates around its extracted pivot and leaves the other piece in place',
+  );
+  selectionLayer.resetRuntimeProps();
+  check(!root.visible && first.matrix.equals(start), 'Reset hides native debris and restores its resting mesh matrix');
+  selectionLayer.setPlacedProps([], null);
+}
+
 // Test mode: a prop standing on the ride target is part of that mountain, so its clicked point is an ordinary
 // play point (the start flag / an AI drop) rather than an unavailable-target notice. Props on the OTHER mountain
 // stay rejected, exactly like the terrain under them.

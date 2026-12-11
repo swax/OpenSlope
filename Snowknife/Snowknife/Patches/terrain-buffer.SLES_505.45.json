@@ -1,0 +1,25 @@
+{
+  "name": "terrain-buffer",
+  "target": "SLES_505.45",
+  "formatVersion": 2,
+  "targetSize": 2933092,
+  "notes": "Expands the European build's terrain submission storage. The allocation and initialization instructions match the US build's instruction pair at the corresponding sites in the PAL executable. Evidence: [Trailmap: 400-terrain-buffer].",
+  "runtimeAddresses": [
+    1947212,
+    1947276
+  ],
+  "regions": [
+    {
+      "fileOffset": 902732,
+      "length": 4,
+      "originalSha256": "a0d37b0015e3b91e33008accce638bdcb75fb8fcfa301ae08be7e2770d9584c9",
+      "patched": "0600053c"
+    },
+    {
+      "fileOffset": 902796,
+      "length": 4,
+      "originalSha256": "ce428bdc7c1d3dca0acfd40a8a6ce9ced540f7ae7385be9bcb9faa079f104c47",
+      "patched": "0600063c"
+    }
+  ]
+}

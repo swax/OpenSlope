@@ -402,7 +402,7 @@ export function effectNode(document: EffectsDocument, selection: EffectSelection
   return owner && selection.nodeId ? (owner.nodes.find(x => x.id === selection.nodeId) ?? null) : null;
 }
 
-const emptyEffectCircumstances = (): EffectSlot['circumstances'] => ({
+export const emptyEffectCircumstances = (): EffectSlot['circumstances'] => ({
   persistent: null,
   collision: null,
   slot3: null,
@@ -923,11 +923,12 @@ export function authoredPropMaterialControl(
       })
       .map(instance => instance.id),
   );
-  for (const owner of [...document.graphs, ...document.functions])
-    for (const node of owner.nodes) {
-      if (node.mainType !== 7 || !targets.has(node.references?.instance ?? '')) continue;
-      inspect(document.graphs.find(graph => graph.id === node.references?.effectGraph));
-    }
+  if (targets.size)
+    for (const owner of [...document.graphs, ...document.functions])
+      for (const node of owner.nodes) {
+        if (node.mainType !== 7 || !targets.has(node.references?.instance ?? '')) continue;
+        inspect(document.graphs.find(graph => graph.id === node.references?.effectGraph));
+      }
   return hasControl && installedControl ? installedControl : crackedControl;
 }
 

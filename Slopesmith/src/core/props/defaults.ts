@@ -37,6 +37,7 @@ export const PROP_BEHAVIOUR_FIELDS = [
   'ambientRadius',
   'ambientFalloff',
   'ambientHalfExtents',
+  'ambientOffset',
   'fullBright',
   'memberBehaviour',
 ] as const satisfies readonly (keyof PropBehaviour)[];
@@ -48,6 +49,7 @@ const AMBIENT_FIELDS = [
   'ambientRadius',
   'ambientFalloff',
   'ambientHalfExtents',
+  'ambientOffset',
 ] as const satisfies readonly (keyof PropBehaviour)[];
 
 /** A behaviour with its collision profile always present — what a placement is actually stamped with. */
@@ -153,6 +155,9 @@ export function sanitizePropBehaviour(raw: unknown): PropBehaviour | null {
   const extents = r.ambientHalfExtents;
   if (Array.isArray(extents) && extents.length === 3 && extents.every(e => finiteAtLeast(e, 0) && e > 0))
     out.ambientHalfExtents = [extents[0], extents[1], extents[2]];
+  const offset = r.ambientOffset;
+  if (Array.isArray(offset) && offset.length === 3 && offset.every(Number.isFinite))
+    out.ambientOffset = [offset[0], offset[1], offset[2]];
   if (r.fullBright === true) out.fullBright = true;
   // A group's per-member behaviour: model-id keys, each a complete behaviour of its own. Members carry no mode
   // layer (it is the group's) and no members of their own.

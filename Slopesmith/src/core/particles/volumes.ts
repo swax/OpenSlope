@@ -117,10 +117,11 @@ function volumeObject(raw: RawParticleObject): ParticleVolumeObject {
 
 /** Join the native instance/model tables through the recovered +0x40 `ParticleModelIndex` reference. */
 export function particleVolumesFromNative(instancesInput: unknown, modelsInput: unknown): ParticleVolume[] {
-  const instances = Array.isArray(instancesInput) ? (instancesInput as RawParticleInstance[]) : [];
+  const instances = Array.isArray(instancesInput) ? (instancesInput as (RawParticleInstance | null)[]) : [];
   const models = Array.isArray(modelsInput) ? (modelsInput as RawParticleModel[]) : [];
   return instances
-    .map((raw, index) => {
+    .flatMap((raw, index) => {
+      if (!raw || typeof raw !== 'object') return [];
       const name = String(raw.ParticleName ?? `Fog_Volume_${index}`);
       const model = models[integer(raw.ParticleModelIndex, -1)];
       const headers =
@@ -128,23 +129,25 @@ export function particleVolumesFromNative(instancesInput: unknown, modelsInput: 
       const loc = vec3(raw.Location, [0, 0, 0]);
       const min = vec3(raw.LowestXYZ, loc),
         max = vec3(raw.HighestXYZ, loc);
-      return {
-        id: `particle-volume:${index}`,
-        name,
-        pos: particleEditorFromRaw(loc),
-        nativeRotation: quat(raw.Rotation),
-        scale: vec3(raw.Scale, [1, 1, 1]),
-        boundsOffsetMin: [min[0] - loc[0], min[1] - loc[1], min[2] - loc[2]] as V3,
-        boundsOffsetMax: [max[0] - loc[0], max[1] - loc[1], max[2] - loc[2]] as V3,
-        objects: headers.map(header => volumeObject((header.ParticleObject ?? {}) as RawParticleObject)),
-        unknownInts: [
-          integer(raw.UnknownInt8),
-          integer(raw.UnknownInt9),
-          integer(raw.UnknownInt10),
-          integer(raw.UnknownInt11),
-          integer(raw.UnknownInt12),
-        ] as [number, number, number, number, number],
-      };
+      return [
+        {
+          id: `particle-volume:${index}`,
+          name,
+          pos: particleEditorFromRaw(loc),
+          nativeRotation: quat(raw.Rotation),
+          scale: vec3(raw.Scale, [1, 1, 1]),
+          boundsOffsetMin: [min[0] - loc[0], min[1] - loc[1], min[2] - loc[2]] as V3,
+          boundsOffsetMax: [max[0] - loc[0], max[1] - loc[1], max[2] - loc[2]] as V3,
+          objects: headers.map(header => volumeObject((header?.ParticleObject ?? {}) as RawParticleObject)),
+          unknownInts: [
+            integer(raw.UnknownInt8),
+            integer(raw.UnknownInt9),
+            integer(raw.UnknownInt10),
+            integer(raw.UnknownInt11),
+            integer(raw.UnknownInt12),
+          ] as [number, number, number, number, number],
+        },
+      ];
     })
     .filter(volume => volume.objects.some(object => object.puffs.length));
 }

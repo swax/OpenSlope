@@ -1,4 +1,4 @@
-import type { CoursePath, QuadMeshDoc, V3 } from './types';
+import type { CoursePath, CourseShowoffCheckpoint, QuadMeshDoc, V3 } from './types';
 import { frameAt, paramsAt, sampleSpine, spineAt, totalLength } from '../math/spine';
 import { add, mul, norm, cross, sub } from '../math/vec';
 import { surfaceSamplesAt } from '../mesh/surface-height';
@@ -18,6 +18,18 @@ export const GATE_SPACING = 1.4;
 const GATE_FADE_POINTS = 5;
 /** Gate-path length in course points (~150 m at the ~15 m step; retail lead-ins run 250-375 m). */
 const GATE_LINE_POINTS = 10;
+
+/** Imported alternate routes keep their shared group. Each authored knot supplies a separate award. */
+export function courseShowoffCheckpoints(course: CoursePath): CourseShowoffCheckpoint[] {
+  const imported = course.showoffCheckpoints ?? [];
+  let group = imported.reduce((next, checkpoint) => Math.max(next, checkpoint.group + 1), 0);
+  return [
+    ...imported,
+    ...course.knots.flatMap(({ pos, checkpointBonus }) =>
+      checkpointBonus && checkpointBonus > 0 ? [{ pos, bonusSeconds: checkpointBonus, group: group++ }] : [],
+    ),
+  ];
+}
 
 /** The ~15 m sampling step every exported path shares, so the gate lead-ins, the AI lines and the race-line
  *  spine all land on the same stations. */
@@ -87,6 +99,11 @@ function stationFrame(course: CoursePath, pos: V3, station: number): CourseEndFr
   const samples = sampleSpine(course.knots);
   const smp = spineAt(samples, Math.min(Math.max(station, 0), totalLength(samples)));
   return endFrame(pos, smp.fwd, paramsAt(course.knots, smp.k).width);
+}
+
+/** Take the nearest course heading while keeping the marker at its own position. */
+export function courseFrameAt(course: CoursePath, pos: V3): CourseEndFrame {
+  return stationFrame(course, pos, anchorStation(course, pos));
 }
 
 /** Where the field is staged. Absent an anchor this is the course head, whose gate is exactly perpendicular

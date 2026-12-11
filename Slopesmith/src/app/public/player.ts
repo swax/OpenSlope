@@ -271,6 +271,7 @@ export async function preparePublicPlayer(
         .flatMap(prop => [
           prop.level,
           ...(prop.nativeCollision?.physicsSource?.level ? [prop.nativeCollision.physicsSource.level] : []),
+          ...(prop.nativeCollision?.instanceSource?.level ? [prop.nativeCollision.instanceSource.level] : []),
         ])
         .filter(level => !!parseAssetVersion(level) || (!level.startsWith('@') && !!findMapChoice(copies, level))),
     );

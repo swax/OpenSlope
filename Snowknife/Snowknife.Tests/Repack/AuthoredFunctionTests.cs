@@ -161,6 +161,38 @@ public class AuthoredFunctionTests
     }
 
     [Fact]
+    public void AnAuthoredChainCanHopAndTeleportToTheExactRetainedNativeInstance()
+    {
+        using var dir = new TempDir();
+        WriteWork(dir);
+        WriteDocument(dir, new JArray(),
+            Owner("graph:0", "Collision",
+                Node(7, references: new JObject { ["instance"] = "instance:0", ["effectGraph"] = "graph:1" }),
+                Node(24, references: new JObject { ["instance"] = "instance:0" })),
+            Owner("graph:1", "Receiver", Node(4, new JObject { ["WaitTime"] = 1.0 })));
+        string effectsPath = dir.File("custom/Effects.json");
+        var effects = JObject.Parse(File.ReadAllText(effectsPath));
+        ((JObject)effects["extensions"]!["slopesmith"]!["bakedGroups"]!).Remove("prop:target");
+        File.WriteAllText(effectsPath, effects.ToString());
+        dir.Write("work/Instances.json", """
+            { "Instances": [{"InstanceName":"Twin","ModelID":3},{"InstanceName":"Twin","ModelID":3}] }
+            """);
+        dir.Write("custom/ReferenceRevision.json", """
+            { "slot":"MESA", "instances": [], "effectTargets": {"instance:0":{"index":1,"model":3,"name":"Twin"}} }
+            """);
+        var revision = ReferenceRevision.Load(dir.File("custom"), "MESA")!;
+        revision.Apply(dir.File("work"));
+
+        Assert.NotNull(AuthoredEffects.Compile(dir.File("custom"), dir.File("work"), out var hops,
+            retainedEffectTargets: revision.EffectTargets));
+        Assert.Empty(hops);
+        var nodes = ReadLogic(dir)["EffectHeaders"]![1]!["Effects"]!;
+        Assert.Equal(1, (int?)nodes[0]!["Instance"]!["InstanceIndex"]);
+        Assert.Equal(0, (int?)nodes[0]!["Instance"]!["EffectIndex"]);
+        Assert.Equal(1, (int?)nodes[1]!["TeleportInstanceIndex"]);
+    }
+
+    [Fact]
     public void ACallWithNoFunctionRefusesTheSlotRatherThanShippingALeftoverIndex()
     {
         // FunctionRunIndex is only tested for negative, so any in-range value runs SOME donor function on the

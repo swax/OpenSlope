@@ -83,7 +83,8 @@ export type PropArm = {
   paste?: readonly PasteGhostPlacement[];
   pasteLights?: readonly Omit<AuthoredLight, 'id'>[];
 };
-type AnimatedPropMesh = { mesh: THREE.Mesh; object: number | null };
+type AnimatedPropMesh = { mesh: THREE.Mesh; object: number | null; pivot?: V3 };
+type RuntimePropPiece = { mesh: THREE.Mesh; piece: number; pivot?: V3 };
 interface AnimatedPropTrack {
   clip: PropModelClip;
   meshes: AnimatedPropMesh[];
@@ -98,6 +99,8 @@ interface RuntimeProp {
   group: THREE.Group;
   base: THREE.Matrix4;
   tracks: AnimatedPropTrack[];
+  pieces: RuntimePropPiece[];
+  poseVersion: number;
 }
 
 /**
@@ -117,7 +120,7 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
     const masks = new Map<GeomSub, ShadowMask | null | undefined>();
     let geometryVersion = '';
     const expanded = props
-      .filter(p => !isEffectTriggerProp(p))
+      .filter(p => p.visible !== false && !isEffectTriggerProp(p))
       .flatMap(p => {
         const def = p.group ? (p.groupDefinition ?? assets.groupDefs.get(`${p.level}:${p.group}`)) : undefined;
         return def ? expandGroupProps(p, def) : [p];
@@ -208,6 +211,20 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
   };
   const collisionGeometry = (mesh: THREE.Mesh): THREE.BufferGeometry =>
     mesh.userData.authoredCollision ?? mesh.geometry;
+  function triangleColliderPieces(
+    meshes: THREE.Mesh[],
+    model: number,
+    source: NonNullable<PlacedProp['nativeCollision']>['instanceSource'],
+  ) {
+    const proxies = source ? assets.nativeCollisionGeometries(source.level, source.index, model) : [];
+    if (!meshes.length || !proxies.length)
+      return triangleMeshes(meshes).map(mesh => ({ mesh, geometry: collisionGeometry(mesh) }));
+    // Both the raw proxies and the render geometry use model-local centimetres. Match their object transforms.
+    const pieces = [...new Map(meshes.map(mesh => [Number(mesh.userData.nativeCollisionObject), mesh])).entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([, mesh]) => mesh);
+    return proxies.map((geometry, index) => ({ mesh: pieces[index] ?? meshes[0], geometry }));
+  }
   const placedPropGroup = new THREE.Group();
   const collisionOverlay = createCollisionOverlay(stage.worldRoot);
   const unityCollisionOverlay = createCollisionOverlay(stage.worldRoot, {
@@ -749,7 +766,7 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
       const motion = runtimePieceMotions.get(entry.mesh);
       if (motion) {
         runtimePieceBases.set(entry.mesh, base.clone());
-        applyRuntimePieceMotion(entry.mesh, base, motion);
+        applyRuntimePieceMotion(entry.mesh, base, motion, entry.pivot);
       } else entry.mesh.matrix.copy(base);
       entry.mesh.matrixWorldNeedsUpdate = true;
     }
@@ -759,15 +776,17 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
    * stays authored in model coordinates, so rotating around its bounds centre makes a shard tumble around
    * itself instead of orbiting the placement origin. The full matrix conversion also preserves arbitrary
    * placement yaw and scale. */
-  function applyRuntimePieceMotion(mesh: THREE.Mesh, base: THREE.Matrix4, motion: EffectPieceMotion) {
+  function applyRuntimePieceMotion(mesh: THREE.Mesh, base: THREE.Matrix4, motion: EffectPieceMotion, pivotHint?: V3) {
     const parent = mesh.parent;
     if (!parent) {
       mesh.matrix.copy(base);
       return;
     }
     const geometry = mesh.geometry as THREE.BufferGeometry;
-    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
-    const localCentre = geometry.boundingSphere?.center ?? new THREE.Vector3();
+    if (!pivotHint && !geometry.boundingSphere) geometry.computeBoundingSphere();
+    const localCentre = pivotHint
+      ? new THREE.Vector3().fromArray(pivotHint)
+      : (geometry.boundingSphere?.center ?? new THREE.Vector3());
     parent.updateWorldMatrix(true, false);
     const parentWorld = parent.matrixWorld.clone();
     const baseWorld = parentWorld.clone().multiply(base);
@@ -851,8 +870,8 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
 
       if (profile.mode === NATIVE_COLLISION_MODE.triangleProxy) {
         collisionOverlay.showMeshes(
-          triangleMeshes(meshes).map(mesh => ({
-            geometry: collisionGeometry(mesh),
+          triangleColliderPieces(meshes, prop.model, profile.instanceSource).map(({ mesh, geometry }) => ({
+            geometry,
             matrix: relativeMatrix(mesh.matrixWorld),
           })),
           active,
@@ -861,18 +880,11 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
         return;
       }
       if (profile.mode === NATIVE_COLLISION_MODE.boundingBox) {
-        // The collider is the MODEL's own box turned with the placement, not the axis-aligned envelope of the
-        // turned result ([Trailmap: 130-mode2-oriented]). Drawing the envelope here was the picture that made a
-        // grazing prop contact look inexplicable — it shows a shape metres bigger than the thing that collides.
-        const local = new THREE.Box3();
-        let placement: THREE.Matrix4 | null = null;
+        // Mode 2 tests each model object's bounds in its local frame [Trailmap: 130-mode2-oriented].
         for (const mesh of meshes) {
           if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-          if (!mesh.geometry.boundingBox) continue;
-          placement ??= relativeMatrix(mesh.matrixWorld);
-          local.union(mesh.geometry.boundingBox);
-        }
-        if (placement && !local.isEmpty()) {
+          const local = mesh.geometry.boundingBox;
+          if (!local || local.isEmpty()) continue;
           collisionOverlay.showPrimitives(
             {
               boxes: [
@@ -883,7 +895,7 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
               ],
               capsules: [],
             },
-            placement,
+            relativeMatrix(mesh.matrixWorld),
             active,
             append,
           );
@@ -1094,10 +1106,27 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
     effectTriggerMeshes = [];
     runtimeProps.clear();
     runtimePropVisibility.clear();
+    const attached = new Set(
+      effects &&
+        effectAttachments(effects)
+          .filter(attachment => attachment.enabled)
+          .map(attachment => attachment.target.id),
+    );
+    const potentialControls = new Set(attached);
+    for (const instance of effects?.instances ?? []) {
+      const extension = instance.extensions?.slopesmith;
+      if (
+        extension &&
+        typeof extension === 'object' &&
+        !Array.isArray(extension) &&
+        typeof extension.placement === 'string'
+      )
+        potentialControls.add(extension.placement);
+    }
     controlledProps = new Map(
-      props.flatMap(pp => {
-        const control = pp.id ? authoredPropMaterialControl(effects, pp.id) : null;
-        return control ? [[pp.id!, control] as const] : [];
+      [...potentialControls].flatMap(id => {
+        const control = authoredPropMaterialControl(effects, id);
+        return control ? [[id, control] as const] : [];
       }),
     );
     controlledPropMaterials.clear();
@@ -1112,7 +1141,8 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
     for (let i = 0; i < props.length; i++) {
       const pp = props[i];
       if (hiddenIndices?.has(i)) continue; // e.g. the edited model's own placements, which the substrate shows
-      const worldEffect = authoredPropMaterialEffects(effects, pp.id);
+      const hasEffect = !!pp.id && attached.has(pp.id);
+      const worldEffect = hasEffect ? authoredPropMaterialEffects(effects, pp.id) : null;
       const members = assets.membersOf(pp.level, pp.model, pp.name, pp.group, pp.groupDefinition);
       // a placement is a pose Group of per-member child Groups of textured submeshes; the selected prop
       // keeps its tiles and gains an amber edge outline over them (lines ride the gizmo drag / rebuilds)
@@ -1124,6 +1154,8 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
       // and the move handle of a just-rebuilt (just-moved) prop were built from an identity world at the origin.
       group.matrixWorldNeedsUpdate = true;
       group.userData.propIndex = i;
+      group.visible = pp.visible !== false;
+      const pieces: RuntimePropPiece[] = [];
       // The Surface view's contact colour for this placement, stamped once here so every submesh under it
       // follows (prop-shade.ts). Read straight off the authored profile: attachments only ever influenced
       // the LEGACY inference for documents saved before placements carried one, and re-deriving them per
@@ -1211,7 +1243,8 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
           // The ambient law first; failing that, the law of a receiver a graph installs on contact. A
           // ride-over button has only the latter, and it still needs the frames its pulse selects between.
           const control = pp.id ? (controlledProps.get(pp.id) ?? null) : null;
-          const subEffect = authoredPropMaterialEffects(effects, pp.id, sub.mat) ?? control?.effect ?? null;
+          const subEffect =
+            (hasEffect ? authoredPropMaterialEffects(effects, pp.id, sub.mat) : null) ?? control?.effect ?? null;
           // A controlled placement takes a material of its own, so a frame select paints the button that was
           // crossed rather than every prop that happens to share its texture — retail's per-node override.
           const base = assets.propTex.material(
@@ -1248,13 +1281,19 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
           } else mat = groundLight !== null ? assets.propTex.groundLit(base, groundLight) : base;
           const mesh = new THREE.Mesh(sub.geometry, mat);
           mesh.userData.authoredCollisionOwner = child.uuid;
+          mesh.userData.nativeCollisionObject = sub.object ?? 0;
           if (sub === subs[0] && assets.propCollision.has(modelKey))
             mesh.userData.authoredCollision = assets.propCollision.get(modelKey);
           if (clip) {
             mesh.matrixAutoUpdate = false;
             const animated = tracksByClip.get(clip) ?? [];
-            animated.push({ mesh, object: sub.object ?? null });
+            animated.push({ mesh, object: sub.object ?? null, pivot: sub.piecePivot });
             tracksByClip.set(clip, animated);
+          }
+          const piece = sub.piece ?? (clip ? sub.object : undefined);
+          if (piece !== undefined) {
+            mesh.matrixAutoUpdate = false;
+            pieces.push({ mesh, piece, pivot: sub.piecePivot });
           }
           // The SHARED material this submesh would wear unlit, so a re-light can re-pick its ground-light
           // bucket without rebuilding the scene. A locally lit prop owns its variant
@@ -1293,7 +1332,7 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
       placedPropGroup.add(group);
       placedPropMeshes[i] = group;
       if (pp.id) {
-        const effect = propAnimObjectEffect(effects, pp.id);
+        const effect = hasEffect ? propAnimObjectEffect(effects, pp.id) : null;
         const tracks: AnimatedPropTrack[] = [...tracksByClip].map(([clip, meshes]) => ({
           clip,
           meshes,
@@ -1309,7 +1348,7 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
               }
             : null,
         }));
-        runtimeProps.set(pp.id, { group, base: group.matrix.clone(), tracks });
+        runtimeProps.set(pp.id, { group, base: group.matrix.clone(), tracks, pieces, poseVersion: 0 });
       }
     }
     placedPropGroup.traverse(object => {
@@ -1331,6 +1370,7 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
       radius: prop.ambientRadius ?? AUTHORED_AMBIENT_DEFAULT_M,
       falloff: prop.ambientFalloff,
       halfExtents: prop.ambientHalfExtents,
+      offset: prop.ambientOffset,
     });
     const range = soundRangeObject(emitter, prop.pos, 1, soundRangeMat);
     if (range) soundRangeGroup.add(range);
@@ -1502,7 +1542,7 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
     if (!target) return;
     if (visible === null) runtimePropVisibility.delete(propId);
     else runtimePropVisibility.set(propId, visible);
-    target.group.visible = visible ?? true;
+    target.group.visible = visible ?? lastPlacedProps[target.group.userData.propIndex]?.visible !== false;
   }
 
   function setRuntimePropWorldMatrix(propId: string, matrix: THREE.Matrix4 | null) {
@@ -1512,6 +1552,7 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
       stage.worldRoot.updateWorldMatrix(true, false);
       target.group.matrix.copy(stage.worldRoot.matrixWorld.clone().invert().multiply(matrix));
     } else target.group.matrix.copy(target.base);
+    target.poseVersion++;
     target.group.matrixWorldNeedsUpdate = true;
     const outline = effectRuntimeOutlines.get(propId);
     if (outline) {
@@ -1525,10 +1566,7 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
   function runtimePropPieceIds(propId: string): readonly number[] {
     const target = runtimeProps.get(propId);
     if (!target) return [];
-    const ids = new Set<number>();
-    for (const track of target.tracks)
-      for (const entry of track.meshes) if (entry.object !== null) ids.add(entry.object);
-    return [...ids].sort((a, b) => a - b);
+    return [...new Set(target.pieces.map(entry => entry.piece))].sort((a, b) => a - b);
   }
 
   /** Render-only shard poses for Test/Preview. Passing null restores the last underlying model-animation pose;
@@ -1537,29 +1575,31 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
     const target = runtimeProps.get(propId);
     if (!target) return;
     const byPiece = motions ? new Map(motions.map(motion => [motion.piece, motion])) : null;
-    for (const track of target.tracks)
-      for (const entry of track.meshes) {
-        const motion = entry.object === null ? undefined : byPiece?.get(entry.object);
-        if (motion) {
-          if (!runtimePieceMotions.has(entry.mesh)) runtimePieceBases.set(entry.mesh, entry.mesh.matrix.clone());
-          runtimePieceMotions.set(entry.mesh, motion);
-          applyRuntimePieceMotion(entry.mesh, runtimePieceBases.get(entry.mesh) ?? new THREE.Matrix4(), motion);
-        } else if (runtimePieceMotions.has(entry.mesh)) {
-          entry.mesh.matrix.copy(runtimePieceBases.get(entry.mesh) ?? new THREE.Matrix4());
-          runtimePieceMotions.delete(entry.mesh);
-          runtimePieceBases.delete(entry.mesh);
-        }
-        entry.mesh.matrixWorldNeedsUpdate = true;
+    for (const { mesh, piece, pivot } of target.pieces) {
+      const motion = byPiece?.get(piece);
+      if (motion) {
+        if (!runtimePieceMotions.has(mesh)) runtimePieceBases.set(mesh, mesh.matrix.clone());
+        runtimePieceMotions.set(mesh, motion);
+        applyRuntimePieceMotion(mesh, runtimePieceBases.get(mesh) ?? new THREE.Matrix4(), motion, pivot);
+      } else if (runtimePieceMotions.has(mesh)) {
+        mesh.matrix.copy(runtimePieceBases.get(mesh) ?? new THREE.Matrix4());
+        runtimePieceMotions.delete(mesh);
+        runtimePieceBases.delete(mesh);
       }
+      mesh.matrixWorldNeedsUpdate = true;
+    }
+    if (target.pieces.length) target.poseVersion++;
   }
 
   function resetRuntimeProps() {
     for (const id of stoppedPropEffects) setPropEffectsStopped(id, false);
-    for (const [propId, { group, base }] of runtimeProps) {
+    for (const [propId, target] of runtimeProps) {
+      const { group, base } = target;
       setRuntimePropPieceMotions(propId, null);
-      group.visible = true;
+      group.visible = lastPlacedProps[group.userData.propIndex]?.visible !== false;
       group.matrix.copy(base);
       group.matrixWorldNeedsUpdate = true;
+      target.poseVersion++;
     }
     for (const { group, base } of effectRuntimeOutlines.values()) {
       group.matrix.copy(base);
@@ -1859,6 +1899,8 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
       const key = `authored:${member === undefined ? id : groupMemberKey(id, member)}`;
       const object = { kind: 'authored' as const, id, ...(member === undefined ? {} : { member }) };
       const native = prop.nativeCollision;
+      const runtime = runtimeProps.get(id);
+      const poseVersion = runtime && !runtime.tracks.length ? () => runtime.poseVersion : undefined;
       // A knockable prop takes the rigid-body shove, with its physics donor's inertia when it has one; without
       // a donor it still leaves, translation-only, as a reference body with no authored tensor does.
       const rollerMass = rollers.get(id) ?? 0;
@@ -1898,31 +1940,71 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
         if (native.mode === NATIVE_COLLISION_MODE.physicsBodySpheres && spheres?.length) {
           const body = unitMeshes(root, i, member)[0];
           if (body)
-            out.push({ ...common, spheres, matrixWorld: body.matrixWorld.clone(), liveMatrix: objectPose(body) });
+            out.push({
+              ...common,
+              spheres,
+              matrixWorld: body.matrixWorld.clone(),
+              liveMatrix: objectPose(body),
+              poseVersion,
+            });
           return;
         }
         if (native.mode === NATIVE_COLLISION_MODE.boundingBox) {
+          const meshes = unitMeshes(root, i, member);
+          if (native.instanceSource && meshes.length) {
+            // Revised mode-2 instances follow the reference layer's world-space box across the source model pieces.
+            const box = new THREE.Box3();
+            const partBounds = new THREE.Box3();
+            const center = new THREE.Vector3();
+            const size = new THREE.Vector3();
+            const rotation = new THREE.Quaternion();
+            const live = new THREE.Matrix4();
+            const worldBox = () => {
+              box.makeEmpty();
+              for (const mesh of meshes) {
+                if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+                if (!mesh.geometry.boundingBox) continue;
+                mesh.updateWorldMatrix(true, false);
+                box.union(partBounds.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld));
+              }
+              return live.compose(box.getCenter(center), rotation, box.getSize(size));
+            };
+            out.push({
+              ...common,
+              geometry: effectTriggerGeo,
+              matrixWorld: worldBox().clone(),
+              liveMatrix: worldBox,
+              poseVersion,
+            });
+            return;
+          }
           // A mode-2 collider is the MODEL's own local bounding box, held per model object and tested in the
           // placement's local frame — an oriented box tight to the art, not the instance's world AABB
           // [Trailmap: 130-mode2-oriented]. So this emits one box per mesh with its own geometry and world
           // matrix, exactly as the triangle-proxy branch below does, and the ride derives the local bounds.
-          for (const mesh of unitMeshes(root, i, member))
+          for (const mesh of meshes)
             out.push({
               ...common,
               geometry: mesh.geometry,
               nativeBox: true,
               matrixWorld: mesh.matrixWorld.clone(),
               liveMatrix: objectPose(mesh),
+              poseVersion,
             });
           return;
         }
         if (native.mode === NATIVE_COLLISION_MODE.triangleProxy) {
-          for (const mesh of triangleMeshes(unitMeshes(root, i, member)))
+          for (const { mesh, geometry } of triangleColliderPieces(
+            unitMeshes(root, i, member),
+            prop.model,
+            native.instanceSource,
+          ))
             out.push({
               ...common,
-              geometry: collisionGeometry(mesh),
+              geometry,
               matrixWorld: mesh.matrixWorld.clone(),
               liveMatrix: objectPose(mesh),
+              poseVersion,
             });
         }
         return;

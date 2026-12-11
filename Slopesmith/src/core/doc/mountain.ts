@@ -2030,6 +2030,17 @@ function normalizeCourse(saved: unknown, positions: number[], spacing = 30): Cou
   };
   c.start = anchor(src.start);
   c.finish = anchor(src.finish);
+  if (Array.isArray(src.showoffCheckpoints)) {
+    const checkpoints = src.showoffCheckpoints.flatMap(checkpoint => {
+      const marker = anchor(checkpoint);
+      const bonusSeconds = normalizeCheckpointBonus(checkpoint?.bonusSeconds);
+      const group = checkpoint?.group;
+      return marker && bonusSeconds !== undefined && Number.isSafeInteger(group) && group >= 0
+        ? [{ ...marker, bonusSeconds, group }]
+        : [];
+    });
+    if (checkpoints.length) c.showoffCheckpoints = checkpoints;
+  }
   for (const k of c.knots) {
     if (typeof k.width !== 'number') k.width = Math.max(22, spacing * 2);
     if (typeof k.wall !== 'number') k.wall = 0;

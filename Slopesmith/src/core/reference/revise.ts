@@ -1,39 +1,24 @@
 import { blankMountain, coursePathFromLine } from '../doc/mountain';
 import { seedMeshIds } from '../doc/ids';
-import { DEFAULT_SUN, type PlacedProp, type QuadMeshDoc, type Rail, type V3 } from '../doc/types';
+import { DEFAULT_SUN, type QuadMeshDoc, type Rail, type V3 } from '../doc/types';
 import { sub } from '../math/vec';
-import { propRotationFromQuat, tiltFields } from '../props/pose';
 import { writeCages } from '../mesh/loft-surface';
 import { nativePatchOrientation } from '../paint/orientation';
 import { resolveTerrainTexRef } from '../paint/textures';
 import { safeDataName } from '../export/names';
 import { splitMapSource } from './map-source';
+import { restoreReferenceBreakables, restoreReferenceDelayedBreaks } from './revision-breakables';
 import {
-  editorFromRaw,
-  referenceSplineIsGrindRail,
-  type RawPatch,
-  type RefSplineRaw,
-  type RefSunSeed,
-} from './terrain';
+  referencePlacement,
+  restoreReferenceCollisions,
+  restoreReferenceGameplay,
+  restoreReferenceFog,
+  restoreReferenceHitSounds,
+} from './revision-gameplay';
+import { editorFromRaw, referenceSplineIsGrindRail, type RawPatch } from './terrain';
+import type { RevisionTerrain } from './revision-terrain';
 
-export interface RevisionTerrain {
-  patches: RawPatch[];
-  course?: { points: V3[]; start?: V3 | null; finish?: V3 | null } | null;
-  laps?: number;
-  showoffSeconds?: number;
-  splines?: RefSplineRaw[] | null;
-  light?: RefSunSeed | null;
-  instances?: {
-    ModelID: number;
-    InstanceName: string;
-    Location: V3;
-    Rotation?: number[];
-    Scale?: V3;
-    Visable?: boolean;
-    LTGState?: number;
-    PlayerCollision?: boolean;
-  }[];
-}
+export type { RevisionTerrain } from './revision-terrain';
 
 /** Rebuild the editable bicubic cage. Share coincident corners unless the same edge has two distinct
  * curves, or two corners of this patch coincide. Both cases need independent handles to survive editing. */
@@ -116,6 +101,12 @@ export function reviseReference(
     doc.course = coursePathFromLine(source.course.points);
     if (source.course.start) doc.course.start = { pos: source.course.start };
     if (source.course.finish) doc.course.finish = { pos: source.course.finish };
+    if (source.course.checkpoints?.length)
+      doc.course.showoffCheckpoints = source.course.checkpoints.map(({ pos, bonusSeconds, group }) => ({
+        pos: [...pos],
+        bonusSeconds,
+        group,
+      }));
   }
   doc.laps = source.laps;
   doc.showoffSeconds = source.showoffSeconds;
@@ -155,25 +146,16 @@ export function reviseReference(
   if (source.instances?.length) {
     const placements = source.instances.flatMap((row, index) => {
       if (row.Visable === false || row.LTGState === -1 || /^Mdl_StageArea_/i.test(row.InstanceName)) return [];
-      const [x, y, z, w] = row.Rotation ?? [0, 0, 0, 1];
-      const scale: V3 = row.Scale ?? [1, 1, 1];
-      const rotation = propRotationFromQuat([x, -z, y, w]);
-      const original: PlacedProp = {
-        id: `reference-prop:${index}`,
-        level,
-        model: row.ModelID,
-        name: row.InstanceName,
-        pos: editorFromRaw(row.Location),
-        scale: scale[0] || 1,
-        yaw: rotation.yaw,
-        ...tiltFields(rotation),
-        ...(row.PlayerCollision === false ? { solid: false } : {}),
-        ...(row.LTGState === 2 ? { modePresence: 'showoff' } : {}),
-      };
-      return [{ index, original, scale }];
+      return [referencePlacement(level, row, index)];
     });
     doc.props = placements.map(p => structuredClone(p.original));
     if (slot) doc.referenceRevision.placements = placements;
   }
+  restoreReferenceGameplay(doc, level, source);
+  restoreReferenceCollisions(doc, level, source);
+  restoreReferenceBreakables(doc, level, source);
+  restoreReferenceDelayedBreaks(doc, level, source);
+  restoreReferenceHitSounds(doc, level, source);
+  restoreReferenceFog(doc, level, source.particleVolumes ?? []);
   return doc;
 }

@@ -59,6 +59,12 @@ assert.equal(collisionSoundSource('DONOR', 700), 'DONOR/course-a/004.wav');
 assert.equal(collisionSoundSource('DONOR', 701), 'DONOR/Crowd/005.wav');
 assert.equal(effectSoundSource('DONOR', 4), 'DONOR/course-a/004.wav');
 
+assert.equal(registerCollisionSoundIndex(fixture, 'server:DONOR'), true);
+assert.equal(registerCollisionSoundIndex({ ...otherRegion, Level: 'DONOR' }, 'local:DONOR'), true);
+assert.deepEqual(resolveCollisionSound(700, 'server:DONOR'), { bank: 'course', slot: 4 });
+assert.deepEqual(resolveCollisionSound(700, 'local:DONOR'), { bank: 'course', slot: 9 });
+assert.equal(resolveCollisionSound(701, 'local:DONOR'), null);
+
 const source = readFileSync(resolve(process.cwd(), 'src/core/effects/collision-sound.ts'), 'utf8');
 assert.doesNotMatch(source, /COLLISION_SOUND_EVENT_MAP|collision-sound-data\.generated/);
 assert.match(source, /SoundIndex\.json/);

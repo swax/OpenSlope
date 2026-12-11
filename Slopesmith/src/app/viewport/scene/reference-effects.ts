@@ -391,6 +391,7 @@ interface FlexMotion {
   phase: number;
   velocity: number;
   kind: 'flag' | 'fence';
+  source: RunSource;
 }
 
 interface SplineMotion {
@@ -731,7 +732,7 @@ export function createReferenceEffectsLayer(stage: Stage, hooks: EffectsPlayHook
     const image = new Image();
     image.onload = () => {
       if (requestedParticleSprites.get(index) !== spriteUrl) {
-        renderLoadingManager.itemEnd(image.src);
+        renderLoadingManager.itemEnd(spriteUrl);
         return;
       }
       const x = (index % PARTICLE_ATLAS_COLUMNS) * PARTICLE_ATLAS_CELL;
@@ -748,7 +749,7 @@ export function createReferenceEffectsLayer(stage: Stage, hooks: EffectsPlayHook
         height,
       );
       updateParticleAtlas(x, y, PARTICLE_ATLAS_CELL, PARTICLE_ATLAS_CELL);
-      renderLoadingManager.itemEnd(image.src);
+      renderLoadingManager.itemEnd(spriteUrl);
     };
     renderLoadingManager.itemStart(spriteUrl);
     image.onerror = () => {
@@ -1060,7 +1061,6 @@ export function createReferenceEffectsLayer(stage: Stage, hooks: EffectsPlayHook
 
   function rebuildAuthoredCollisionSounds() {
     const sources = new Map<string, PropSoundSource>();
-    let document = authoredDocument;
     const source = (key: string, prop: PlacedProp): PropSoundSource => ({
       key,
       level: prop.level,
@@ -1071,16 +1071,14 @@ export function createReferenceEffectsLayer(stage: Stage, hooks: EffectsPlayHook
     const sounds = (prop: PropBehaviour) => typeof prop.collisionSound === 'number' || !!prop.collisionSoundFile;
     for (const prop of authoredProps) {
       if (!prop.id) continue;
-      // The host's document only feeds graph lookups the sound path never makes; a lazily created empty one
-      // keeps sound-only props working on mountains that have no effects document yet.
-      const hostKey = () => authoredHost((document ??= createEmptyEffectsDocument('')), prop).key;
-      if (sounds(prop)) sources.set(prop.id, source(hostKey(), prop));
+      const key = runtimeObjectKey({ kind: 'authored', id: prop.id });
+      if (sounds(prop)) sources.set(prop.id, source(key, prop));
       // A group member with behaviour of its own sounds by it, under its own debounce (docs/069).
       for (const [model, member] of Object.entries(prop.memberBehaviour ?? {}))
         if (sounds(member))
           sources.set(
             groupMemberKey(prop.id, Number(model)),
-            source(`${hostKey()}#${model}`, groupMemberProp(prop, Number(model))),
+            source(`${key}#${model}`, groupMemberProp(prop, Number(model))),
           );
     }
     preloadPropAudio(sources.values());
@@ -1128,6 +1126,11 @@ export function createReferenceEffectsLayer(stage: Stage, hooks: EffectsPlayHook
     for (let i = particles.length - 1; i >= 0; i--) if (particles[i].source === 'ambient') particles.splice(i, 1);
     for (let i = pulses.length - 1; i >= 0; i--) if (pulses[i].source === 'ambient') disposePulse(i);
     for (const [key, emitter] of continuousEmitters) if (emitter.source === 'ambient') continuousEmitters.delete(key);
+    for (const [key, motion] of flexMotions) {
+      if (motion.source !== 'ambient') continue;
+      setHostWorldMatrix(motion.host, null);
+      flexMotions.delete(key);
+    }
     clearSplineMotions('ambient');
     persistentNext.clear();
     stopSounds('ambient');
@@ -1999,11 +2002,11 @@ export function createReferenceEffectsLayer(stage: Stage, hooks: EffectsPlayHook
         return;
       case 'fence-flex':
         installNode(host);
-        startFenceFlex(host, command.amount);
+        startFenceFlex(host, command.amount, source);
         return;
       case 'flag-wave':
         installNode(host);
-        startFlagWave(host, command.amplitude, command.wavelength);
+        startFlagWave(host, command.amplitude, command.wavelength, source);
         return;
       case 'spline-motion':
         killedDetached.delete(host.key);
@@ -2158,22 +2161,25 @@ export function createReferenceEffectsLayer(stage: Stage, hooks: EffectsPlayHook
     });
   }
 
-  function flexMotion(host: RuntimeHost, kind: 'flag' | 'fence', amplitude: number): FlexMotion {
+  function flexMotion(host: RuntimeHost, kind: 'flag' | 'fence', amplitude: number, source: RunSource): FlexMotion {
     const prior = flexMotions.get(host.key);
-    if (prior) return prior;
+    if (prior) {
+      if (source !== 'ambient') prior.source = source;
+      return prior;
+    }
     const { matrix, position, basis } = motionBasis(host);
-    const motion = { key: host.key, host, matrix, basis, position, amplitude, phase: 0, velocity: 0, kind };
+    const motion = { key: host.key, host, matrix, basis, position, amplitude, phase: 0, velocity: 0, kind, source };
     flexMotions.set(host.key, motion);
     return motion;
   }
 
-  function startFenceFlex(host: RuntimeHost, amount: number) {
-    const motion = flexMotion(host, 'fence', THREE.MathUtils.clamp(amount * 0.002, 0.04, 0.22));
+  function startFenceFlex(host: RuntimeHost, amount: number, source: RunSource) {
+    const motion = flexMotion(host, 'fence', THREE.MathUtils.clamp(amount * 0.002, 0.04, 0.22), source);
     motion.velocity = Math.max(motion.velocity, 4.5);
   }
 
-  function startFlagWave(host: RuntimeHost, amplitude: number, wavelength: number) {
-    const motion = flexMotion(host, 'flag', THREE.MathUtils.clamp(Math.abs(amplitude) * 0.002, 0.025, 0.16));
+  function startFlagWave(host: RuntimeHost, amplitude: number, wavelength: number, source: RunSource) {
+    const motion = flexMotion(host, 'flag', THREE.MathUtils.clamp(Math.abs(amplitude) * 0.002, 0.025, 0.16), source);
     motion.velocity = Math.max(1.2, Math.min(5, Math.abs(wavelength) * 0.01));
   }
 
@@ -3275,25 +3281,27 @@ export function createReferenceEffectsLayer(stage: Stage, hooks: EffectsPlayHook
     }
   }
 
-  /** The Effects visibility toggle runs passive world visuals without entering Test. Follow the same persistent
-   * instance/function hand-offs as Play, but install only spline movers here: model/material effects have their
-   * own render-layer clocks and control messages remain gameplay/runtime operations. */
-  function installAmbientSplineGraph(host: RuntimeHost, graph: EffectGraph, depth = 0) {
+  /** The Effects toggle runs passive flag and spline motion outside Test. Model and material clips use their render clocks. */
+  function installAmbientMotionGraph(host: RuntimeHost, graph: EffectGraph, depth = 0) {
     if (depth > MAX_GRAPH_DEPTH || killedDetached.has(host.key)) return;
     for (const node of graph.nodes) {
       const command = effectPlayCommand(node);
+      if (command?.kind === 'flag-wave' && !stoppedNodes.has(host.key) && !flexMotions.has(host.key)) {
+        startFlagWave(host, command.amplitude, command.wavelength, 'ambient');
+        continue;
+      }
       if (command?.kind === 'spline-motion') {
         executePlayCommand(host, command, 'ambient');
         continue;
       }
       if (node.mainType === 7) {
         const called = calledInstance(host, node);
-        if (called) installAmbientSplineGraph(called.host, called.graph, depth + 1);
+        if (called) installAmbientMotionGraph(called.host, called.graph, depth + 1);
         continue;
       }
       if ((node.mainType === 21 || node.mainType === 26) && node.references?.function) {
         const fn = host.document.functions.find(item => item.id === node.references!.function);
-        if (fn) installAmbientSplineGraph(host, { id: fn.id, name: fn.name, nodes: fn.nodes }, depth + 1);
+        if (fn) installAmbientMotionGraph(host, { id: fn.id, name: fn.name, nodes: fn.nodes }, depth + 1);
       }
     }
   }
@@ -3302,7 +3310,7 @@ export function createReferenceEffectsLayer(stage: Stage, hooks: EffectsPlayHook
     if (!worldEffectsEnabled) return;
     for (const target of ['reference', 'authored'] as const)
       for (const binding of playBindings(target))
-        if (binding.circumstance === 'persistent') installAmbientSplineGraph(binding.host, binding.graph);
+        if (binding.circumstance === 'persistent') installAmbientMotionGraph(binding.host, binding.graph);
   }
 
   /** Persistent property nodes are constructors/installers in SSX. Install the motion-bearing subset once when
@@ -3383,6 +3391,8 @@ export function createReferenceEffectsLayer(stage: Stage, hooks: EffectsPlayHook
       if (dispatched) dispatchedHosts.add(runtimeObjectKey(binding.host.object));
     }
     for (const binding of bindings) {
+      // Collision-only hosts such as reset zones are dispatched by the rider's swept contact.
+      if (binding.circumstance !== 'persistent' && binding.circumstance !== 'trigger') continue;
       const distance = binding.host.position().distanceTo(riderWorld);
       if (binding.circumstance === 'persistent') {
         // Camera-near ambient scheduling already owns emitters when the editor Effects toggle is on. With it off,
@@ -3398,9 +3408,6 @@ export function createReferenceEffectsLayer(stage: Stage, hooks: EffectsPlayHook
         }
         continue;
       }
-      // Collision circumstances are dispatched only by propCollision's exact swept contact. A mode-0 visual
-      // host has no collision event in retail, regardless of how close its rendered bounds are to the rider.
-      if (binding.circumstance !== 'trigger') continue;
       let radius = radiusCache.get(binding.host.key);
       if (radius === undefined) {
         radius = hooks.objectRadius?.(binding.host.object) ?? 0;
@@ -3591,6 +3598,7 @@ export function createReferenceEffectsLayer(stage: Stage, hooks: EffectsPlayHook
 
   function stepFlexMotions(dt: number) {
     const worldUp = new THREE.Vector3(0, 1, 0);
+    const rotation = new THREE.Quaternion();
     for (const motion of flexMotions.values()) {
       if (stoppedNodes.has(motion.host.key)) continue;
       let angle: number;
@@ -3607,7 +3615,7 @@ export function createReferenceEffectsLayer(stage: Stage, hooks: EffectsPlayHook
           continue;
         }
       }
-      const rotation = new THREE.Quaternion().setFromAxisAngle(worldUp, angle);
+      rotation.setFromAxisAngle(worldUp, angle);
       setHostWorldMatrix(motion.host, composeMotion(motion.matrix, motion.basis, motion.position, rotation));
     }
   }

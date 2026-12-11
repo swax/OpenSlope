@@ -483,7 +483,10 @@ export function createPropOps(deps: PropOpsDeps) {
         ...(line.template.groupDefinition?.props.map(member => member.level ?? line.template.level) ?? []),
       ]),
       ...modelProps.flatMap(p =>
-        behaviourRecords(p).flatMap(value => value.nativeCollision?.physicsSource?.level ?? []),
+        behaviourRecords(p).flatMap(value => [
+          ...(value.nativeCollision?.physicsSource ? [value.nativeCollision.physicsSource.level] : []),
+          ...(value.nativeCollision?.instanceSource ? [value.nativeCollision.instanceSource.level] : []),
+        ]),
       ),
       ...(store.mdoc.propLines ?? []).flatMap(line =>
         behaviourRecords(line.template).flatMap(value => value.nativeCollision?.physicsSource?.level ?? []),

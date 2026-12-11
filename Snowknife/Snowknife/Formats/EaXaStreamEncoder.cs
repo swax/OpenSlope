@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using SSXLibrary.FileHandlers.Audio;
 
 namespace Snowknife.Formats;
@@ -13,10 +14,12 @@ internal static class EaXaStreamEncoder
     private static readonly int[] C1 = { 0, 240, 460, 392 };
     private static readonly int[] C2 = { 0, 0, -208, -220 };
 
-    public static byte[] EncodeSchl(short[] interleaved, int channels, int sampleRate)
+    public static byte[] EncodeSchl(short[] interleaved, int channels, int sampleRate, int samplesPerBlock = 2408)
     {
         if (channels is < 1 or > 2) throw new ArgumentOutOfRangeException(nameof(channels));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
+        if (samplesPerBlock <= 0 || samplesPerBlock % 28 != 0)
+            throw new ArgumentOutOfRangeException(nameof(samplesPerBlock));
         if (interleaved.Length == 0 || interleaved.Length % channels != 0)
             throw new InvalidDataException("EA-XA input must contain complete, non-empty PCM frames");
 
@@ -27,10 +30,11 @@ internal static class EaXaStreamEncoder
         {
             pcm[c] = new short[sampleCount];
             for (int i = 0; i < sampleCount; i++) pcm[c][i] = interleaved[i * channels + c];
-            encoded[c] = EncodeChannel(pcm[c]);
+            encoded[c] = new byte[(sampleCount + 27) / 28 * 15];
+            int newest = 0, older = 0;
+            EncodeChannel(pcm[c], encoded[c], ref newest, ref older);
         }
 
-        const int samplesPerBlock = 2408; // 86 codec frames; the common retail PS2 block size.
         int blockCount = (sampleCount + samplesPerBlock - 1) / samplesPerBlock;
         using var output = new MemoryStream();
         byte[] header = BuildHeader(sampleCount, channels, sampleRate);
@@ -49,7 +53,7 @@ internal static class EaXaStreamEncoder
             // Retail SCDl blocks are 16-byte sized. With stereo, any alignment bytes sit between
             // the channel runs and are included in channel 1's relative offset.
             int fixedBytes = 8 + (8 + 4 * channels); // SCDl header + count/offsets/unknown payload prefix
-            int gap = channels == 2 ? (16 - ((fixedBytes + channelBytes * channels) & 15)) & 15 : 0;
+            int gap = channels == 2 ? 4 + ((16 - ((fixedBytes + channelBytes * channels + 4) & 15)) & 15) : 0;
             int payloadBytes = 8 + 4 * channels + channelBytes * channels + gap;
 
             WriteAscii(output, "SCDl");
@@ -74,13 +78,61 @@ internal static class EaXaStreamEncoder
         return output.ToArray();
     }
 
-    private static byte[] EncodeChannel(short[] samples)
+    /// <summary>Re-encode a retail stereo slot in place, preserving its block boundaries and byte offsets.</summary>
+    public static void RewriteStereoSchl(Span<byte> slot, ReadOnlySpan<short> pcm)
+    {
+        if (slot.Length < 12 || !slot[..4].SequenceEqual("SCHl"u8) || pcm.IsEmpty || pcm.Length % 2 != 0)
+            throw new InvalidDataException("invalid stereo EA-XA slot or PCM");
+        int start = BinaryPrimitives.ReadInt32LittleEndian(slot[4..]);
+        if (start < 12 || start > slot.Length - 12 || !slot.Slice(start, 4).SequenceEqual("SCCl"u8) ||
+            BinaryPrimitives.ReadInt32LittleEndian(slot[(start + 4)..]) != 12)
+            throw new InvalidDataException("invalid EA-XA block count header");
+        int blockCount = BinaryPrimitives.ReadInt32LittleEndian(slot[(start + 8)..]);
+        Span<int> hist1 = stackalloc int[2];
+        Span<int> hist2 = stackalloc int[2];
+        hist1.Clear();
+        hist2.Clear();
+        var channelPcm = new short[pcm.Length / 2];
+        int frame = 0, pos = start + 12;
+        for (int i = 0; i < blockCount; i++)
+        {
+            const int channelBase = 24;
+            if (pos > slot.Length - channelBase || !slot.Slice(pos, 4).SequenceEqual("SCDl"u8))
+                throw new InvalidDataException("invalid EA-XA data block header");
+            int size = BinaryPrimitives.ReadInt32LittleEndian(slot[(pos + 4)..]);
+            int frames = BinaryPrimitives.ReadInt32LittleEndian(slot[(pos + 8)..]);
+            int left = BinaryPrimitives.ReadInt32LittleEndian(slot[(pos + 12)..]);
+            int right = BinaryPrimitives.ReadInt32LittleEndian(slot[(pos + 16)..]);
+            if (size < channelBase || size > slot.Length - pos || frames <= 0 || frames > channelPcm.Length - frame)
+                throw new InvalidDataException("invalid EA-XA block size or PCM frame count");
+            int bytes = (frames + 27) / 28 * 15;
+            if (left != 0 || right < bytes + 4 || right > size - channelBase - bytes)
+                throw new InvalidDataException("invalid EA-XA stereo data offsets");
+
+            for (int channel = 0; channel < 2; channel++)
+            {
+                int data = pos + channelBase + (channel == 0 ? left : right);
+                // Each channel starts with two predictor samples followed by packed EA-XA frames.
+                BinaryPrimitives.WriteInt16LittleEndian(slot[(data - 4)..], (short)hist1[channel]);
+                BinaryPrimitives.WriteInt16LittleEndian(slot[(data - 2)..], (short)hist2[channel]);
+                for (int sample = 0; sample < frames; sample++)
+                    channelPcm[sample] = pcm[(frame + sample) * 2 + channel];
+                EncodeChannel(channelPcm.AsSpan(0, frames), slot.Slice(data, bytes),
+                    ref hist1[channel], ref hist2[channel]);
+            }
+            frame += frames;
+            pos += size;
+        }
+
+        if (frame != channelPcm.Length || pos > slot.Length - 8 || !slot.Slice(pos, 4).SequenceEqual("SCEl"u8))
+            throw new InvalidDataException("EA-XA blocks do not cover the slot's declared sample count");
+    }
+
+    private static void EncodeChannel(ReadOnlySpan<short> samples, Span<byte> output, ref int h1, ref int h2)
     {
         int frames = (samples.Length + 27) / 28;
-        var output = new byte[frames * 15];
-        int h1 = 0, h2 = 0;
-        var trial = new int[28];
-        var best = new int[28];
+        Span<int> trial = stackalloc int[28];
+        Span<int> best = stackalloc int[28];
 
         for (int f = 0; f < frames; f++)
         {
@@ -133,7 +185,7 @@ internal static class EaXaStreamEncoder
                         bestShift = shift;
                         bestH1 = th1;
                         bestH2 = th2;
-                        Array.Copy(trial, best, best.Length);
+                        trial.CopyTo(best);
                     }
                 }
             }
@@ -145,7 +197,6 @@ internal static class EaXaStreamEncoder
             for (int i = 0; i < 14; i++)
                 output[dst + 1 + i] = (byte)((best[i * 2] << 4) | best[i * 2 + 1]);
         }
-        return output;
     }
 
     private static int DecodeNibble(int nibble, int predictor, int shift, int h1, int h2)

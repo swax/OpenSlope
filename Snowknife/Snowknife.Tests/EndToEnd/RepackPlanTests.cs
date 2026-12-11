@@ -1,4 +1,5 @@
 using Newtonsoft.Json.Linq;
+using Snowknife.Repack;
 using Snowknife.Services;
 
 namespace Snowknife.Tests.EndToEnd;
@@ -118,8 +119,10 @@ public class RepackPlanTests
     [MemberData(nameof(Fixtures))]
     public void NothingIsReportedBeyondTheKnownBenignFindings(string fixture)
     {
-        var unexpected = Plan(fixture)["findings"]!
-            .Select(f => (string)f["code"]!)
+        var findings = Plan(fixture)["findings"]!.Select(f => (string)f["code"]!).ToArray();
+        int patches = JObject.Parse(File.ReadAllText(Path.Combine(E2E.FixtureDir(fixture), "Patches.json")))["Patches"]!.Count();
+        Assert.Equal(TerrainRenderBuffer.RequiredPages(patches) > 0, findings.Contains("terrain-buffer"));
+        var unexpected = findings.Where(code => code != "terrain-buffer")
             .Where(code => !BenignFindings.Contains(code))
             .ToArray();
 

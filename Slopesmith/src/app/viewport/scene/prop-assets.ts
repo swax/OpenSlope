@@ -35,6 +35,8 @@ export function createPropAssets() {
   // the exact sphere tree it borrowed from a reference instance. Keys include the source level because native
   // physics indices are level-local.
   const nativeInstances = new Map<string, PropInstance>();
+  const nativeProxyBanks = new Map<string, NonNullable<LevelProps['collisionMeshes']>>();
+  const nativeProxies = new Map<string, THREE.BufferGeometry>();
   const physicsBodies = new Map<string, Float32Array>();
   const physicsMassProps = new Map<string, PhysicsBodyMassProps>();
   const propEdgeGeos = new Map<string, LineSegmentsGeometry[]>(); // "<level>:<model>" -> per-submesh edge lines
@@ -68,6 +70,7 @@ export function createPropAssets() {
    *  textured. Idempotent — a model already cached is left alone. The host calls this after fetching /api/props. */
   function registerPropModels(props: LevelProps) {
     for (const instance of props.instances) nativeInstances.set(`${props.level}:${instance.sourceIndex}`, instance);
+    if (props.collisionMeshes?.size) nativeProxyBanks.set(props.level, props.collisionMeshes);
     for (const [id, body] of props.physicsBodies ?? []) physicsBodies.set(`${props.level}:${id}`, body);
     for (const [id, mass] of props.physicsMassProps ?? []) physicsMassProps.set(`${props.level}:${id}`, mass);
     for (const m of props.models) {
@@ -87,6 +90,7 @@ export function createPropAssets() {
         return {
           geometry: g,
           ...(s.object !== undefined ? { object: s.object } : {}),
+          ...(s.piece !== undefined ? { piece: s.piece, piecePivot: s.piecePivot } : {}),
           level: tile.level,
           tex: tile.name,
           frames: material?.frames ?? [],
@@ -193,6 +197,7 @@ export function createPropAssets() {
             geometry: g,
             // which object of the model's clip moves this run — an imported GLB that declared a spin
             ...(s.object !== undefined ? { object: s.object } : {}),
+            ...(s.piece !== undefined ? { piece: s.piece, piecePivot: s.piecePivot } : {}),
             level: tile.level,
             tex: tile.name,
             frames: material?.frames ?? [],
@@ -340,6 +345,22 @@ export function createPropAssets() {
 
   const nativeInstance = (level: string, sourceIndex: number): PropInstance | null =>
     nativeInstances.get(`${level}:${sourceIndex}`) ?? null;
+  function nativeCollisionGeometries(level: string, instance: number, model: number): THREE.BufferGeometry[] {
+    const source = nativeInstance(level, instance);
+    if (source?.model !== model) return [];
+    return (source.collisionModels ?? []).flatMap(id => {
+      const key = `${level}:${id}`;
+      const existing = nativeProxies.get(key);
+      if (existing) return [existing];
+      const raw = nativeProxyBanks.get(level)?.get(id);
+      if (!raw) return [];
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(raw.positions, 3));
+      geometry.setIndex(new THREE.BufferAttribute(raw.indices, 1));
+      nativeProxies.set(key, geometry);
+      return [geometry];
+    });
+  }
   const physicsBody = (level: string, body: number): Float32Array | null =>
     physicsBodies.get(`${level}:${body}`) ?? null;
   const physicsMass = (level: string, body: number): PhysicsBodyMassProps | null =>
@@ -400,6 +421,7 @@ export function createPropAssets() {
     propEdges,
     propWireEdges,
     nativeInstance,
+    nativeCollisionGeometries,
     physicsBody,
     physicsMass,
   };

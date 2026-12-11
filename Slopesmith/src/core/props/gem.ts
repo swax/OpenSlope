@@ -1,5 +1,5 @@
 import type { Gem, PlacedProp } from '../doc/types';
-import type { EffectsDocument } from '../effects/document';
+import { compatibleEffectSemanticTypes, type EffectsDocument } from '../effects/document';
 import {
   addEffectNodeTemplate,
   addEmptyEffectToProp,
@@ -73,14 +73,19 @@ export function gemEffectTemplate(level: string, doc: EffectsDocument, slotIndex
     if (!graphId) continue;
     if (!(DEFAULT_EFFECT_CIRCUMSTANCES as readonly string[]).includes(column)) return null;
     const graph = doc.graphs.find(item => item.id === graphId);
+    const nodes = graph?.nodes.map(node => {
+      if (node.semanticType) return node;
+      const meanings = compatibleEffectSemanticTypes(node);
+      return meanings?.length === 1 ? { ...node, semanticType: meanings[0] } : node;
+    });
     if (
-      !graph ||
-      graph.nodes.some(
+      !nodes ||
+      nodes.some(
         node => !portable.has(node.semanticType ?? '') || Object.values(node.references ?? {}).some(ref => ref != null),
       )
     )
       return null;
-    circumstances[column as keyof typeof circumstances] = graph.nodes.map(node => ({
+    circumstances[column as keyof typeof circumstances] = nodes.map(node => ({
       mainType: node.mainType,
       semanticType: node.semanticType,
       payload: structuredClone(node.payload),

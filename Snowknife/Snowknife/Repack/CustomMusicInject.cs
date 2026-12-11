@@ -17,8 +17,6 @@ namespace Snowknife.Repack;
 /// </summary>
 internal static class CustomMusicInject
 {
-    private const int TargetRate = 36000;
-
     private sealed class Arrangement
     {
         public int Version { get; set; } = 1;
@@ -120,14 +118,11 @@ internal static class CustomMusicInject
         string? musName = song.FirstOrDefault(e => e.Key.Equals("MUSDATA", StringComparison.OrdinalIgnoreCase)).Value;
         if (string.IsNullOrWhiteSpace(mpfName) || string.IsNullOrWhiteSpace(musName))
             throw new InvalidDataException($"MUSIC.INF [{songSection}] lacks PATHDATA/MUSDATA");
-        var (_, donorMpf) = BigfRebuilder.ReadMember(musicBigPath, mpfName);
-        var (_, donorMus) = BigfRebuilder.ReadMember(musicBigPath, musName);
-        var (pcm, sourceRate, sourceChannels) = ReadAndResampleWav(wavPath);
-        Log.Info($"  custom race music: {Path.GetFileName(wavPath)} ({pcm.Length / 2.0 / TargetRate:0.0}s; " +
-                          $"source {sourceRate} Hz {sourceChannels}ch -> {TargetRate} Hz stereo)");
+        var (mpfPath, donorMpf) = BigfRebuilder.ReadMember(musicBigPath, mpfName);
+        var (musPath, donorMus) = BigfRebuilder.ReadMember(musicBigPath, musName);
 
         byte[] mpf = arrangement.Linear ? BuildLinearMpf(donorMpf) : donorMpf;
-        byte[] mus = BuildRetailShapedMus(donorMpf, donorMus, pcm, arrangement);
+        byte[] mus = BuildRetailShapedMus(donorMpf, donorMus, wavPath, arrangement);
 
         var replacements = new Dictionary<string, byte[]>
         {
@@ -142,8 +137,8 @@ internal static class CustomMusicInject
             // needs each member's complete archive-relative path.
             var members = new Dictionary<string, byte[]>
             {
-                [BigfRebuilder.ReadMember(musicBigPath, mpfName).Path] = mpf,
-                [BigfRebuilder.ReadMember(musicBigPath, musName).Path] = mus,
+                [mpfPath] = mpf,
+                [musPath] = mus,
             };
             package.AddArchiveMembers(@"data\audio\music.big", members);
             package.AddFile(@"data\config\music.inf", musicInfPath);
@@ -259,48 +254,47 @@ internal static class CustomMusicInject
         return output;
     }
 
-    private static byte[] BuildRetailShapedMus(byte[] donorMpf, byte[] donorMus, short[] source,
+    private static byte[] BuildRetailShapedMus(byte[] donorMpf, byte[] donorMus, string wavPath,
                                                Arrangement arrangement)
     {
         MusicExporter.MpfFile graph = MusicExporter.MpfFile.Parse(donorMpf);
         if (graph.Samples.Count == 0) throw new InvalidDataException("donor MPF has no samples");
-        if (source.Length < 2 || (source.Length & 1) != 0)
-            throw new InvalidDataException("custom track has no complete stereo PCM frames");
-
         var frameCounts = new int[graph.Samples.Count];
         var slotBytes = new int[graph.Samples.Count];
-        using (var input = new MemoryStream(donorMus, writable: false))
+        int targetRate = 0;
+        long previous = -1;
+        for (int i = 0; i < graph.Samples.Count; i++)
         {
-            long previous = -1;
-            for (int i = 0; i < graph.Samples.Count; i++)
-            {
-                long offset = graph.Samples[i].Offset;
-                long end = i + 1 < graph.Samples.Count ? graph.Samples[i + 1].Offset : donorMus.LongLength;
-                if (offset < 0 || offset <= previous || end <= offset || end > donorMus.LongLength ||
-                    (offset & 127) != 0 || end - offset > int.MaxValue)
-                    throw new InvalidDataException($"donor MPF sample {i} has an invalid MUS slot");
-                if (offset + 4 > donorMus.LongLength ||
-                    !donorMus.AsSpan((int)offset, 4).SequenceEqual("SCHl"u8))
-                    throw new InvalidDataException($"donor MPF sample {i} does not point to an SCHl stream");
+            long offset = graph.Samples[i].Offset;
+            long end = i + 1 < graph.Samples.Count ? graph.Samples[i + 1].Offset : donorMus.LongLength;
+            if (offset < 0 || offset <= previous || end - offset < 12 || end > donorMus.LongLength ||
+                (offset & 127) != 0)
+                throw new InvalidDataException($"donor MPF sample {i} has an invalid MUS slot");
+            if (!donorMus.AsSpan((int)offset, 4).SequenceEqual("SCHl"u8))
+                throw new InvalidDataException($"donor MPF sample {i} does not point to an SCHl stream");
 
-                input.Position = offset;
-                var audio = new EAAudioHandler();
-                audio.Load(input);
-                if (audio.Codec != 0x0a || audio.SampleRate != TargetRate || audio.Channels != 2 ||
-                    audio.SampleCount <= 0)
-                    throw new InvalidDataException($"donor sample {i} is not 36 kHz stereo EA-XA");
-                frameCounts[i] = audio.SampleCount;
-                slotBytes[i] = checked((int)(end - offset));
-                previous = offset;
-            }
+            slotBytes[i] = checked((int)(end - offset));
+            using var input = new MemoryStream(donorMus, (int)offset, slotBytes[i], writable: false);
+            var audio = new EAAudioHandler();
+            audio.Load(input);
+            if (audio.Codec != 0x0a || audio.SampleRate <= 0 || audio.Channels != 2 || audio.SampleCount <= 0)
+                throw new InvalidDataException($"donor sample {i} is not stereo EA-XA");
+            if (i == 0) targetRate = audio.SampleRate;
+            if (audio.SampleRate != targetRate)
+                throw new InvalidDataException($"donor sample {i} has rate {audio.SampleRate} Hz, expected {targetRate} Hz");
+            frameCounts[i] = audio.SampleCount;
+            previous = offset;
         }
 
+        var (source, sourceRate, sourceChannels) = ReadAndResampleWav(wavPath, targetRate);
         int sourceFrames = source.Length / 2;
-        int loopStart = checked((int)Math.Round(arrangement.LoopStartSeconds * TargetRate));
+        Log.Info($"  custom race music: {Path.GetFileName(wavPath)} ({sourceFrames / (double)targetRate:0.0}s; " +
+                 $"source {sourceRate} Hz {sourceChannels}ch -> {targetRate} Hz stereo)");
+        int loopStart = checked((int)Math.Round(arrangement.LoopStartSeconds * targetRate));
         int loopEnd = arrangement.LoopEndSeconds <= 0 ? sourceFrames
-            : checked((int)Math.Round(arrangement.LoopEndSeconds * TargetRate));
+            : checked((int)Math.Round(arrangement.LoopEndSeconds * targetRate));
         if (loopStart < 0 || loopStart >= sourceFrames)
-            throw new InvalidDataException($"music loop start {arrangement.LoopStartSeconds:0.###}s is outside the {sourceFrames / (double)TargetRate:0.###}s source");
+            throw new InvalidDataException($"music loop start {arrangement.LoopStartSeconds:0.###}s is outside the {sourceFrames / (double)targetRate:0.###}s source");
         if (loopEnd <= loopStart || loopEnd > sourceFrames)
             throw new InvalidDataException($"music loop end {(arrangement.LoopEndSeconds <= 0 ? "source end" : $"{arrangement.LoopEndSeconds:0.###}s")} must be after loop start and within the source");
         var timelineStarts = new long[frameCounts.Length];
@@ -311,28 +305,28 @@ internal static class CustomMusicInject
             totalFrames += frameCounts[i];
         }
 
-        var chunks = new byte[frameCounts.Length][];
-        Parallel.For(0, chunks.Length, i =>
+        // Each PathFinder offset retains its SCHl header, block layout, and padding.
+        var output = (byte[])donorMus.Clone();
+        Parallel.For(0, frameCounts.Length, i =>
         {
             short[] slice = ArrangementSlice(source, timelineStarts[i], frameCounts[i], loopStart, loopEnd);
-            chunks[i] = EaXaStreamEncoder.EncodeSchl(slice, 2, TargetRate);
-            if (chunks[i].Length > slotBytes[i])
-                throw new InvalidDataException($"encoded sample {i} needs {chunks[i].Length:N0} bytes, " +
-                    $"but its retail MUS slot has {slotBytes[i]:N0}");
+            var slot = output.AsSpan((int)graph.Samples[i].Offset, slotBytes[i]);
+            try
+            {
+                EaXaStreamEncoder.RewriteStereoSchl(slot, slice);
+            }
+            catch (InvalidDataException e)
+            {
+                throw new InvalidDataException($"donor sample {i}: {e.Message}", e);
+            }
         });
 
-        // Keep every MPF offset valid by retaining the donor MUS length and placing each independent stream
-        // in its original fixed slot. Bytes after SCEl are inert slot padding and are deliberately zeroed.
-        var output = new byte[donorMus.Length];
-        for (int i = 0; i < chunks.Length; i++)
-            chunks[i].CopyTo(output, checked((int)graph.Samples[i].Offset));
-
         short[] firstSlice = ArrangementSlice(source, timelineStarts[0], frameCounts[0], loopStart, loopEnd);
-        VerifyEncodedAudio(chunks[0], firstSlice);
-        VerifyRetailShape(output, graph, frameCounts);
-        Log.Info($"  retail-shaped stream: {chunks.Length} independent chunks, " +
-            $"{totalFrames / (double)TargetRate:0.0}s graph span, {output.Length:N0} bytes; " +
-            $"source loop {loopStart / (double)TargetRate:0.###}..{loopEnd / (double)TargetRate:0.###}s.");
+        using var firstSlot = new MemoryStream(output, (int)graph.Samples[0].Offset, slotBytes[0], writable: false);
+        VerifyEncodedAudio(firstSlot, firstSlice, targetRate);
+        Log.Info($"  retail-shaped stream: {frameCounts.Length} independent chunks, " +
+            $"{totalFrames / (double)targetRate:0.0}s graph span, {output.Length:N0} bytes; " +
+            $"source loop {loopStart / (double)targetRate:0.###}..{loopEnd / (double)targetRate:0.###}s.");
         return output;
     }
 
@@ -352,21 +346,7 @@ internal static class CustomMusicInject
         return output;
     }
 
-    private static void VerifyRetailShape(byte[] mus, MusicExporter.MpfFile graph, int[] wantedFrames)
-    {
-        using var input = new MemoryStream(mus, writable: false);
-        for (int i = 0; i < graph.Samples.Count; i++)
-        {
-            input.Position = graph.Samples[i].Offset;
-            var audio = new EAAudioHandler();
-            audio.Load(input);
-            if (audio.Codec != 0x0a || audio.SampleRate != TargetRate || audio.Channels != 2 ||
-                audio.SampleCount != wantedFrames[i])
-                throw new InvalidDataException($"encoded sample {i} failed retail-shape verification");
-        }
-    }
-
-    private static (short[] Pcm, int SourceRate, int SourceChannels) ReadAndResampleWav(string path)
+    private static (short[] Pcm, int SourceRate, int SourceChannels) ReadAndResampleWav(string path, int targetRate)
     {
         byte[] d = File.ReadAllBytes(path);
         if (d.Length < 44 || !d.AsSpan(0, 4).SequenceEqual("RIFF"u8) ||
@@ -392,11 +372,12 @@ internal static class CustomMusicInject
         int frames = Math.Min(dataSize, d.Length - data) / (2 * channels);
         if (frames == 0) throw new InvalidDataException("custom track WAV has no samples");
 
-        int outputFrames = checked((int)Math.Round(frames * (TargetRate / (double)rate)));
+        int outputFrames = checked((int)Math.Round(frames * (targetRate / (double)rate)));
+        if (outputFrames == 0) throw new InvalidDataException("custom track WAV has no samples at the donor rate");
         var output = new short[checked(outputFrames * 2)];
         for (int i = 0; i < outputFrames; i++)
         {
-            double source = i * (rate / (double)TargetRate);
+            double source = i * (rate / (double)targetRate);
             int a = Math.Min((int)source, frames - 1);
             int b = Math.Min(a + 1, frames - 1);
             double t = source - a;
@@ -411,13 +392,12 @@ internal static class CustomMusicInject
         return (output, rate, channels);
     }
 
-    private static void VerifyEncodedAudio(byte[] encoded, short[] source)
+    private static void VerifyEncodedAudio(Stream stream, short[] source, int targetRate)
     {
-        using var stream = new MemoryStream(encoded, writable: false);
         var decoder = new EAAudioHandler();
         decoder.Load(stream);
         short[] decoded = decoder.DecodeAudio();
-        if (decoder.SampleRate != TargetRate || decoder.Channels != 2 || decoded.Length != source.Length)
+        if (decoder.SampleRate != targetRate || decoder.Channels != 2 || decoded.Length != source.Length)
             throw new InvalidDataException($"EA-XA verification shape mismatch: {decoder.SampleRate} Hz, " +
                 $"{decoder.Channels}ch, {decoded.Length} samples (wanted {source.Length})");
         double signal = 0, noise = 0;
@@ -428,7 +408,7 @@ internal static class CustomMusicInject
             noise += delta * delta;
         }
         double snr = noise == 0 ? double.PositiveInfinity : 10 * Math.Log10(signal / noise);
-        Log.Info($"  EA-XA encode verified: {encoded.Length:N0} bytes, {snr:0.0} dB round-trip SNR.");
+        Log.Info($"  EA-XA encode verified: {stream.Length:N0} bytes, {snr:0.0} dB round-trip SNR.");
     }
 
     internal static (string Section, string Name, string SongSection, List<(string Key, string Value)> Entries)

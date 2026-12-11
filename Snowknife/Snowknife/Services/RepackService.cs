@@ -678,16 +678,16 @@ internal sealed class RepackService
                 File.WriteAllText(Path.Combine(work, "Materials.json"), matsText);
             }
 
-            // Engine lights: if the custom mountain authored its own Lights.json, overlay it over the cloned
-            // original one. The pbd build reads work/Lights.json into the PBD light chunk, and the LTG grid
-            // regen below bakes those PBD lights - so the dynamic/engine lighting becomes the authored
-            // sun+ambient instead of the original's. Absent -> keep the original's cloned Lights.json (no behaviour change).
+            // The PBD builder and LTG grid use this light table. A reference revision retains the donor's
+            // local lights at their original indices and adds authored lights after them.
             string customLights = Path.Combine(customDir, "Lights.json");
             bool haveAuthoredLights = File.Exists(customLights);
             if (haveAuthoredLights)
             {
                 Log.Info("  overlaying authored Lights.json");
-                File.Copy(customLights, Path.Combine(work, "Lights.json"), true);
+                string workLights = Path.Combine(work, "Lights.json");
+                if (revision == null) File.Copy(customLights, workLights, true);
+                else revision.OverlayLights(customLights, workLights);
             }
 
             // Authored particle volumes (fog banks): overlay the custom ParticleInstances/ParticleModels.json
@@ -798,7 +798,7 @@ internal sealed class RepackService
             // touchability). A map with no attached baked groups has nothing to merge.
             var fxHops = new List<AuthoredEffects.Hop>();
             var fxWiring = propBake == null ? null
-                : AuthoredEffects.Compile(customDir, work, out fxHops, selectedPatches.HudText);
+                : AuthoredEffects.Compile(customDir, work, out fxHops, selectedPatches.HudText, revision?.EffectTargets);
             // Placed props: append the canonical source models/instances/meshes into the donor tables. Effect
             // indices and texture slots are the only donor-relative fields and are remapped here.
             // Runs BEFORE the gem append so authored gems stay the trailing instance range the gem LTG-state

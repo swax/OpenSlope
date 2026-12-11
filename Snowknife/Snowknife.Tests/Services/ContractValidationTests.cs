@@ -1,4 +1,5 @@
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Snowknife.Services;
 
 namespace Snowknife.Tests.Services;
@@ -591,6 +592,25 @@ public class ContractValidationTests
 
         Assert.Throws<ContractValidationException>(
             () => Contracts.RequireJson(noLevel, ContractKind.EffectsV1, "no level"));
+    }
+
+    [Fact]
+    public void AnEffectsDocumentAcceptsAnInvisibleNativeCollider()
+    {
+        var document = JObject.Parse(MinimalEffects);
+        var extensions = JObject.Parse("""
+            { "slopesmith": { "nativeCollisions": { "prop:collider": {
+              "mode": 1, "playerCollision": true, "responseMass": 1e30,
+              "playerBounce": true, "bounceAmount": 0.5, "visible": false,
+              "transform": { "location": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] }
+            } } } }
+            """);
+        document["extensions"] = extensions;
+        Contracts.RequireJson(document.ToString(), ContractKind.EffectsV1, "hidden collision proxy");
+
+        extensions["slopesmith"]!["nativeCollisions"]!["prop:collider"]!["visible"] = "false";
+        Assert.Throws<ContractValidationException>(() =>
+            Contracts.RequireJson(document.ToString(), ContractKind.EffectsV1, "invalid collider visibility"));
     }
 
     [Fact]

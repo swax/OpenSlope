@@ -358,7 +358,7 @@ export async function openSoundLibrary(opts: SoundLibraryOptions = {}): Promise<
       const response = await clientFetch(`/api/sound-banks?level=${encodeURIComponent(level)}`);
       const body = (await response.json()) as { banks?: SoundBank[]; soundIndex?: CollisionSoundIndex };
       banks = body.banks ?? [];
-      registerCollisionSoundIndex(body.soundIndex);
+      registerCollisionSoundIndex(body.soundIndex, level);
     } catch {
       banks = [];
     }

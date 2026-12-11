@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { StockBoardSelection } from '../../../core/equipment/stock-boards';
-import type { BoardSoundMix, RaceMusicArrangement, Rail, V3, QuadMeshDoc } from '../../../core/doc/types';
+import type {
+  BoardSoundMix,
+  CourseShowoffCheckpoint,
+  RaceMusicArrangement,
+  Rail,
+  V3,
+  QuadMeshDoc,
+} from '../../../core/doc/types';
 import { appendRecordedAiPaths, authoredAiNetwork } from '../../../core/doc/ai-paths';
 import {
   editorFromRaw,
@@ -87,8 +94,8 @@ export interface RideDeps {
   getRefSplines(): RefSplineRaw[] | null;
   /** The loaded reference level's recovered main SOP/AIP course line (native editor frame), or null. */
   getRefCourse(): V3[] | null;
-  /** Authored knot stations carrying a positive showoff bonus, in data space. */
-  getCourseCheckpoints(): ReadonlyArray<{ pos: V3; bonusSeconds: number }>;
+  /** Authored and imported Showoff checkpoints in data space. */
+  getCourseCheckpoints(): readonly CourseShowoffCheckpoint[];
   /** Recovered SOP type-11 stations, including route-equivalent group ids, in reference data space. */
   getRefCheckpoints(): ReadonlyArray<{ pos: V3; bonusSeconds: number; group: number; dtf: number }>;
   /** Where that level's own `Mdl_StageArea_Start_0` stages its riders (native editor frame), or null when it
@@ -452,6 +459,7 @@ export function createRideLayer(stage: Stage, deps: RideDeps) {
     return deps.getCourseCheckpoints().map(checkpoint => ({
       pos: new THREE.Vector3(checkpoint.pos[0], checkpoint.pos[1], checkpoint.pos[2]).applyMatrix4(root.matrixWorld),
       bonusSeconds: checkpoint.bonusSeconds,
+      group: checkpoint.group,
     }));
   }
 

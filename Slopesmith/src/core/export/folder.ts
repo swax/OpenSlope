@@ -9,6 +9,8 @@ import {
   authoredPropTextureFlip,
   authoredPropUvScroll,
   createEmptyEffectsDocument,
+  detachEffectFromProp,
+  effectAttachments,
   effectNodeSoundFile,
   syncAuthoredMotionPathEffectResources,
 } from '../effects/authoring';
@@ -119,15 +121,36 @@ export async function buildExportFolder(
   const name = exportFolderName(doc);
   const revision = revisionPlacements(doc);
   const revisionSlot = revision?.slot;
-  if (revision) doc = { ...doc, props: revision.additions, rails: revisionRails(doc) };
-  if (revisionSlot && canonicalJson(doc.sun) === canonicalJson(doc.referenceRevision?.sun) && !doc.lights?.length)
-    opts = { ...opts, lighting: false };
+  if (revision) {
+    let effects = doc.effects;
+    if (effects) {
+      const nativeAttachments = effectAttachments(effects).filter(a => revision.retained.has(a.target.id));
+      if (nativeAttachments.length) {
+        effects = structuredClone(effects);
+        for (const attachment of nativeAttachments) detachEffectFromProp(effects, attachment.target.id);
+      }
+    }
+    doc = { ...doc, effects, props: revision.additions, rails: revisionRails(doc) };
+  }
+  const sunChanged = canonicalJson(doc.sun) !== canonicalJson(doc.referenceRevision?.sun);
   const exportDate = new Date().toISOString();
   const remove = ['ReferenceRevision.json'];
   const out: ExportFile[] = [];
   const logLines: string[] = [];
   if (revision) {
-    out.push(textFile('ReferenceRevision.json', JSON.stringify({ slot: revision.slot, instances: revision.edits })));
+    const effectTargets = Object.fromEntries(
+      (doc.effects?.instances ?? []).flatMap(instance => {
+        const owner = instance.extensions?.slopesmith as { placement?: string } | undefined;
+        const target = owner?.placement && revision.retained.get(owner.placement);
+        return target ? [[instance.id, target]] : [];
+      }),
+    );
+    out.push(
+      textFile(
+        'ReferenceRevision.json',
+        JSON.stringify({ slot: revision.slot, instances: revision.edits, effectTargets, sunChanged }),
+      ),
+    );
     // Re-export can return to the disc's routes and lighting after an undo.
     remove.push('AIP.json', 'SOP.json', 'Splines.json', 'Lightmaps', 'Lights.json', 'Skybox');
   }
@@ -143,7 +166,7 @@ export async function buildExportFolder(
   const soundIndexes = audioLevels.length
     ? await Promise.all(audioLevels.map(level => provider.soundIndex(level)))
     : [await provider.soundIndex()];
-  for (const index of soundIndexes) registerCollisionSoundIndex(index);
+  for (const [i, index] of soundIndexes.entries()) registerCollisionSoundIndex(index, audioLevels[i]);
 
   // New groups carry their frozen member identities and lights. Only older groups need source-bank mining.
   const defIdx = await provider.groupDefs([
@@ -176,6 +199,7 @@ export async function buildExportFolder(
     pp => pp.groupDefinition ?? defIdx.get(`${pp.level}:${pp.group}`) ?? null,
   );
   const lights = [...signLights, ...freeLights, ...groupLights];
+  if (revisionSlot && !sunChanged && lights.length === 0) opts = { ...opts, lighting: false };
 
   // The imported catalogue is read at most once per export, and only when the document actually places an
   // imported model, so an ordinary map never opens the Custom catalogue at all.
@@ -531,6 +555,7 @@ export async function buildExportFolder(
       radius: number;
       falloff?: number;
       halfExtents?: V3;
+      offset?: V3;
       clip?: string;
     }
   > = {};
@@ -691,6 +716,7 @@ export async function buildExportFolder(
       radius: pp.ambientRadius ?? AUTHORED_AMBIENT_DEFAULT_M,
       ...(typeof pp.ambientFalloff === 'number' ? { falloff: pp.ambientFalloff } : {}),
       ...(pp.ambientHalfExtents ? { halfExtents: pp.ambientHalfExtents } : {}),
+      ...(pp.ambientOffset ? { offset: pp.ambientOffset } : {}),
     };
     if (typeof pp.ambientSoundFile === 'string' && pp.ambientSoundFile) {
       const custom = await stageCustom(pp.ambientSoundFile, 'emitter');
@@ -741,6 +767,7 @@ export async function buildExportFolder(
         responseMass: pp.nativeCollision.responseMass,
         playerBounce: pp.nativeCollision.playerBounce,
         bounceAmount: pp.nativeCollision.bounceAmount,
+        ...(pp.visible === false ? { visible: false } : {}),
         ...(pp.nativeCollision.physicsSource ? { physicsSource: { ...pp.nativeCollision.physicsSource } } : {}),
         // Editor +Y yaw maps to raw-space -Z yaw under RAW_TO_EDITOR (rawInstanceQuat carries the general
         // form). Every explicit collision profile keeps this instance transform so mesh/bounds/source-sphere

@@ -504,7 +504,7 @@ export function propModelMaterials(props: LevelProps, model: PropModel): PropMod
 
 /** Decode the server payload into typed-array models + instances the viewport can instance directly. */
 export function decodeProps(payload: PropsPayload): LevelProps {
-  registerCollisionSoundIndex(payload.soundIndex);
+  registerCollisionSoundIndex(payload.soundIndex, payload.level);
   const effects = Array.isArray(payload.effects) ? payload.effects : [];
   // An index only counts when it lands on a template, so an older or damaged payload degrades to "no effect".
   const effectAt = (index: unknown): boolean => Number.isInteger(index) && !!effects[index as number];

@@ -1,4 +1,7 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
+using Newtonsoft.Json.Linq;
+using Snowknife.Repack;
 using Snowknife.Services;
 
 namespace Snowknife.Tests.EndToEnd;
@@ -82,20 +85,29 @@ public class RepackBuildTests : IClassFixture<GoldIsoFixture>
     }
 
     [E2EFact]
-    public void TheBootExecutableIsUnchanged()
+    public void TheBootExecutableChangesOnlyAtTheTerrainCapacitySites()
     {
-        // run.py packs with --no-skycolor precisely because "the executable must stay byte-identical or the
-        // boot savestate is resuming a different program". Nothing was checking that, and a repack that
-        // started touching the ELF would surface as an unexplained autotest failure rather than as this.
         using var temp = new TempDir();
         string cleanName, builtName;
         using (var stream = File.OpenRead(E2E.BaseIso)) cleanName = Iso.ReadBootExecutableName(stream)!;
         using (var stream = File.OpenRead(_gold.Iso)) builtName = Iso.ReadBootExecutableName(stream)!;
 
         Assert.Equal(cleanName, builtName);
-        Assert.Equal(
-            HashMember(E2E.BaseIso, cleanName, temp, "clean.elf"),
-            HashMember(_gold.Iso, builtName, temp, "built.elf"));
+        string cleanPath = temp.File("clean.elf"), builtPath = temp.File("built.elf");
+        Iso.ExtractFile(E2E.BaseIso, cleanName, cleanPath);
+        Iso.ExtractFile(_gold.Iso, builtName, builtPath);
+        byte[] expected = File.ReadAllBytes(cleanPath);
+        int count = JObject.Parse(File.ReadAllText(Path.Combine(E2E.FixtureDir("GOLD"), "Patches.json")))["Patches"]!.Count();
+        int pages = TerrainRenderBuffer.RequiredPages(count);
+        if (pages > 0)
+        {
+            string manifest = Path.Combine(AppContext.BaseDirectory, "Patches", $"terrain-buffer.{cleanName}.json");
+            var regions = (JArray)JObject.Parse(File.ReadAllText(manifest))["regions"]!;
+            Assert.Equal(2, regions.Count);
+            BinaryPrimitives.WriteUInt32LittleEndian(expected.AsSpan((int)regions[0]["fileOffset"]!), 0x3c050000 | (uint)pages);
+            BinaryPrimitives.WriteUInt32LittleEndian(expected.AsSpan((int)regions[1]["fileOffset"]!), 0x3c060000 | (uint)pages);
+        }
+        Assert.Equal(expected, File.ReadAllBytes(builtPath));
     }
 
     [E2EFact]

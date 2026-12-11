@@ -24,12 +24,15 @@ public class SingleCourseDiscTests
         Add("SYSTEM.CNF", Encoding.ASCII.GetBytes($"BOOT2 = cdrom0:\\{elf};1\r\n"));
         Add(elf, "retail executable"u8.ToArray());
         Add(@"DATA\CONFIG\BANKS.INF", "[GARI]\r\n BANK = \"gari.bnk\"\r\n[MESA]\r\n BANK = \"mesa.bnk\""u8.ToArray());
-        Add(@"DATA\CONFIG\MUSICMAP.INF", "[GARI]\r\n SONG = \"Lead\""u8.ToArray());
-        Add(@"DATA\CONFIG\MUSIC.INF", "[Lead song]\r\n PATHDATA = \"lead.mpf\"\r\n MUSDATA = \"lead.mus\""u8.ToArray());
+        Add(@"DATA\CONFIG\MUSICMAP.INF", "[GARI]\r\n SONG = \"Lead\"\r\n[TRICK]\r\n SONG = \"Special\""u8.ToArray());
+        string SongSettings(string title, string file) => $"[{title}]\nPATHDATA = {file}.mpf\nMUSDATA = {file}.mus\n";
+        Add(@"DATA\CONFIG\MUSIC.INF", Encoding.ASCII.GetBytes(
+            SongSettings("Lead song", "lead") + SongSettings("Special", "trick") + "LOOPDATA = trick.bnk\n"));
         Add(@"DATA\CONFIG\SPEECH.INF", "stock speech"u8.ToArray());
         Add(@"DATA\CONFIG\INTROMUS.INF", "stock intro"u8.ToArray());
         Add(@"DATA\AUDIO\AUDIO.BIG", Bank(("gari.bnk", [1]), ("mesa.bnk", unwanted), ("zboard.bnk", [3])));
-        Add(@"DATA\AUDIO\MUSIC.BIG", Bank(("lead.mpf", [1]), ("lead.mus", [2]), ("other.mus", unwanted)));
+        Add(@"DATA\AUDIO\MUSIC.BIG", Bank(("lead.mpf", [1]), ("lead.mus", [2]), ("other.mus", unwanted),
+            ("trick.mpf", [3]), ("trick.mus", [4]), ("trick.bnk", [5])));
         Add(@"DATA\AUDIO\SPEECH.BIG", Bank(("feselect0.bnk", [1]), ("lines.dat", unwanted)));
         Add(@"DATA\VIDEO\EABIG.MPC", "boot movie"u8.ToArray());
         Add(@"DATA\VIDEO\SSXINTRO.MPC", unwanted);
@@ -99,7 +102,11 @@ public class SingleCourseDiscTests
         Assert.Equal(authoredMusic, iso.FindIsoFile(cd, @"DATA\CONFIG\MUSICMAP.INF") != null);
         Assert.Equal(authoredMusic, iso.FindIsoFile(cd, @"DATA\CONFIG\MUSIC.INF") != null);
         if (authoredMusic)
-            Assert.Equal(2, BigfArchive.Load(Read(@"DATA\AUDIO\MUSIC.BIG")).Members.Count);
+        {
+            var music = BigfArchive.Load(Read(@"DATA\AUDIO\MUSIC.BIG"));
+            Assert.Equal(new[] { "lead.mpf", "lead.mus", "trick.bnk", "trick.mpf", "trick.mus" },
+                music.Members.Select(member => BigfPaths.FileName(member.Path)).Order(StringComparer.Ordinal));
+        }
         byte[] packed = File.ReadAllBytes(output);
         Assert.Equal(-1, packed.AsSpan().IndexOf(unwanted));
         Assert.Equal((long)packed.Length, 2048L * BinaryPrimitives.ReadUInt32LittleEndian(packed.AsSpan(16 * 2048 + 80)));

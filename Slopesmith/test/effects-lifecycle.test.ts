@@ -13,7 +13,7 @@ configureWorkspace(
 );
 import * as THREE from 'three';
 import type { EffectNode, JsonObject } from '../src/core/effects/document';
-import { createEmptyEffectsDocument } from '../src/core/effects/authoring';
+import { attachEffectTemplateToProp, createEmptyEffectsDocument } from '../src/core/effects/authoring';
 import { EFFECT_TEMPLATES } from '../src/core/effects/authoring-catalogue';
 import { createReferenceEffectsLayer } from '../src/app/viewport/scene/reference-effects';
 import { createGrindRails } from '../src/app/ride/grind';
@@ -37,7 +37,11 @@ const states = [0, 1].map(() => ({
   matrix: null as THREE.Matrix4 | null,
 }));
 const effectResets = [0, 0];
+let authoredFlagPose: THREE.Matrix4 | null = null;
 const runtime = createReferenceEffectsLayer(stage, {
+  setAuthoredPropWorldMatrix: (_id, matrix) => {
+    authoredFlagPose = matrix?.clone() ?? null;
+  },
   setReferenceInstanceVisible: (index, value) => {
     states[index].visible = value ?? true;
   },
@@ -394,6 +398,31 @@ for (const phase of [0.25, -0.25]) {
   check(Math.abs(imageUV.x - 0.2) < 1e-9, 'native V does not change the U sample');
 }
 textures.clearMaterialEffectPreviews();
+
+runtime.setData(null);
+const flagDocument = createEmptyEffectsDocument('AUTHORED FLAGS');
+attachEffectTemplateToProp(
+  flagDocument,
+  'flag:1',
+  { key: 'fixture-flag', circumstances: { persistent: [flag] } },
+  'Flag',
+);
+runtime.setAuthoredData(
+  [{ id: 'flag:1', name: 'Art swap', level: '@import', model: 0, pos: [0, 0, 0], yaw: 0, scale: 1 }],
+  flagDocument,
+);
+runtime.setWorldEffectsEnabled(true);
+runtime.step(0.1, new THREE.Vector3(), null, null);
+check(authoredFlagPose, 'a flag with replacement art waves outside Test');
+runtime.setWorldEffectsEnabled(false);
+check(authoredFlagPose === null, 'disabling ambient effects restores the flag at its authored pose');
+runtime.step(0.1, new THREE.Vector3(), null, null);
+check(authoredFlagPose === null, 'a disabled ambient flag stays at rest');
+runtime.setWorldEffectsEnabled(true);
+runtime.step(0.1, new THREE.Vector3(), null, null);
+check(authoredFlagPose, 'enabling ambient effects again restarts the flag');
+runtime.setAuthoredData([], null);
+check(authoredFlagPose === null, 'switching away releases the old ambient flag pose');
 await new Promise<void>(resolve => setImmediate(resolve));
 await cleanup();
 cleanupAudio();

@@ -2,6 +2,7 @@ import type { PublicCourse } from '../../core/session/public-courses';
 import { mapSourceId } from '../../core/reference/map-source';
 import { revisionDiscSlot } from '../../core/export/disc';
 import { reviseReference, type RevisionTerrain } from '../../core/reference/revise';
+import { particleVolumesFromNative } from '../../core/particles/volumes';
 import { readReferenceRevisionTerrain } from '../../shared/map-levels';
 import { localEditorUrl } from '../navigation';
 import { openLocalProjects } from '../state/local-projects';
@@ -19,15 +20,31 @@ export async function reviseMap(course: PublicCourse): Promise<string> {
       map.dispose();
     }
   } else {
-    const response = await fetch('/api/level?name=' + encodeURIComponent(course.id));
+    async function mapFile<T>(path: string): Promise<T | undefined> {
+      const response = await fetch('/api/map-files?' + new URLSearchParams({ level: course.id, path }));
+      if (response.status === 404) return undefined;
+      if (!response.ok) throw new Error(`Could not read ${path} for ${course.name} (${response.status}).`);
+      return (await response.json()) as T;
+    }
+    const [response, instances, effects, particles, models] = await Promise.all([
+      fetch('/api/level?name=' + encodeURIComponent(course.id)),
+      mapFile<{ Instances?: RevisionTerrain['instances'] }>('Instances.json'),
+      mapFile<RevisionTerrain['effects']>('Effects.json'),
+      mapFile<{ Particles?: unknown }>('ParticleInstances.json'),
+      mapFile<{ ParticlePrefabs?: unknown }>('ParticleModels.json'),
+    ]);
     if (!response.ok) throw new Error(`Could not read ${course.name} from the server (${response.status}).`);
     terrain = (await response.json()) as RevisionTerrain;
-    const instances = await fetch(
-      '/api/map-files?' + new URLSearchParams({ level: course.id, path: 'Instances.json' }),
-    );
-    if (instances.ok) terrain.instances = (await instances.json()).Instances;
-    else if (instances.status !== 404)
-      throw new Error(`Could not read placements for ${course.name} (${instances.status}).`);
+    if (instances) terrain.instances = instances.Instances;
+    if (Array.isArray(effects?.slots) && Array.isArray(effects.graphs)) terrain.effects = effects;
+    const volumes = particleVolumesFromNative(particles?.Particles, models?.ParticlePrefabs);
+    if (volumes.length) {
+      const sprite = await fetch(
+        '/api/particle-texture?' + new URLSearchParams({ level: course.id, name: 'fog0.png', reference: '1' }),
+      );
+      const { texture } = sprite.ok ? ((await sprite.json()) as { texture?: string }) : {};
+      terrain.particleVolumes = volumes.map(volume => ({ ...volume, donor: course.id, ...(texture && { texture }) }));
+    }
   }
   const doc = reviseReference(
     level,

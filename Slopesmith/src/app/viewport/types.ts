@@ -81,6 +81,8 @@ export type CreateEdgeEndpoint = PlacementEndpoint & {
  *  source level + texture files it draws with (null = untextured), so a placement can build a Mesh per tile.
  *  Keyed "<level>:<model>" in the shared propGeom cache the props / gems / reference layers all read. */
 export interface PropSubGeom {
+  piece?: number;
+  piecePivot?: V3;
   geometry: THREE.BufferGeometry;
   /** Native ModelObjects[] index for full-hierarchy animation clips. */
   object?: number;

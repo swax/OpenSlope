@@ -34,7 +34,10 @@ function projectAssetMaps(doc: EditDoc, assetTextures: readonly string[] = []) {
   }
   for (const prop of doc.props ?? []) {
     level(prop.level);
-    for (const record of behaviourRecords(prop)) level(record.nativeCollision?.physicsSource?.level);
+    for (const record of behaviourRecords(prop)) {
+      level(record.nativeCollision?.physicsSource?.level);
+      level(record.nativeCollision?.instanceSource?.level);
+    }
   }
   for (const volume of doc.particleVolumes ?? []) texture(volume.texture);
   if (doc.skybox?.source.kind === 'level') level(doc.skybox.source.level);

@@ -1,6 +1,6 @@
 import type { EffectsDocument, EffectGraph } from '../effects/document';
 import { effectAttachments } from '../effects/authoring';
-import { authoredAmbientRecord } from '../effects/external-sound';
+import { authoredAmbientOffsetRaw, authoredAmbientRecord } from '../effects/external-sound';
 import type { V3 } from '../doc/types';
 import type {
   BakedGroups,
@@ -18,6 +18,7 @@ export interface NativeCollisionExport {
   responseMass: number;
   playerBounce: boolean;
   bounceAmount: number;
+  visible?: boolean;
   physicsSource?: { level: string; body: number; instance?: number };
   transform: { location: number[]; rotation: number[]; scale: number[] };
 }
@@ -37,6 +38,7 @@ export interface CanonicalPropMetadata {
       radius: number;
       falloff?: number;
       halfExtents?: V3;
+      offset?: V3;
       clip?: string;
     }
   >;
@@ -640,15 +642,16 @@ export function buildCanonicalProps(
     // The native tail is derived, never hand-written: `authoredAmbientRecord` owns which U-slot each authored
     // number lands in, so a type-0 sphere and a type-1 ellipsoid cannot disagree with what the editor drew.
     const ambienceTail = ambience ? authoredAmbientRecord(ambience) : null;
+    const [offsetX, offsetY, offsetZ] = authoredAmbientOffsetRaw(ambience?.offset);
     const externalSounds =
       ambience && ambienceTail
         ? [
             {
               U0: ambience.halfExtents ? 1 : 0,
               SoundIndex: ambience.event,
-              U2: 0,
-              U3: 0,
-              U4: 0,
+              U2: offsetX,
+              U3: offsetY,
+              U4: offsetZ,
               U5: ambienceTail[0] ?? 0,
               U6: ambienceTail[1] ?? 0,
               U7: ambienceTail[2] ?? 0,
@@ -694,7 +697,7 @@ export function buildCanonicalProps(
       PlayerBounceAmmount:
         native?.bounceAmount ?? (bounce.has(group.name) ? Math.max(0, bounce.get(group.name)!) : solid ? 0.5 : 0),
       U2: 0,
-      Visable: !splineMover && !group.name.startsWith('EffectTrigger_'),
+      Visable: native?.visible !== false && !splineMover && !group.name.startsWith('EffectTrigger_'),
       PlayerCollision: native?.playerCollision ?? hasCollisionProxy,
       PlayerBounce: native?.playerBounce ?? solid,
       Unknown241: false,

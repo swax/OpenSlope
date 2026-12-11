@@ -1,4 +1,14 @@
-import type { AuthoredAiPath, Gem, PlacedProp, QuadMeshDoc, Rail, Screen, SunLight, V3 } from '../doc/types';
+import type {
+  AuthoredAiPath,
+  CourseShowoffCheckpoint,
+  Gem,
+  PlacedProp,
+  QuadMeshDoc,
+  Rail,
+  Screen,
+  SunLight,
+  V3,
+} from '../doc/types';
 import { screenPose, screenProp } from '../props/screen';
 import { isEffectTriggerProp } from '../effects/trigger-volume';
 import { groupMemberKey } from '../props/defaults';
@@ -14,6 +24,7 @@ import { deriveQuadMesh, type DerivedQuadMesh } from '../doc/mountain';
 import { quadControlPoints } from '../mesh/topology';
 import {
   courseCenters,
+  courseShowoffCheckpoints,
   finishFrame,
   startFrame,
   startGateLines,
@@ -227,15 +238,10 @@ function deltasOf(raw: V3[]): number[][] {
   return deltas;
 }
 
-interface RaceLineCheckpoint {
-  pos: V3;
-  bonusSeconds: number;
-}
-
 /** Project a checkpoint onto the exported race-line polyline and return its horizontal arc station in raw cm.
  *  The nearest segment is chosen in 3D so a folded course cannot bind a high bridge to the line underneath;
  *  the station itself advances in the engine's horizontal metric. */
-function raceLineStation(raw: V3[], point: V3): number {
+function raceLineProjection(raw: V3[], point: V3): { station: number; distanceSq: number } {
   let arc = 0,
     bestDist = Infinity,
     bestStation = 0;
@@ -260,7 +266,7 @@ function raceLineStation(raw: V3[], point: V3): number {
     }
     arc += Math.hypot(dx, dy);
   }
-  return bestStation;
+  return { station: bestStation, distanceSq: bestDist };
 }
 
 /**
@@ -271,7 +277,12 @@ function raceLineStation(raw: V3[], point: V3): number {
  * crossing is interpolated inside a segment rather than pinned to the last vertex. The type-9 event at
  * `EventStart` == `DistanceToFinish` is the finish-line marker every retail level's min-DTF line carries.
  */
-function raceLineJson(rawCenters: V3[], rawFinish: V3, checkpoints: RaceLineCheckpoint[], showoff: boolean): object {
+function raceLineJson(
+  rawCenters: V3[],
+  rawFinish: V3,
+  checkpoints: CourseShowoffCheckpoint[],
+  showoff: boolean,
+): object {
   const deltas = deltasOf(rawCenters);
   // DTF is the horizontal arc from the line's head to the FINISH, which is the tail only when no finish
   // anchor moved it. Walking to the anchor's nearest station instead of summing every delta is what lets a
@@ -295,13 +306,20 @@ function raceLineJson(rawCenters: V3[], rawFinish: V3, checkpoints: RaceLineChec
   const overshoot = [(tail[0] / h) * 4000, (tail[1] / h) * 4000, 0]; // 40 m past the finish, raw cm
   // A checkpoint is a path station, not a prop trigger. Both datasets carry the type-11 marker so race
   // progress sees the same course divisions; only SOP carries the seconds payload, exactly as retail does.
-  const events = checkpoints.map(checkpoint => {
-    const station = raceLineStation(rawCenters, checkpoint.pos);
+  // A regenerated course has one race line. Take the nearest route alternative for each logical checkpoint.
+  const groups = new Map<number, { station: number; distanceSq: number; bonusSeconds: number }>();
+  for (const checkpoint of checkpoints) {
+    const projection = raceLineProjection(rawCenters, toRaw(checkpoint.pos));
+    const prior = groups.get(checkpoint.group);
+    if (!prior || projection.distanceSq < prior.distanceSq)
+      groups.set(checkpoint.group, { ...projection, bonusSeconds: checkpoint.bonusSeconds });
+  }
+  const events = [...groups.values()].map(checkpoint => {
     return {
       EventType: 11,
       EventValue: showoff ? checkpoint.bonusSeconds : 0,
-      EventStart: station,
-      EventEnd: station,
+      EventStart: checkpoint.station,
+      EventEnd: checkpoint.station,
     };
   });
   events.push({ EventType: 9, EventValue: 0, EventStart: dtf, EventEnd: dtf });
@@ -328,7 +346,7 @@ function aipJson(
   centers: V3[],
   network: ReturnType<typeof authoredAiNetwork>,
   finish: V3,
-  checkpoints: RaceLineCheckpoint[],
+  checkpoints: CourseShowoffCheckpoint[],
   automatic = true,
 ): object {
   const rawCenters = centers.map(toRaw);
@@ -378,7 +396,7 @@ function sopJson(
   gateLines: V3[][],
   centers: V3[],
   finish: V3,
-  checkpoints: RaceLineCheckpoint[],
+  checkpoints: CourseShowoffCheckpoint[],
   network?: ReturnType<typeof authoredAiNetwork>,
 ): object {
   const gates = gateLines.map((line, i) => {
@@ -633,9 +651,7 @@ export function buildMountainLevel(doc: QuadMeshDoc, signLights: PlacedLight[] =
   if (main.knots.length < 2)
     throw new Error('Mountain export needs a run of at least two knots (the AIP / spawn line).');
   const centers = courseCenters(main);
-  const checkpoints: RaceLineCheckpoint[] = main.knots
-    .filter(knot => (knot.checkpointBonus ?? 0) > 0)
-    .map(knot => ({ pos: toRaw(knot.pos), bonusSeconds: Math.round(knot.checkpointBonus!) }));
+  const checkpoints = courseShowoffCheckpoints(main);
   const finishPos = finishFrame(main).pos; // where DTF reaches zero: the run's tail, or its finish anchor
 
   // Bake the authored sun into original-form lightmap pages, and point each patch at its tile. The bake
@@ -702,8 +718,9 @@ export function buildMountainLevel(doc: QuadMeshDoc, signLights: PlacedLight[] =
   if (doc.effects) text['Effects.json'] = serializeEffectsDocument(doc.effects);
   // Standalone fog banks are a separate PBD channel, not SSF graph nodes or model instances. SSX-Library
   // repacks this native pair into the ISO; Snowknife folds the same pair into the Unity bundle manifest.
-  if (doc.particleVolumes?.length) {
-    const particles = particleVolumesToNative(doc.particleVolumes);
+  if (doc.particleVolumes?.length || (revision?.slot && revision.particleVolumesImported)) {
+    // An explicit empty pair retires the original slot's fog when every imported volume was deleted.
+    const particles = particleVolumesToNative(doc.particleVolumes ?? []);
     text['ParticleInstances.json'] = JSON.stringify(particles.instances);
     text['ParticleModels.json'] = JSON.stringify(particles.models);
   }

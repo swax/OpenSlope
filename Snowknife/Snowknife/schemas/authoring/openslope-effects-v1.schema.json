@@ -120,6 +120,7 @@
         "responseMass": { "type": "number", "minimum": 0 },
         "playerBounce": { "type": "boolean" },
         "bounceAmount": { "type": "number", "minimum": 0 },
+        "visible": { "type": "boolean" },
         "physicsSource": {
           "type": "object",
           "additionalProperties": false,

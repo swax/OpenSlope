@@ -563,7 +563,9 @@ export function createPointerRouter(
     const out: number[] = [];
     for (let i = 0; i < layers.props.lastPlacedProps.length; i++) {
       if (lineOwning(i)) continue; // a line's members move with the line, never on their own (docs/070)
-      const p = layers.props.lastPlacedProps[i].pos;
+      const prop = layers.props.lastPlacedProps[i];
+      if (prop.visible === false) continue;
+      const p = prop.pos;
       v.set(p[0], p[1], -p[2]).project(stage.camera); // data pos; on-screen position is Z-flipped like the corners
       if (v.z < -1 || v.z > 1) continue; // behind the camera / beyond the far plane
       const sx = (v.x * 0.5 + 0.5) * r.width,

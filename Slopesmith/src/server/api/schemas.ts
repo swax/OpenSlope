@@ -479,6 +479,19 @@ const SCHEMAS: Record<string, Record<string, unknown>> = {
           required: ['pos', 'width', 'wall', 'bank', 'shoulder'],
         },
       },
+      showoffCheckpoints: {
+        type: 'array',
+        description: 'Route checkpoints imported from SOP. Alternative crossings for one award share a group.',
+        items: {
+          type: 'object',
+          properties: {
+            pos: V3,
+            bonusSeconds: { type: 'number' },
+            group: { type: 'integer', minimum: 0 },
+          },
+          required: ['pos', 'bonusSeconds', 'group'],
+        },
+      },
       blend: {
         type: 'number',
         description: 'Legacy channel blend, metres; read only when migrating an old carved save.',

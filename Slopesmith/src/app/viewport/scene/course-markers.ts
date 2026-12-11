@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import type { CoursePath, V3 } from '../../../core/doc/types';
-import { courseCenters, startFrame, finishFrame, startGateLines } from '../../../core/doc/course';
+import {
+  courseCenters,
+  courseFrameAt,
+  courseShowoffCheckpoints,
+  startFrame,
+  finishFrame,
+  startGateLines,
+} from '../../../core/doc/course';
 import type { Stage } from '../stage';
 import { fadeObject } from '../shared/fade';
 
@@ -169,26 +176,16 @@ export function createCourseMarkersLayer(stage: Stage) {
     beads.instanceMatrix.needsUpdate = true;
     rebuilt.add(beads);
 
-    // A type-11 checkpoint is a station on the race line, independent of any visual prop next to it. Draw a
-    // bright transverse strip at each checkpoint knot and state the exact SOP payload above it, so an author can
-    // read trigger order/value without hunting for (or accidentally selecting) a flashing sign model.
-    course.knots.forEach((knot, i) => {
-      const bonus = knot.checkpointBonus ?? 0;
-      if (bonus <= 0) return;
-      const a = course.knots[Math.max(0, i - 1)].pos;
-      const b = course.knots[Math.min(course.knots.length - 1, i + 1)].pos;
-      const dx = b[0] - a[0],
-        dz = b[2] - a[2],
-        h = Math.hypot(dx, dz) || 1;
-      const side: V3 = [-dz / h, 0, dx / h];
-      rebuilt.add(strip(knot.pos, side, MARKER_WIDTH_M, 2.2, checkpointMat));
+    // The timer awards belong to route stations. The sign models can be placed separately.
+    for (const { pos, bonusSeconds: bonus } of courseShowoffCheckpoints(course)) {
+      rebuilt.add(strip(pos, courseFrameAt(course, pos).side, MARKER_WIDTH_M, 2.2, checkpointMat));
       const minutes = Math.floor(bonus / 60),
         seconds = bonus % 60;
       const tag = label(`CHECKPOINT +${minutes}:${String(seconds).padStart(2, '0')}`, '#ffbd66', 32);
-      const p = flip(knot.pos);
+      const p = flip(pos);
       tag.position.set(p[0], p[1] + 8, p[2]);
       rebuilt.add(tag);
-    });
+    }
 
     const finish = finishFrame(course);
     checker.repeat.set(MARKER_WIDTH_M, 3);
