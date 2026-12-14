@@ -54,7 +54,15 @@ export function revisionPlacements(doc: QuadMeshDoc) {
         signatures.get(effectSlot) !== revision.effectSlots?.[effectSlot]
       : !!attachment;
     if (!prop || canonicalJson(behaviour(prop)) !== canonicalJson(behaviour(original)) || effectChanged) {
-      edits.push({ ...target, hide: true });
+      // A hidden native row can be a deletion or a reskin. Export the stable key used by
+      // Effects.json's bakedGroups so downstream converters can follow the replacement
+      // without guessing from name, position or export order. Respect detached behaviour.
+      edits.push({
+        ...target,
+        hide: true,
+        ...(prop && { replacementId: id }),
+        ...(prop && effectSlot && !attachment?.enabled && { effectRemoved: true }),
+      });
       continue;
     }
     retained.set(id, target);

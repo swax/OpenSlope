@@ -245,7 +245,7 @@ try {
     [0, 255, 0, 255],
     'server reference art comes from the source map, not the active map',
   );
-  assert.match(await page.getByLabel('Reference map').inputValue(), /server:@project:/);
+  assert.match(await page.getByLabel('Reference map', { exact: true }).inputValue(), /server:@project:/);
   await page.evaluate(() => (window as unknown as Observation).moveReference([140, 3, 7]));
   const point = await page.evaluate(() => (window as unknown as Observation).frameReference());
   await page.evaluate(

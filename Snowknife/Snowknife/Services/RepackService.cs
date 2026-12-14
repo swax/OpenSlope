@@ -40,6 +40,20 @@ internal sealed class RepackService
     /// </summary>
     internal static int NormalizeAuthoredPropLtgState(int state) => state == 2 ? 2 : 0;
 
+    // LTGState belongs to the grid. LoadPBD has no such field on disk, so its instances
+    // all start in state zero. Use the merged rows after model filtering and appending.
+    internal static void RestoreAuthoredPropLtgStates(PBDHandler pbd, JArray rows, int first, int count)
+    {
+        if (rows.Count != pbd.Instances.Count || first < 0 || count < 0 || first > rows.Count - count)
+            throw new InvalidDataException("The merged instance table does not match the world grid.");
+        for (int i = first; i < first + count; i++)
+        {
+            var inst = pbd.Instances[i];
+            inst.LTGState = NormalizeAuthoredPropLtgState((int?)rows[i]["LTGState"] ?? 0);
+            pbd.Instances[i] = inst;
+        }
+    }
+
     // --json puts the plan record alone on stdout, so the pipeline's own progress goes to stderr and the
     // record pipes straight into a check. Swapping Console.Out rather than Log's sink is deliberate: the
     // SSX-Library level builder writes to Console directly, and Log follows Console.Out on every call anyway.
@@ -1094,9 +1108,8 @@ internal sealed class RepackService
             var wgLtg = new SSX_Library.FileHandlers.LevelFiles.Tricky.LTGHandler();
             wgLtg.LoadLTG(refLtg);
             // Mirror the reference tool for ORIGINAL rows only: stamp each list-state (instance/race/gem)
-            // from the template grid before the rebuild distributes instances into the new cells. Appended
-            // canonical props already carry their authored semantic layer in LTGState; asking the donor grid
-            // about those new indexes returns -1 and would erase a Showoff-only/state-2 choice.
+            // from the template grid before the rebuild distributes instances into the new cells.
+            // Appended props have no entries in the donor grid.
             int appendedStart = wgPbd.Instances.Count - authoredGems - customProps;
             for (int i = 0; i < appendedStart; i++)
             {
@@ -1126,11 +1139,12 @@ internal sealed class RepackService
             // Appended instances aren't in the template grid. Normalize placed props to the two authored
             // semantic layers: ordinary state 0 (the common InstanceIndex) or validated Showoff-only state 2
             // (GemIndex). Authored gems remain state 2. The order is [original..., props..., gems...].
-            for (int i = wgPbd.Instances.Count - authoredGems - customProps; i >= 0 && i < wgPbd.Instances.Count - authoredGems; i++)
+            if (haveCustomProps)
             {
-                var inst = wgPbd.Instances[i];
-                inst.LTGState = NormalizeAuthoredPropLtgState(inst.LTGState);
-                wgPbd.Instances[i] = inst;
+                var merged = JObject.Parse(File.ReadAllText(Path.Combine(work, "Instances.json")));
+                var rows = merged["Instances"] as JArray
+                    ?? throw new InvalidDataException("Missing merged instances for the world grid.");
+                RestoreAuthoredPropLtgStates(wgPbd, rows, appendedStart, customProps);
             }
             for (int i = wgPbd.Instances.Count - authoredGems; i >= 0 && i < wgPbd.Instances.Count; i++)
             {
@@ -1140,6 +1154,7 @@ internal sealed class RepackService
             }
             wgLtg.RegenerateCentreLTG(wgPbd);
             WorldGridOrigin.Align(wgLtg);
+            WorldGridGlints.Populate(wgLtg, wgPbd.lights);
             wgLtg.SaveLTGFile(newLtg);
             File.WriteAllBytes(Path.Combine(rawDir, "data", "models", $"{lower}.ltg"), _refpack.Compress(File.ReadAllBytes(newLtg)));
 

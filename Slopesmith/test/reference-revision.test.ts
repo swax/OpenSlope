@@ -253,6 +253,15 @@ assert.deepEqual(
   revisionPlacements(reopened)?.additions?.map(prop => prop.id),
   [pickup.id, spectators.id],
 );
+const replacedEffects = revisionPlacements(reopened)!.edits.filter(edit => 'hide' in edit);
+assert.deepEqual(
+  replacedEffects.map(edit => [edit.replacementId, !!edit.effectRemoved]),
+  [
+    [pickup.id, false],
+    [spectators.id, true],
+  ],
+  'A modified placement carries its baked group key while a detached effect stays detached',
+);
 assert.deepEqual(restoreReferenceGameplay(reopened, 'server:MESA', gameplay), nothingToRestore);
 assert.equal(reopened.props?.[1].id, nextPickup.id);
 const legacy = reviseReference('server:MESA', { ...gameplay, effects: null, instances: [gem] }, true, 'MESA');
@@ -419,6 +428,9 @@ assert.deepEqual(effectPlayCommand(savedBinding!.graph.nodes[0]), {
 });
 assert.equal(authoredPropMaterialEffects(savedAnimations.effects, 'reference-prop:1')?.textureFlip?.speed, 3.5);
 assert.deepEqual(revisionPlacements(savedAnimations)?.additions, [replaced]);
+const artChange = revisionPlacements(savedAnimations)!.edits.find(edit => 'hide' in edit);
+assert(artChange && 'replacementId' in artChange && artChange.replacementId === replaced.id);
+assert(!artChange.effectRemoved, 'A reskin keeps native effects that the editor did not import');
 
 const impactRow = {
   ...pad,
