@@ -14,6 +14,7 @@ import { expandGroupProps, type GroupDef } from '../src/core/reference/groups';
 import { placementQuat } from '../src/core/props/pose';
 import { createPropAssets } from '../src/app/viewport/scene/prop-assets';
 import { createPropsLayer } from '../src/app/viewport/scene/props';
+import { reportTextureLoad } from '../src/app/state/asset-loads';
 import { buildExportFolder } from '../src/core/export/folder';
 import type { ExportProvider } from '../src/core/export/provider';
 import { textureShadowMask } from '../src/core/lighting/shadow-mask';
@@ -147,6 +148,14 @@ assets.registerPropModels({
 await Promise.resolve();
 assert.equal(propsLayer.lightingOccluders().length, 1, 'late-arriving model geometry enters the bake');
 assert.equal(invalidations, 1);
+const blockersBeforeTexture = propsLayer.lightingOccluders();
+reportTextureLoad('unrelated-tile.png', 'ready');
+await Promise.resolve();
+assert.equal(
+  propsLayer.lightingOccluders(),
+  blockersBeforeTexture,
+  'an unrelated texture never rebuilds prop blockers',
+);
 propsLayer.setPlacedProps([{ ...prop }], null);
 propsLayer.relightGround();
 assert.equal(invalidations, 1, 'selection/re-lighting and unchanged poses never invalidate shadows');

@@ -41,6 +41,21 @@ const stage = {
   reframeGizmo() {},
 };
 const lights = createLightsLayer(stage as unknown as Stage);
+{
+  const fixture = createLightsLayer(stage as unknown as Stage);
+  let changes = 0;
+  fixture.relight = () => changes++;
+  const lamp = freeLightToPlaced(
+    { id: 'test', pos: [0, 1, 0], kind: 'point', color: '#ffffff', intensity: 1, reach: 5 },
+    0,
+  );
+  fixture.setAuthoredLights([lamp]);
+  fixture.setAuthoredLights([structuredClone(lamp)]);
+  assert.equal(changes, 1, 'rebuilding the same rig preserves the prepared terrain');
+  lamp.pos[0]++;
+  fixture.setAuthoredLights([lamp]);
+  assert.equal(changes, 2, 'an in-place light edit invalidates the prepared terrain');
+}
 const props = createPropsLayer(stage as unknown as Stage, createPropAssets(), lights);
 stage.cb = createViewportCallbacks({
   store,

@@ -69,7 +69,11 @@ export function createPropShadowMasks(textures: Pick<PropTextureCache, 'texture'
       pending.clear();
     },
     get ready() {
-      return [...pending].every(texture => !!texture.image);
+      for (const texture of pending) if (!texture.image) return false;
+      return true;
+    },
+    get settledBatch() {
+      return pending.size > 0 && this.ready;
     },
   };
 }

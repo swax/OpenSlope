@@ -20,6 +20,7 @@ import { createTerrainLightingClient } from './lighting-client';
 import { bakeTerrainParts, type TerrainBakePart } from '../../../core/lighting/terrain-bake';
 import type { LightingOccluder } from '../../../core/lighting/occluders';
 import { createLightingScheduler } from './lighting-scheduler';
+import { createTerrainDraw } from './terrain-draw';
 
 /** Scratch for the patch-extent bookkeeping below, which runs per incremental update and allocates nothing. */
 const priorExtent = new Float32Array(6);
@@ -132,6 +133,22 @@ export function createTerrainLayer(
   // incremental re-emit moves the surface out from under their node bounds, and the box a patch is vacating
   // is what says which of those nodes have to be refit — nothing else remembers where the surface was.
   let patchBounds: Float32Array | null = null;
+  let draw: ReturnType<typeof createTerrainDraw> | undefined;
+  const localEye = new THREE.Vector3();
+
+  function drawGeometry(eye: THREE.Vector3, range: number | null) {
+    const source = terrain.geometry;
+    if (!preview || !patchBounds || !terrain.visible || (range === null && source.groups.length < 2)) return source;
+    draw ??= createTerrainDraw(source, preview.facesPerCell * 3, patchBounds);
+    if (range !== null) terrain.worldToLocal(localEye.copy(eye));
+    return draw.geometry(localEye, range);
+  }
+
+  function disposeGeometry() {
+    draw?.dispose();
+    draw = undefined;
+    terrain.geometry.dispose();
+  }
 
   /** Keep occlusion/local-light bakes, but evaluate directional light after interpolating the normal. */
   function updatePixelLight(from: number, to: number) {
@@ -183,7 +200,7 @@ export function createTerrainLayer(
     g.setAttribute('color', new THREE.BufferAttribute(p.colors, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(p.uvs, 2));
     g.setIndex(new THREE.BufferAttribute(p.indices, 1));
-    terrain.geometry.dispose();
+    disposeGeometry();
     terrain.geometry = g;
     if (!hadNormals) {
       // Three caches the shader's geometry features on the material. Replacing a no-normal loading
@@ -234,6 +251,7 @@ export function createTerrainLayer(
     // bounds. Hand them where each run of moved patches was and now is, and take the new extents as what the
     // next update will call "was". Unconditional: `moved.geometry` names the corner and crease edits, but an
     // interior twist arrives as a face attribute and moves the patch's control points just as surely.
+    draw?.invalidate();
     if (patchBounds) refitSurfaceTrees(g as TreeGeometry, movedPatchBoxes(p, patchBounds, spans));
     // Writing spans is only equivalent to a full re-light when there is something retained to write INTO and
     // every input a full pass would compute is already in hand. Otherwise take the full pass.
@@ -511,6 +529,7 @@ export function createTerrainLayer(
    * Re-runnable without re-tessellating: a finished texture download just calls this again.
    */
   function applyMaterials() {
+    draw?.invalidate();
     const p = preview;
     const g = terrain.geometry;
     if (!p) return;
@@ -587,7 +606,7 @@ export function createTerrainLayer(
   function release() {
     supersedeLighting();
     preview = null;
-    terrain.geometry.dispose();
+    disposeGeometry();
     terrain.geometry = new THREE.BufferGeometry();
     terrain.visible = false;
     tlShadow = tlAO = null;
@@ -631,6 +650,7 @@ export function createTerrainLayer(
       return !!terrainLight && (occlusionStale || lightingUpdates.pending);
     },
     applyPreview,
+    drawGeometry,
     updatePatches,
     settleLighting,
     applyMaterials,

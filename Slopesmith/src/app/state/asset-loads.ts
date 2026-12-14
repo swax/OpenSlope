@@ -1,18 +1,23 @@
 export type AssetLoadState = 'loading' | 'ready' | 'missing';
 const textures = new Map<string, AssetLoadState>();
 const props = new Map<string, { state: AssetLoadState; models?: Set<number>; token?: object }>();
-const listeners = new Set<() => void>();
+type AssetListener = (propsChanged: boolean) => void;
+const listeners = new Set<AssetListener>();
+let propsChanged = false;
 let scope = '',
   queued = false;
-function changed() {
+function changed(models = true) {
+  propsChanged ||= models;
   if (queued) return;
   queued = true;
   queueMicrotask(() => {
     queued = false;
-    for (const listener of listeners) listener();
+    const models = propsChanged;
+    propsChanged = false;
+    for (const listener of listeners) listener(models);
   });
 }
-export function watchAssetLoads(listener: () => void): () => void {
+export function watchAssetLoads(listener: AssetListener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
@@ -25,7 +30,7 @@ export const textureLoadState = (url: string): AssetLoadState => textures.get(ur
 export function reportTextureLoad(url: string, state: AssetLoadState) {
   if (textures.get(url) === state) return;
   textures.set(url, state);
-  changed();
+  changed(false);
 }
 export function propLoadState(level: string, model: number): AssetLoadState {
   const entry = props.get(propKey(level));

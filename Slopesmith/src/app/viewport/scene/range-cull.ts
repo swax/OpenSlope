@@ -362,3 +362,50 @@ export function createRangeCull(deps: RangeCullDeps) {
 }
 
 export type RangeCull = ReturnType<typeof createRangeCull>;
+
+/** Cull whole authored placements before updating their descendant matrices. Bounds are in
+ * placement space so a runtime change to the top-level pose follows the prop. Animated parts
+ * and breakable pieces can leave that bound and keep their ordinary per-mesh frustum tests. */
+export function createPropDrawCull() {
+  const placements: { root: THREE.Group; bounds: THREE.Sphere }[] = [];
+  const hidden: THREE.Group[] = [];
+  const eyeLocal = new THREE.Vector3();
+  const sphere = new THREE.Sphere();
+  return {
+    clear() {
+      placements.length = 0;
+    },
+    add(root: THREE.Group) {
+      const bounds = new THREE.Sphere();
+      // Each static member holds submeshes in model coordinates. A placeholder or trigger
+      // sits directly on the root and doesn't have the member transform.
+      for (const member of root.children) {
+        if (!(member instanceof THREE.Group)) return;
+        for (const mesh of member.children) {
+          if (!(mesh instanceof THREE.Mesh) || !mesh.frustumCulled) return;
+          const geometry = mesh.geometry;
+          if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+          if (!geometry.boundingSphere) return;
+          bounds.union(sphere.copy(geometry.boundingSphere).applyMatrix4(member.matrix));
+        }
+      }
+      if (!bounds.isEmpty()) placements.push({ root, bounds });
+    },
+    apply(parent: THREE.Object3D, eye: THREE.Vector3, range: number) {
+      if (!parent.visible) return;
+      parent.worldToLocal(eyeLocal.copy(eye));
+      for (const { root, bounds } of placements) {
+        if (!root.visible) continue;
+        sphere.copy(bounds).applyMatrix4(root.matrix);
+        if (sphere.center.distanceToSquared(eyeLocal) > (range + sphere.radius) ** 2) {
+          root.visible = false;
+          hidden.push(root);
+        }
+      }
+    },
+    restore() {
+      for (const root of hidden) root.visible = true;
+      hidden.length = 0;
+    },
+  };
+}

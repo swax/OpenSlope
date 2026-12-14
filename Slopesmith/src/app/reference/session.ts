@@ -1144,9 +1144,9 @@ export function createReference(deps: ReferenceDeps) {
 
   /** Push the effective master Lighting + Local lights state to authored glow/tint and Play presentation. */
   function applyPropLightsVisible() {
-    viewport.showAuthoredLights(localLightsVisible());
+    const changed = viewport.showAuthoredLights(localLightsVisible());
     viewport.setPlayLightingVisibility(sunLight.on);
-    scheduleRebuild(); // re-run setPlacedProps so local prop lighting tracks the toggle
+    if (changed) scheduleRebuild(); // only a change to local prop lighting requires rebuilding the placements
   }
 
   /** Apply the advanced Local lights preference. Enabling it also enables the master Lighting preview so the

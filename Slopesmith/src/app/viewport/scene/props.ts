@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createPropDrawCull } from './range-cull';
 import { propLoadState, watchAssetLoads } from '../../state/asset-loads';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
@@ -226,6 +227,7 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
     return proxies.map((geometry, index) => ({ mesh: pieces[index] ?? meshes[0], geometry }));
   }
   const placedPropGroup = new THREE.Group();
+  const drawCull = createPropDrawCull();
   const collisionOverlay = createCollisionOverlay(stage.worldRoot);
   const unityCollisionOverlay = createCollisionOverlay(stage.worldRoot, {
     name: 'Selected Unity collider',
@@ -271,14 +273,14 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
           .join(','),
       )
       .join(';');
-  const stopAssetWatching = watchAssetLoads(() => {
+  const stopAssetWatching = watchAssetLoads(propsChanged => {
     if (!lastPlacedArgs) return;
-    if (propLoadSignature(lastPlacedArgs.props) === loadSignature) {
-      refreshLightingOccluders(lastPlacedArgs.props);
-      return;
-    }
     const { props, selIdx, multiSel, effects, hiddenIndices } = lastPlacedArgs;
-    setPlacedProps(props, selIdx, multiSel, effects, hiddenIndices);
+    // Texture completions can't change which models are installed. Revisit the placements once
+    // when all required cutout images have settled, before prepareLightingOccluders resolves.
+    if (propsChanged && propLoadSignature(props) !== loadSignature)
+      setPlacedProps(props, selIdx, multiSel, effects, hiddenIndices);
+    else if (shadowMask.settledBatch) refreshLightingOccluders(props);
   });
   // Effects-authored trigger volumes are real generated box geometry (unlike the surfaceless-model stand-in):
   // the viewport uses it for selection and Test-mode contact, and export bakes the same centred unit box at
@@ -1102,6 +1104,7 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
     disposePropShade(placedPropGroup);
     for (const m of placedPropMeshes) if (m) placedPropGroup.remove(m);
     placedPropMeshes = [];
+    drawCull.clear();
     placedPropDrawCount = 0;
     effectTriggerMeshes = [];
     runtimeProps.clear();
@@ -1330,6 +1333,7 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
         group.add(box);
       }
       placedPropGroup.add(group);
+      if (!tracksByClip.size && !pieces.length) drawCull.add(group);
       placedPropMeshes[i] = group;
       if (pp.id) {
         const effect = hasEffect ? propAnimObjectEffect(effects, pp.id) : null;
@@ -2060,6 +2064,7 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
       relightGround();
     },
     relightGround,
+    drawCull,
     get placedPropGroup() {
       return placedPropGroup;
     },

@@ -23,6 +23,7 @@ export function createLightsLayer(stage: Stage) {
   let selectedRigSource: number | null = null;
   let authoredLights: PlacedLight[] = [];
   let authoredRigData: LightRig | null = null;
+  let authoredSignature = '[]';
   let authoredLightsVisible = false; // effective Local lights: terrain and props
   let authoredRigVisible = false; // Sources pill (legacy name): bulbs + selected rig
   let selectedProps = new Set<number>();
@@ -46,6 +47,11 @@ export function createLightsLayer(stage: Stage) {
    *  rig for terrain and props. Rebuilds the fixed sign-light gizmos and invalidates cached terrain glow.
    *  The host's following setPlacedProps samples the new rig for each placement. */
   function setAuthoredLights(newLights: PlacedLight[]) {
+    // Prop/selection rebuilds also submit the rig. Snapshot by value because positions can be
+    // edited in place and a redundant invalidation cancels an in-flight terrain bake.
+    const signature = JSON.stringify(newLights);
+    if (signature === authoredSignature) return;
+    authoredSignature = signature;
     authoredLights = newLights;
     authoredRigData = newLights.length ? authoredRig(newLights) : null;
     buildAuthoredGizmos();
@@ -56,6 +62,7 @@ export function createLightsLayer(stage: Stage) {
    *  terrain and prop lighting. The prop light is re-evaluated by the host's prop rebuild on
    *  toggle; the terrain glow re-folds via relight. The wire gizmos ride Sources instead. */
   function showAuthoredLights(on: boolean) {
+    if (authoredLightsVisible === on) return;
     authoredLightsVisible = on;
     relight(false);
   }

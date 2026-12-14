@@ -66,6 +66,20 @@ const normals = new Float32Array([0, 1, 0, 0, 1, 0]);
 const lit = bakeRigLighting(positions, normals, { ...rig, lights: [rig.lights[0]] });
 assert(lit[0] > 0, 'The decoded spotlight must illuminate the surface below it');
 assert.equal(lit[3], 0, 'The spotlight must leave surfaces outside its cone unlit');
+// Compare a whole bake with per-vertex runs that never use the block bounds. Include an
+// out-of-range block and a partial last block, with overlapping lights to check float rounding.
+const many = { ...rig, lights: Array.from({ length: 12 }, (_, i) => ({ ...rig.lights[0], intensity: i + 1 })) };
+const points = new Float32Array(3 * 167);
+const up = new Float32Array(points.length);
+for (let v = 0; v < points.length; v += 3) {
+  points[v] = v < 243 ? 1000 : (v % 13) - 6;
+  up[v + 1] = 1;
+}
+const exact = new Float32Array(points.length);
+for (let v = 0; v < points.length; v += 3)
+  exact.set(bakeRigLighting(points.subarray(v, v + 3), up.subarray(v, v + 3), many), v);
+assert(exact.some(value => value > 0));
+assert.deepEqual(bakeRigLighting(points, up, many), exact);
 const haloRig = { ...rig, lights: [rig.lights[2]] };
 assert.equal(rigGlints(haloRig).length, 1, 'A halo must retain its sparkle');
 assert(

@@ -1311,6 +1311,9 @@ async function renderDocProgressively(token: number) {
   });
   await loadStatus.afterPaint();
   await propOps.syncPropGeom(false); // progressive load renders once, after every referenced model is available
+  // Build the placements with their saved local lighting the first time. The terrain is still
+  // unlit here, so the later sun install only has to update their ground-light multipliers.
+  viewport.showAuthoredLights((store.mdoc.sun?.on ?? reference.getSunOn()) && store.propLightsVisible);
   renderMountainObjects();
   loadStatus.update(token, {
     progress: 86,

@@ -1828,7 +1828,8 @@ export class Viewport {
       const riding = this.rideCtl.riding || this.rideCtl.xrPresenting;
       const xrEditing = this.rideCtl.xrEditing;
       const rideView = riding && !xrEditing;
-      this.rangeCull.setRange(rideView ? drawDistanceMetres(this.rideDrawDistance) : null, xrEditing);
+      const drawRange = rideView ? drawDistanceMetres(this.rideDrawDistance) : null;
+      this.rangeCull.setRange(drawRange, xrEditing);
       this.rangeCull.setCourseFog(rideView && this.rideCtl.playTarget === 'reference' ? this.referenceFog : null);
       this.rangeCull.update(this.eyeWorld);
       // Play mode is the in-world presentation boundary, including its setup/spectator views. Everywhere
@@ -1844,15 +1845,20 @@ export class Viewport {
       // to prune them. Play retains a large editor hierarchy behind hidden roots, so mirror projectObject's
       // visibility early-out here and suppress only the redundant stock update for this render.
       const matrixWorldAutoUpdate = this.scene.matrixWorldAutoUpdate;
-      if (riding && matrixWorldAutoUpdate) {
-        updateVisibleWorldMatrices(this.scene);
-        this.scene.matrixWorldAutoUpdate = false;
-      }
+      const pickGeometry = this.terrain.geometry;
       try {
+        if (drawRange !== null) this.props.drawCull.apply(this.props.placedPropGroup, this.eyeWorld, drawRange);
+        if (riding && matrixWorldAutoUpdate) {
+          updateVisibleWorldMatrices(this.scene);
+          this.scene.matrixWorldAutoUpdate = false;
+        }
+        this.terrain.geometry = this.terrainLayer.drawGeometry(this.eyeWorld, drawRange);
         // One call covers the complete stereo submission in WebXR, so this query includes both eye renders.
         this.renderer.render(this.scene, this.camera);
         this.renderFrame++;
       } finally {
+        this.terrain.geometry = pickGeometry;
+        this.props.drawCull.restore();
         this.scene.matrixWorldAutoUpdate = matrixWorldAutoUpdate;
         if (profileGpu) this.gpuTimer.endFrame();
       }
@@ -5053,8 +5059,10 @@ export class Viewport {
   /** Local lights is the LIGHT a source casts, and a glint is exactly that — the sparkle the engine draws
    *  straight from the light table — so it rides Lighting rather than the Sources rigging view (docs/047). */
   showAuthoredLights(on: boolean) {
+    const changed = this.lights.authoredLightsVisible !== on;
     this.lights.showAuthoredLights(on);
     this.glints.show(on);
+    return changed;
   }
   showAuthoredLightRig(on: boolean) {
     this.lights.showAuthoredLightRig(on);

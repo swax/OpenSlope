@@ -159,6 +159,25 @@ export function bakeRigLighting(
 ): Float32Array {
   const n = positions.length / 3;
   const out = new Float32Array(n * 3);
+  // Tessellation emits nearby vertices together. Reject entire runs outside each light's reach
+  // before the exact per-vertex test, keeping the accumulation order and float rounding intact.
+  const block = 81; // one 9 × 9 preview patch, also works for arbitrary meshes and partial runs
+  const bounds = rig.lights.length >= 8 && n > block ? new Float32Array(Math.ceil(n / block) * 6) : null;
+  if (bounds) {
+    for (let start = 0, b = 0; start < n; start += block, b += 6) {
+      const end = Math.min(n, start + block) * 3;
+      for (let axis = 0; axis < 3; axis++) {
+        let low = Infinity,
+          high = -Infinity;
+        for (let j = start * 3 + axis; j < end; j += 3) {
+          low = Math.min(low, positions[j]);
+          high = Math.max(high, positions[j]);
+        }
+        bounds[b + axis] = low;
+        bounds[b + axis + 3] = high;
+      }
+    }
+  }
   for (const L of rig.lights) {
     if (L.kind === 'sun' || L.kind === 'ambient' || L.category === 'sun' || L.negative) continue;
     if (!(L.reach > 0)) continue;
@@ -179,32 +198,45 @@ export function bakeRigLighting(
     const coneCos = L.coneCos;
     const w = L.intensity / (L.intensity + weightK); // saturating weight: dim lights dim, HDR-hot lights don't dominate (authored sign lights pass a smaller K so a white I=1 light still registers)
     const [tr, tg, tb] = hexToRgb(L.colorHex);
-    for (let i = 0; i < n; i++) {
-      const vx = positions[i * 3],
-        vy = positions[i * 3 + 1],
-        vz = positions[i * 3 + 2];
-      const ex = px - vx,
-        ey = py - vy,
-        ez = pz - vz; // surface → light
-      const dsq = ex * ex + ey * ey + ez * ez;
-      if (dsq > R2 || dsq < 0.25) continue;
-      const d = Math.sqrt(dsq);
-      const lx = ex / d,
-        ly = ey / d,
-        lz = ez / d;
-      const ndl = normals[i * 3] * lx + normals[i * 3 + 1] * ly + normals[i * 3 + 2] * lz;
-      if (ndl <= 0) continue; // back-facing to the light
-      let coneF = 1;
-      if (isSpot) {
-        const ca = -(lx * dx + ly * dy + lz * dz); // cos(angle of light→surface vs the aim)
-        if (ca < coneCos) continue; // outside the cone
-        coneF = (ca - coneCos) / (1 - coneCos + 1e-6);
-        coneF *= coneF; // soften the rim
+    for (let start = 0, b = 0; start < n; start += block, b += 6) {
+      if (
+        bounds &&
+        (bounds[b] - px > R ||
+          px - bounds[b + 3] > R ||
+          bounds[b + 1] - py > R ||
+          py - bounds[b + 4] > R ||
+          bounds[b + 2] - pz > R ||
+          pz - bounds[b + 5] > R)
+      )
+        continue;
+      const end = Math.min(n, start + block);
+      for (let i = start; i < end; i++) {
+        const vx = positions[i * 3],
+          vy = positions[i * 3 + 1],
+          vz = positions[i * 3 + 2];
+        const ex = px - vx,
+          ey = py - vy,
+          ez = pz - vz; // surface → light
+        const dsq = ex * ex + ey * ey + ez * ez;
+        if (dsq > R2 || dsq < 0.25) continue;
+        const d = Math.sqrt(dsq);
+        const lx = ex / d,
+          ly = ey / d,
+          lz = ez / d;
+        const ndl = normals[i * 3] * lx + normals[i * 3 + 1] * ly + normals[i * 3 + 2] * lz;
+        if (ndl <= 0) continue; // back-facing to the light
+        let coneF = 1;
+        if (isSpot) {
+          const ca = -(lx * dx + ly * dy + lz * dz); // cos(angle of light→surface vs the aim)
+          if (ca < coneCos) continue; // outside the cone
+          coneF = (ca - coneCos) / (1 - coneCos + 1e-6);
+          coneF *= coneF; // soften the rim
+        }
+        const g = (w * ndl * coneF) / (1 + dsq / d0sq);
+        out[i * 3] += g * tr;
+        out[i * 3 + 1] += g * tg;
+        out[i * 3 + 2] += g * tb;
       }
-      const g = (w * ndl * coneF) / (1 + dsq / d0sq);
-      out[i * 3] += g * tr;
-      out[i * 3 + 1] += g * tg;
-      out[i * 3 + 2] += g * tb;
     }
   }
   return out;
