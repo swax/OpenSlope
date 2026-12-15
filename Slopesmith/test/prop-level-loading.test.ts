@@ -91,6 +91,27 @@ try {
   await tick();
   assert.equal((await loader.ensure('RETRY')).level, 'RETRY', 'failed abandoned prefetches are handled and retry');
 
+  // Large courses can reference a separate level identity for each model and body.
+  // Hold the first wave to check that a burst is bounded and a failure releases its slot.
+  let started = 0;
+  let resume!: () => void;
+  const held = new Promise<void>(resolve => (resume = resolve));
+  globalThis.fetch = async () => {
+    const order = ++started;
+    await held;
+    return order === 1 ? new Response('unavailable', { status: 503 }) : new Response(text);
+  };
+  const burst = Array.from({ length: 96 }, (_, i) => loader.ensure('BURST' + i));
+  const duplicate = loader.ensure('BURST95');
+  const settled = Promise.allSettled(burst);
+  await tick();
+  assert.equal(started, 32, 'only the first wave of downloads should have started');
+  resume();
+  const results = await settled;
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 95);
+  assert.equal((await duplicate).level, 'BURST95');
+  assert.equal(started, 96, 'queued consumers share their download');
+
   // Response chunks can split a UTF-8 character, and compressed Content-Length counts different bytes.
   for (const encoding of [undefined, 'br']) {
     const updates: DownloadProgress[] = [];

@@ -34,6 +34,22 @@ export function createPropLevelLoader(deps: {
     entry.progress = progress;
     for (const listener of entry.listeners) listener(progress);
   };
+  // A single course can request over a thousand distinct models and collision bodies.
+  // Leave room for terrain and manifests in the browser's pending request queue.
+  const waiting: Array<() => void> = [];
+  let active = 0;
+  async function readText(level: string, entry: Download): Promise<string> {
+    if (active < 32) active++;
+    else await new Promise<void>(resolve => waiting.push(resolve));
+    try {
+      if (downloads.get(level) !== entry) throw new Error('Prop download invalidated.');
+      return await fetchText(deps.url(level), progress => publish(entry, { phase: 'download', ...progress }));
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
+    }
+  }
   function download(level: string): Download {
     const pending = downloads.get(level);
     if (pending) return pending;
@@ -43,7 +59,7 @@ export function createPropLevelLoader(deps: {
       listeners: new Set(),
     };
     downloads.set(level, entry);
-    entry.text = fetchText(deps.url(level), progress => publish(entry, { phase: 'download', ...progress }));
+    entry.text = readText(level, entry);
     // A failed speculative download must be handled even if terrain fails or the reference changes before
     // anyone consumes it. Consumers still receive the original rejection, and the next request can retry.
     void entry.text.catch(() => {
