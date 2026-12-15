@@ -1034,7 +1034,7 @@ internal static class Commands
 
                 new CliCommand("refpack",
                     "RefPack-compress one file",
-                    "Fast hash-chain; the output starts 10 FB. Compress a regenerated member, then `big-create --store`.",
+                    "Uses 10 FB through 16,777,215 decoded bytes and 90 FB above that. Pack with `big-create --store`.",
                     refpack.Refpack)
                 {
                     Params =

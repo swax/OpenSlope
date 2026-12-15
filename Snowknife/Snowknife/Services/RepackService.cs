@@ -1,5 +1,4 @@
 using Newtonsoft.Json.Linq; // authored-gem instance synthesis (repack)
-using SSX_Library;          // BIG
 using SSX_Library.FileHandlers.LevelFiles.Tricky;
 using SSX_Library.FileHandlers.LevelFiles.Tricky.PS2;   // SSFHandler (repack ssf sanitize + validate)
 using SSXLibrary;           // TrickyLevelInterface
@@ -401,11 +400,9 @@ internal sealed class RepackService
             // pull the level's BIG: raw members (verbatim swap) + decompressed ssh (keepslots slot count)
             string bigPath = Path.Combine(tmp, $"{lower}.big");
             _iso.ExtractFile(iso, bigInIso, bigPath);
-            string rawDir = Path.Combine(tmp, "raw");
-            _big.RawExtractC0fb(bigPath, rawDir);
-            BIG.Extract(bigPath, Path.Combine(tmp, "dec"));
+            var course = new CourseMembers(bigPath, tmp, package);
             int slots;
-            using (var fr = File.OpenRead(Path.Combine(tmp, "dec", "data", "models", $"{lower}.ssh")))
+            using (var fr = File.OpenRead(course.ModelPath($"{lower}.ssh")))
             { var h = new byte[12]; fr.ReadExactly(h, 0, 12); slots = BitConverter.ToInt32(h, 8); }
             var seed = Enumerable.Range(0, slots).Select(i => i.ToString("D4") + ".png").ToList();
             plan?.Bank(slots);
@@ -510,7 +507,7 @@ internal sealed class RepackService
             var foreignSlot = new Dictionary<string, string>();    // "DONOR/NAME.png" -> installed bare slot "0085.png"
             if (foreignOrder.Count > 0 || needGrey)
             {
-                byte[] targetSsh = File.ReadAllBytes(Path.Combine(tmp, "dec", "data", "models", $"{lower}.ssh"));
+                byte[] targetSsh = File.ReadAllBytes(course.ModelPath($"{lower}.ssh"));
                 var donorCache = new Dictionary<string, SshBank>(StringComparer.OrdinalIgnoreCase);
                 var blobs = new List<byte[]>();
                 var used = new List<string>();
@@ -634,11 +631,7 @@ internal sealed class RepackService
                     plan?.Allocation(targetSsh, newSsh, protectedSlots, reusableSlots,
                         used.Select((key, i) => new RepackPlan.Install(installed[i].kind, key, installed[i].source, blobs[i])).ToList(),
                         assignedSlots, reused);
-                    if (plan == null)
-                    {
-                        File.WriteAllBytes(Path.Combine(rawDir, "data", "models", $"{lower}.ssh"), _refpack.Compress(newSsh));
-                        File.WriteAllBytes(Path.Combine(tmp, "dec", "data", "models", $"{lower}.ssh"), newSsh);
-                    }
+                    if (plan == null) course.Write($"{lower}.ssh", newSsh);
                     slots += appended;
                     seed = Enumerable.Range(0, slots).Select(i => i.ToString("D4") + ".png").ToList();
                     Log.Info($"  textures installed: {nBorrow} borrowed + {nCustom} custom"
@@ -798,7 +791,7 @@ internal sealed class RepackService
             if (plan != null)
             {
                 plan.Footprint(Path.Combine(levelDir, "Patches.json"), Path.Combine(customDir, "Patches.json"));
-                InjectSkybox(iso, lower, customDir, tmp, rawDir, plan);
+                InjectSkybox(iso, lower, customDir, tmp, course, plan);
                 plan.Finish();
                 if (collected != null) collected.Add(plan); else plan.WriteTo(Log.Out);
                 return 0;
@@ -871,7 +864,7 @@ internal sealed class RepackService
             {
                 int restored = RestoreExternalSoundTails(
                     Path.Combine(work, "Instances.json"),
-                    Path.Combine(tmp, "dec", "data", "models", $"{lower}.adl"));
+                    course.ModelPath($"{lower}.adl"));
                 if (restored > 0) Log.Info($"  restored {restored} retail type-1/2 ExternalSound tail(s) from the source ADL.");
             }
 
@@ -957,7 +950,7 @@ internal sealed class RepackService
             {
                 var generated = File.ReadAllBytes(pbd);
                 hybridPbd = SurgicalPatchSwap(
-                    File.ReadAllBytes(Path.Combine(tmp, "dec", "data", "models", $"{lower}.pbd")), // original, decompressed
+                    File.ReadAllBytes(course.ModelPath($"{lower}.pbd")), // original, decompressed
                     generated,
                     swapLights: haveAuthoredLights, swapSplines: haveAuthoredSplines, swapInstances: haveAuthoredGems);
                 if (revision != null && !haveAuthoredGems)
@@ -984,25 +977,25 @@ internal sealed class RepackService
 
             File.WriteAllBytes(pbd, hybridPbd); // so the .ltg regen (LoadPBD) and the compress below both use it
 
-            File.WriteAllBytes(Path.Combine(rawDir, "data", "models", $"{lower}.pbd"), _refpack.Compress(File.ReadAllBytes(pbd)));
+            course.Write($"{lower}.pbd", File.ReadAllBytes(pbd));
 
             // The regenerated collision-sound sidecar (BuildTrickyLevelFiles wrote it to "<base>.adl", base =
             // pbd minus its extension) swaps in like the pbd; without authored sounds the verbatim original
-            // .adl stays as raw-extracted into rawDir.
+            // .adl stays as extracted.
             if (haveAuthoredSounds)
             {
                 string adl = Path.Combine(tmp, $"{lower}.adl");
                 if (File.Exists(adl))
                 {
-                    File.WriteAllBytes(Path.Combine(rawDir, "data", "models", $"{lower}.adl"), _refpack.Compress(File.ReadAllBytes(adl)));
+                    course.Write($"{lower}.adl", File.ReadAllBytes(adl));
                     Log.Info($"  regenerated {lower}.adl (collision-sound rows incl. the authored props).");
                 }
                 else Log.Warn($"  WARN: expected regenerated {lower}.adl not found — authored hit sounds stay silent in-game.");
             }
 
-            // If we regenerated the terrain lightmaps, RefPack the rebuilt _L.ssh and swap it into the raw
+            // If we regenerated the terrain lightmaps, swap the rebuilt _L.ssh into the
             // members next to the pbd (BuildTrickyLevelFiles wrote it to "<base>_L.ssh", base = pbd minus its
-            // 4-char extension). Otherwise the verbatim original _L.ssh stays as extracted into rawDir.
+            // 4-char extension). Otherwise the verbatim original _L.ssh stays as extracted.
             if (haveLightmaps)
             {
                 string lssh = Path.Combine(tmp, $"{lower}_L.ssh");
@@ -1010,17 +1003,15 @@ internal sealed class RepackService
                 // untrac_L.ssh, megapl_L.ssh (verified across every shipped level BIG) — and the engine builds
                 // the same name. Write over the ORIGINAL member: a full-stem "<level>_L.ssh" on a 7-letter
                 // level packs as a second, dead member and silently leaves the original lightmap live.
-                string memberDir = Path.Combine(rawDir, "data", "models");
-                string member = Path.Combine(memberDir, (lower.Length > 6 ? lower[..6] : lower) + "_L.ssh");
-                if (!File.Exists(member))
-                    member = Directory.GetFiles(memberDir, "*_L.ssh").FirstOrDefault() ?? member;
-                File.WriteAllBytes(member, _refpack.Compress(File.ReadAllBytes(lssh)));
+                string member = (lower.Length > 6 ? lower[..6] : lower) + "_L.ssh";
+                if (!File.Exists(course.ModelPath(member))) member = course.LightmapName ?? member;
+                course.Write(member, File.ReadAllBytes(lssh));
             }
 
             // Authored gems or placed props regenerated the .ssf (ObjectProperties/InstanceState grown for the
             // appended instances, prop collision models loaded, spline styles rebuilt from Splines.json) AND
             // the .map (its name/hash table is index-aligned with the pbd instances/models/materials, spec 220):
-            // RefPack both into the members next to the pbd. Otherwise the verbatim original .ssf/.map stay.
+            // Replace both members next to the pbd. Otherwise the verbatim original .ssf/.map stay.
             if (rebuildSsf)
             {
                 string ssf = Path.Combine(tmp, $"{lower}.ssf");
@@ -1050,22 +1041,21 @@ internal sealed class RepackService
                 if (ssfErrors.Count > 0)
                     throw new InvalidDataException(
                         $"repack produced an invalid {lower}.ssf ({ssfErrors.Count} error(s); first: {ssfErrors[0]}) — refusing to pack it.");
-                File.WriteAllBytes(Path.Combine(rawDir, "data", "models", $"{lower}.ssf"), _refpack.Compress(File.ReadAllBytes(ssf)));
+                course.Write($"{lower}.ssf", File.ReadAllBytes(ssf));
             }
             if (rebuildMap)
             {
                 string map = Path.Combine(tmp, $"{lower}.map");
-                File.WriteAllBytes(Path.Combine(rawDir, "data", "models", $"{lower}.map"), _refpack.Compress(File.ReadAllBytes(map)));
+                course.Write($"{lower}.map", File.ReadAllBytes(map));
             }
 
             // The authored course regenerated the path members: .aip (respawn paths + race line) and .sop
-            // (the start gates the engine spawns from). RefPack both in next to the pbd; without authored
+            // (the start gates the engine spawns from). Replace both members next to the pbd; without authored
             // paths the verbatim originals stay (and so does the original level's spawn).
             if (haveAuthoredPaths)
             {
                 foreach (var ext in new[] { ".aip", ".sop" })
-                    File.WriteAllBytes(Path.Combine(rawDir, "data", "models", lower + ext),
-                        _refpack.Compress(File.ReadAllBytes(Path.Combine(tmp, lower + ext))));
+                    course.Write(lower + ext, File.ReadAllBytes(Path.Combine(tmp, lower + ext)));
             }
 
             if (pruneDonorResources)
@@ -1079,16 +1069,14 @@ internal sealed class RepackService
                 TrimBank(lower + ".ssh", textures);
                 if (!haveLightmaps)
                 {
-                    string? member = Directory.GetFiles(Path.Combine(rawDir, "data", "models"), "*_L.ssh").FirstOrDefault();
-                    if (member != null) TrimBank(Path.GetFileName(member), lightmaps);
+                    if (course.LightmapName is { } member) TrimBank(member, lightmaps);
                 }
 
                 void TrimBank(string member, IReadOnlySet<int> retained)
                 {
-                    string file = Path.Combine(rawDir, "data", "models", member);
-                    byte[] before = File.ReadAllBytes(Path.Combine(tmp, "dec", "data", "models", member));
+                    byte[] before = File.ReadAllBytes(course.ModelPath(member));
                     byte[] after = BareSlotResources.TrimBank(before, retained, placeholder);
-                    File.WriteAllBytes(file, _refpack.Compress(after));
+                    course.Write(member, after);
                     Log.Info($"  bare slot: {member} {before.Length:n0} -> {after.Length:n0} bytes; used pages kept verbatim.");
                 }
             }
@@ -1096,12 +1084,12 @@ internal sealed class RepackService
             // Regenerate the world (spatial/collision) grid (.ltg) from the freshly built pbd. Terrain still
             // RENDERS from the patch array, but terrain COLLISION reaches patches only through this grid, so a
             // grid built for the old patches would leave the rider falling through the new terrain. Use the
-            // decompressed original .ltg (in <tmp>/dec) as the structural template, rebuild against the new
+            // decompressed original .ltg as the structural template, rebuild against the new
             // patches (terrain is listed once by its centre; light crossing lists cover their influence),
             // RefPack it and drop it next to the pbd before
             // re-containering. The on-disc name stays .ltg.
             Log.Info("  regenerating world grid (.ltg) ...");
-            string refLtg = Path.Combine(tmp, "dec", "data", "models", $"{lower}.ltg");
+            string refLtg = course.ModelPath($"{lower}.ltg");
             string newLtg = Path.Combine(tmp, $"{lower}.ltg");
             var wgPbd = new SSX_Library.FileHandlers.LevelFiles.Tricky.PS2.PBDHandler();
             wgPbd.LoadPBD(pbd);
@@ -1156,21 +1144,15 @@ internal sealed class RepackService
             WorldGridOrigin.Align(wgLtg);
             WorldGridGlints.Populate(wgLtg, wgPbd.lights);
             wgLtg.SaveLTGFile(newLtg);
-            File.WriteAllBytes(Path.Combine(rawDir, "data", "models", $"{lower}.ltg"), _refpack.Compress(File.ReadAllBytes(newLtg)));
+            course.Write($"{lower}.ltg", File.ReadAllBytes(newLtg));
 
             // Authored skybox (Slopesmith docs/025): swap the level's backdrop for the one the export shipped in Skybox/.
-            InjectSkybox(iso, lower, customDir, tmp, rawDir);
+            InjectSkybox(iso, lower, customDir, tmp, course);
 
             string newBig = Path.Combine(tmp, $"{lower}.new.big");
-            BigArchiveService.CreateArchive(BigType.C0FB, rawDir, newBig, useCompression: false);
-
             RepackConsole.Section(modManager ? "Package mod" : "Package ISO");
-            if (package != null)
-            {
-                RepackConsole.Detail("Extracting the rebuilt course as loose level files");
-                package.AddCourse(newBig);
-            }
-            else if (compact == null)
+            if (package == null) course.WriteArchive(_big, _refpack, newBig);
+            if (package == null && compact == null)
             {
                 RepackConsole.Detail("Replacing the rebuilt level archive");
                 _iso.ReplaceFile(outIso, bigInIso, newBig);
@@ -1721,13 +1703,12 @@ internal sealed class RepackService
     /// The ring has an open top. Sky.json's TopColor is applied per course by the executable patch after the BIG
     /// is packed; sky export and injection retain the retail 25-mesh geometry.
     /// </summary>
-    private void InjectSkybox(string iso, string lower, string customDir, string tmp, string rawDir, RepackPlan? plan = null)
+    private void InjectSkybox(string iso, string lower, string customDir, string tmp, CourseMembers course, RepackPlan? plan = null)
     {
         string meta = Path.Combine(customDir, "Skybox", "Sky.json");
         if (!File.Exists(meta)) return;
 
-        string models = Path.Combine(rawDir, "data", "models");
-        string origSky = Path.Combine(tmp, "dec", "data", "models", $"{lower}_sky.ssh");
+        string origSky = course.ModelPath($"{lower}_sky.ssh");
         if (!File.Exists(origSky))
         {
             string note = $"{lower} ships no _sky.ssh — authored skybox skipped.";
@@ -1761,8 +1742,8 @@ internal sealed class RepackService
             }
             if (plan == null)
             {
-                File.WriteAllBytes(Path.Combine(models, $"{lower}_sky.pbd"), _refpack.Compress(pulled.Value.pbd));
-                File.WriteAllBytes(Path.Combine(models, $"{lower}_sky.ssh"), _refpack.Compress(pulled.Value.ssh));
+                course.Write($"{lower}_sky.pbd", pulled.Value.pbd);
+                course.Write($"{lower}_sky.ssh", pulled.Value.ssh);
             }
             Log.Info($"  skybox: {donor}'s ring + texture bank lifted verbatim ({pulled.Value.ssh.Length:n0} bytes, no re-encode)");
             plan?.Sky(new PlanSky("donor", donor.ToUpperInvariant(), SshBank.Load(pulled.Value.ssh).Count, pulled.Value.ssh.Length,
@@ -1800,7 +1781,7 @@ internal sealed class RepackService
         }
         byte[] bank = SshBank.Create(blobs, creator);
         Log.Info($"  skybox: {blobs.Count} authored pages encoded into a fresh _sky.ssh ({bank.Length:n0} bytes, 32-bit)");
-        if (plan == null) File.WriteAllBytes(Path.Combine(models, $"{lower}_sky.ssh"), _refpack.Compress(bank));
+        if (plan == null) course.Write($"{lower}_sky.ssh", bank);
         Log.Info($"  skybox: {lower}'s ring kept (25 meshes, open top)");
         plan?.Sky(new PlanSky("custom", lower.ToUpperInvariant(), blobs.Count, bank.Length,
             $"{blobs.Count} authored page(s) re-encoded type-5 into a fresh _sky.ssh ({bank.Length:n0} bytes) "
@@ -1818,7 +1799,7 @@ internal sealed class RepackService
             {
                 string big = Path.Combine(tmp, $"donor_{low}.big");
                 if (!File.Exists(big)) _iso.ExtractFile(iso, $"DATA\\MODELS\\{up}.BIG", big);
-                BIG.Extract(big, dec);
+                BigArchiveService.Extract(big, dec);
             }
             string pbd = Path.Combine(dec, "data", "models", $"{low}_sky.pbd");
             string ssh = Path.Combine(dec, "data", "models", $"{low}_sky.ssh");
@@ -1838,7 +1819,7 @@ internal sealed class RepackService
             string big = Path.Combine(tmp, $"donor_{low}.big");
             _iso.ExtractFile(iso, $"DATA\\MODELS\\{up}.BIG", big);
             string dec = Path.Combine(tmp, $"donor_{low}_dec");
-            BIG.Extract(big, dec);
+            BigArchiveService.Extract(big, dec);
             string ssh = Path.Combine(dec, "data", "models", $"{low}.ssh");
             return File.Exists(ssh) ? File.ReadAllBytes(ssh) : null;
         }

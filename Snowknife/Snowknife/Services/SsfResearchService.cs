@@ -303,7 +303,7 @@ internal sealed class SsfResearchService
             string decodedVerify = Path.Combine(scratch, "decoded-verify");
             _iso.ExtractFile(outputIso, isoMember, verifyBig);
             _big.RawExtractC0fb(verifyBig, rawVerify);
-            BIG.Extract(verifyBig, decodedVerify);
+            BigArchiveService.Extract(verifyBig, decodedVerify);
 
             string decodedSsf = Path.Combine(decodedVerify, "data", "models", lower + ".ssf");
             var installed = Load(decodedSsf);

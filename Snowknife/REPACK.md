@@ -176,7 +176,9 @@ The ZIP carries `ModInfo.json` (package version 3), `ModInstructions.txt`, and t
 For Slopesmith exports, `ModInfo.json` also carries the source project ID, export timestamp, and paths
 to the title image and screenshots. The manager uses the title image as its `Icon.png`. Package
 instructions install the course menu text and the Garibaldi loading texture.
-The level archive is decompressed into loose `data/models/` files for the manager's prepared workspace.
+Snowknife stages edits directly in the manager's loose `data/models/` files. This avoids the size limits
+of an intermediate course archive. A successful ZIP build only confirms that the files were packaged.
+Installing them into an archive and running them on PS2 still depend on the archive and memory limits.
 Custom course sounds and music use archive-member insertion instructions; music configuration files are
 included when a track is authored. The source ISO is read only and no output ISO is built.
 
@@ -356,6 +358,13 @@ A level normally lives in `DATA/MODELS/<LEVEL>.BIG`, a C0FB archive containing 1
 <level>.map       <level>.ssf      <level>.aip
 <level>.sop       <level>.adl
 ```
+
+RefPack uses a three-byte decoded length (`10 FB`) up to 16,777,215 bytes and a four-byte length
+(`90 FB`) for larger members. C0FB stores each member's **compressed size and start offset** in separate
+three-byte fields. Snowknife can put the largest payload last when only its end crosses 16 MiB. If a
+stored member itself exceeds 16,777,215 bytes, reduce the data in that member. For example, reduce
+texture pages for a large `.ssh` and mesh data for a large `.pbd`. Compression does not reduce the memory
+required to load the decoded course.
 
 A manual terrain-only replacement consists of:
 

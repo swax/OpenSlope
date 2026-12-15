@@ -1,15 +1,9 @@
 namespace Snowknife.Services;
 
-/// <summary>
-/// RefPack (EA LZ77) compression. A fast greedy hash-chain compressor whose output starts <c>10 FB</c> and
-/// decompresses with the stock decoder - the library's "Max" level takes 20+ minutes on a 4 MB file, so this
-/// is what the repack path uses to compress a single regenerated member before re-containering.
-/// </summary>
+/// <summary>RefPack (EA LZ77) streams for course archive members, with 24- or 32-bit decoded sizes.</summary>
 internal sealed class RefpackService
 {
-    // RefPack-compress one file with a fast hash-chain compressor (the library's "Max" level takes 20+ min
-    // on a 4 MB file). Output starts 10 FB and decompresses with the stock decoder; use it to compress a
-    // single regenerated member before re-containering with `big-create --store`.
+    // A fast hash-chain encoder for regenerated members. Preserve unedited members with big-create --store.
     public int Refpack(string[] args)
     {
         if (args.Length < 3) { Log.Error("refpack needs <in> <out>"); return 1; }
@@ -21,16 +15,21 @@ internal sealed class RefpackService
         return 0;
     }
 
-    // Greedy LZ77 with a bounded hash chain, emitting standard RefPack commands (header 10 FB + u24 size).
+    // The high flag bit selects a four-byte big-endian decoded size. The command stream is identical.
     public byte[] Compress(byte[] src)
     {
         int n = src.Length;
-        if (n > 0xFFFFFF) throw new NotSupportedException("RefpackCompress: inputs over 16 MB need the u32 header (not implemented).");
-        var o = new List<byte>(n / 2 + 16) { 0x10, 0xFB, (byte)(n >> 16), (byte)(n >> 8), (byte)n };
+        bool wide = n > 0xFFFFFF;
+        var o = new List<byte>(n / 2 + 16) { wide ? (byte)0x90 : (byte)0x10, 0xFB };
+        if (wide) o.Add((byte)(n >> 24));
+        o.Add((byte)(n >> 16));
+        o.Add((byte)(n >> 8));
+        o.Add((byte)n);
 
         const int MAX_DIST = 131072, HASH_SIZE = 1 << 16, MAX_CHAIN = 64;
         int[] head = new int[HASH_SIZE];
-        int[] prev = new int[Math.Max(1, n)];
+        // Only candidates in the last 128 KiB can be encoded. Keep the chain bounded even for large banks.
+        int[] prev = new int[Math.Min(MAX_DIST, n)];
         Array.Fill(head, -1);
         int Hash(int i) => ((src[i] << 10) ^ (src[i + 1] << 5) ^ src[i + 2]) & (HASH_SIZE - 1);
 
@@ -99,7 +98,8 @@ internal sealed class RefpackService
                     int l = 0;
                     while (l < maxLen && src[cand + l] == src[pos + l]) l++;
                     if (l >= 3 && l > bestLen && Encodable(l, dist)) { bestLen = l; bestDist = dist; }
-                    cand = prev[cand]; chain++;
+                    if (bestLen == maxLen) break;
+                    cand = prev[cand % MAX_DIST]; chain++;
                 }
             }
             if (bestLen >= 3)
@@ -107,12 +107,12 @@ internal sealed class RefpackService
                 int len = CapLen(bestLen, bestDist);
                 int r = EmitRuns(litStart, pos - litStart);
                 EmitMatch(pos - r, r, len, bestDist);
-                for (int end = pos + len; pos < end; pos++) if (pos + 3 <= n) { int hh = Hash(pos); prev[pos] = head[hh]; head[hh] = pos; }
+                for (int end = pos + len; pos < end; pos++) if (pos + 3 <= n) { int hh = Hash(pos); prev[pos % MAX_DIST] = head[hh]; head[hh] = pos; }
                 litStart = pos;
             }
             else
             {
-                if (pos + 3 <= n) { int hh = Hash(pos); prev[pos] = head[hh]; head[hh] = pos; }
+                if (pos + 3 <= n) { int hh = Hash(pos); prev[pos % MAX_DIST] = head[hh]; head[hh] = pos; }
                 pos++;
             }
         }
@@ -120,5 +120,58 @@ internal sealed class RefpackService
         o.Add((byte)(0xFC | (rr & 3)));
         for (int k = 0; k < rr; k++) o.Add(src[n - rr + k]);
         return o.ToArray();
+    }
+
+    // [Trailmap: 200-refpack-header, 200-refpack-commands] The library's C0FB extractor only
+    // dispatches 10 FB. Decode both widths here with the same per-member limit as the native reader.
+    internal static byte[] Decompress(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 5 || data[0] is not (0x10 or 0x90) || data[1] != 0xFB)
+            throw new InvalidDataException("Invalid RefPack header.");
+        int header = data[0] == 0x90 ? 6 : 5;
+        if (data.Length < header) throw new InvalidDataException("Truncated RefPack size.");
+        uint size = 0;
+        for (int i = 2; i < header; i++) size = (size << 8) | data[i];
+        if (size > 128 * 1024 * 1024) throw new InvalidDataException("RefPack member exceeds 128 MiB.");
+        byte[] output = new byte[size];
+        int pos = 0;
+        data = data[header..];
+        while (!data.IsEmpty)
+        {
+            int a = data[0];
+            int command = a < 0x80 ? 2 : a < 0xC0 ? 3 : a < 0xE0 ? 4 : 1;
+            if (data.Length < command) throw new InvalidDataException("Truncated RefPack command.");
+            int literals = a & 3, distance = 0, length = 0;
+            switch (command)
+            {
+                case 2:
+                    distance = ((a & 0x60) << 3) + data[1] + 1;
+                    length = ((a & 0x1C) >> 2) + 3;
+                    break;
+                case 3:
+                    literals = data[1] >> 6;
+                    distance = ((data[1] & 0x3F) << 8) + data[2] + 1;
+                    length = (a & 0x3F) + 4;
+                    break;
+                case 4:
+                    distance = ((a & 0x10) << 12) + (data[1] << 8) + data[2] + 1;
+                    length = ((a & 0x0C) << 6) + data[3] + 5;
+                    break;
+                case 1 when a < 0xFC:
+                    literals = (a & 0x1F) * 4 + 4;
+                    break;
+            }
+            if (command + literals > data.Length || literals + length > output.Length - pos)
+                throw new InvalidDataException("RefPack command exceeds the member bounds.");
+            data.Slice(command, literals).CopyTo(output.AsSpan(pos));
+            data = data[(command + literals)..];
+            pos += literals;
+            if (distance > pos) throw new InvalidDataException("RefPack match precedes the start of the member.");
+            // The match can overlap itself (e.g. a single byte repeated 1028 times).
+            for (int end = pos + length; pos < end; pos++) output[pos] = output[pos - distance];
+            if (a >= 0xFC && pos == output.Length) return output;
+            if (a >= 0xFC) break;
+        }
+        throw new InvalidDataException("RefPack member ended without a matching decoded size.");
     }
 }

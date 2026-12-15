@@ -109,7 +109,7 @@ internal sealed class LevelPipelineService
 
         // 2. Decompress/unpack the BIG archive.
         Log.Info($"[2/4] Unpacking BIG ({BIG.GetBigType(bigPath)})...");
-        BIG.Extract(bigPath, filesDir);
+        BigArchiveService.Extract(bigPath, filesDir);
 
         // 3. Locate the .map (level entry point) the same way the GUI does.
         string[] maps = Directory.GetFiles(filesDir, "*.map", SearchOption.AllDirectories);

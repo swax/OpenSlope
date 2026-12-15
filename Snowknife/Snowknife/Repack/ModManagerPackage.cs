@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using Newtonsoft.Json.Linq;
-using SSX_Library;
 using Snowknife.Services;
 
 namespace Snowknife.Repack;
@@ -100,11 +99,13 @@ internal sealed class ModManagerPackage
         return (string)JObject.Parse(reader.ReadToEnd())["executable"]!;
     }
 
-    public void AddCourse(string archive)
+    public string AddCourse(string archive)
     {
         string relative = "payload/course";
-        BIG.Extract(archive, Path.Combine(_root, relative));
+        string directory = Path.Combine(_root, relative);
+        BigArchiveService.Extract(archive, directory);
         _instructions.Add($"copy,mod\\{WindowsPath(relative)},game\\");
+        return directory;
     }
 
     // The manager appends this root file to the selected game's PNACH before processing file instructions.

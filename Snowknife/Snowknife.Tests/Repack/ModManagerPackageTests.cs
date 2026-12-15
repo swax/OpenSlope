@@ -45,6 +45,54 @@ public class ModManagerPackageTests
     }
 
     [Fact]
+    public void LooseCourseCanCarryAnEditTooLargeForADiscMember()
+    {
+        using var temp = new TempDir();
+        byte[] original = "old terrain"u8.ToArray();
+        temp.Write("source/data/models/gari.pbd", original);
+        temp.Write("source/data/models/gari.ssh", "old bank");
+        string big = temp.File("source.big");
+        BigArchiveService.CreateArchive(BigType.C0FB, temp.File("source"), big, useCompression: true);
+
+        var package = Package(temp);
+        var course = new CourseMembers(big, temp.Path, package);
+        byte[] large = new byte[0x1000001];
+        new Random(43).NextBytes(large);
+        "SHPS"u8.CopyTo(large);
+        course.Write("gari.ssh", large);
+        string output = temp.File("mountain.zip");
+        package.Write(output);
+
+        using var zip = ZipFile.OpenRead(output);
+        Assert.True(large.AsSpan().SequenceEqual(ReadEntry(zip, "payload/course/data/models/gari.ssh")));
+        Assert.Equal(original, ReadEntry(zip, "payload/course/data/models/gari.pbd"));
+        Assert.False(Directory.Exists(Path.Combine(temp.Path, "raw")));
+    }
+
+    [Fact]
+    public void DiscRecompressesOnlyEditedMembersAndUsesTheLastEdit()
+    {
+        using var temp = new TempDir();
+        // Deliberately encode a short stream with a wide header to detect accidental recompression.
+        byte[] original = [0x90, 0xFB, 0, 0, 0, 1, 0xFD, 42];
+        temp.Write("source/data/models/gari.pbd", original);
+        temp.Write("source/data/models/gari.ssh", "old bank");
+        string big = temp.File("source.big");
+        BigArchiveService.CreateArchive(BigType.C0FB, temp.File("source"), big, useCompression: false);
+
+        var course = new CourseMembers(big, temp.Path, null);
+        course.Write("gari.ssh", "intermediate"u8.ToArray());
+        course.Write("gari.ssh", "final"u8.ToArray());
+        string output = temp.File("disc.big");
+        var archives = new BigArchiveService();
+        course.WriteArchive(archives, new RefpackService(), output);
+        archives.RawExtractC0fb(output, temp.File("check"));
+        Assert.Equal(original, File.ReadAllBytes(temp.File("check/data/models/gari.pbd")));
+        BigArchiveService.Extract(output, temp.File("readback"));
+        Assert.Equal("final", File.ReadAllText(temp.File("readback/data/models/gari.ssh")));
+    }
+
+    [Fact]
     public void ManagerInstructionsMergeAudioMembersAndCopyConfigWithoutAffectingOtherMembers()
     {
         using var temp = new TempDir();
@@ -153,13 +201,14 @@ public class ModManagerPackageTests
         var package = new ModManagerPackage(temp.File("mod"), metadata, "GARI", map);
         package.AddLocale(@"DATA\LANG\ENGLISH.LOC", new Dictionary<int, string>
         {
-            [3277] = "Ride the ridge.", [3613] = "Glacier Ridge",
+            [3277] = "Ride the ridge.",
+            [3613] = "Glacier Ridge",
         });
         string output = temp.File("release.zip");
         package.Write(output);
         using var zip = ZipFile.OpenRead(output);
         using var reader = new Newtonsoft.Json.JsonTextReader(new StreamReader(zip.GetEntry("ModInfo.json")!.Open()))
-            { DateParseHandling = Newtonsoft.Json.DateParseHandling.None };
+        { DateParseHandling = Newtonsoft.Json.DateParseHandling.None };
         var info = JObject.Load(reader);
         Assert.Equal("slope-42", (string?)info["ProjectId"]);
         Assert.Equal("02-beta", (string?)info["Version"]);
