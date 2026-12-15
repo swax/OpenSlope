@@ -1,3 +1,4 @@
+import { groundUrl } from '../../core/sky/ground';
 import type { PublicCourse } from '../../core/session/public-courses';
 import { beforeAppUpdate } from '../offline';
 import { defaultMountain } from '../../core/doc/mountain';
@@ -334,7 +335,7 @@ export async function preparePublicPlayer(
       const name = document.skybox.source.name;
       viewport.setSky({
         panorama: customSkyUrl(name, 'panorama'),
-        ground: customSkyUrl(name, 'ground'),
+        ground: groundUrl(document.skybox.groundPng) ?? customSkyUrl(name, 'ground'),
         topColor: document.skybox.topColor,
       });
     }

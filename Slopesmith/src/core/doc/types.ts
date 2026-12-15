@@ -1111,6 +1111,8 @@ export const DEFAULT_SUN: SunLight = {
  *           supplies the geometry.
  */
 export interface SkyboxDoc {
+  /** Optional 256px square nadir page, stored as base64 PNG so it travels with a custom sky. */
+  groundPng?: string;
   source: { kind: 'level'; level: string } | { kind: 'custom'; name: string };
   /**
    * The level whose ring a CUSTOM sky was composed against: the export copies that ring's meshes + materials

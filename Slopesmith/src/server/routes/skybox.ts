@@ -13,6 +13,7 @@ import {
   READ_CONCURRENCY,
 } from '../reference-map-paths';
 import { resolveServerMapName } from '../reference-map-paths';
+import { groundBytes } from '../../core/sky/ground';
 import { decodePng, encodePng } from './png';
 import type { Rgba } from '../../core/paint/ground-textures';
 import type { ExportFile } from '../../core/export/files';
@@ -357,7 +358,11 @@ export async function skyboxFiles(sky: SkyboxDoc): Promise<{ files: ExportFile[]
             i => readSkyPageBytes(ringLevel, i),
           ),
         }
-      : { kind: 'custom', panorama: decodePng(await readCustomSkyPng(sky.source.name)) };
+      : {
+          kind: 'custom',
+          panorama: decodePng(await readCustomSkyPng(sky.source.name)),
+          ground: sky.groundPng ? decodePng(Buffer.from(groundBytes(sky.groundPng))) : undefined,
+        };
   return composeSkybox(sky, { ringLevel, ringFiles, ring, pages }, async image => encodePng(image));
 }
 

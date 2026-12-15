@@ -1,3 +1,4 @@
+import { groundUrl } from '../../core/sky/ground';
 import GUI from 'lil-gui';
 import type { SkyboxDoc } from '../../core/doc/types';
 import { SKY_TIERS, panoramaSize, ringTopEquirectV, type SkyRing } from '../../core/sky/ring';
@@ -69,7 +70,7 @@ export function skyUrls(sky: SkyboxDoc): { panorama: string; ground: string } {
   if (sky.source.kind === 'custom')
     return {
       panorama: customSkyUrl(sky.source.name, 'panorama'),
-      ground: customSkyUrl(sky.source.name, 'ground', sky.ring),
+      ground: groundUrl(sky.groundPng) ?? customSkyUrl(sky.source.name, 'ground', sky.ring),
     };
   return {
     panorama: referenceSkyUrl(sky.source.level, 'panorama'),
@@ -435,6 +436,15 @@ export function createSkybox(deps: SkyDeps) {
     );
 
     if (sky.source.kind === 'custom') {
+      tip(
+        skyFolder.add({ load: () => loadGround(sky) }, 'load').name(sky.groundPng ? 'replace ground…' : 'load ground…'),
+        'Load a square PNG for the view directly below the course.',
+        'The full square maps to the bottom disc’s UVs. Match its rim to the bottom of the panorama. Both export tiers use 256×256 pixels.',
+      );
+      if (sky.groundPng) {
+        skyPreview(skyFolder, groundUrl(sky.groundPng)!, 'Ground disc');
+        skyFolder.add({ reset: () => setGround(sky) }, 'reset').name('derive from panorama');
+      }
       const ring = measuredRing(sky);
       const size = ring ? panoramaSize(SKY_TIERS[pick.tier].upper, ring) : null;
       tip(
@@ -469,6 +479,7 @@ export function createSkybox(deps: SkyDeps) {
     if (source.kind === 'custom') {
       const ring = customSkyRing(store.mdoc.skybox);
       if (ring) sky.ring = ring;
+      if (!changed && store.mdoc.skybox?.groundPng) sky.groundPng = store.mdoc.skybox.groundPng;
     }
     // A new sky drops the old fill so the new panorama's own top row derives one; otherwise the colour on the
     // swatch IS the document's, so it ships as picked.
@@ -520,6 +531,44 @@ export function createSkybox(deps: SkyDeps) {
 
   /** Load an image as a sky: POST it, and the server re-projects it into the ring band before storing it, so
    *  every sky in the editor is the same kind of image from here on. */
+  function setGround(selected: SkyboxDoc, png?: string) {
+    // A tier or colour change replaces the document object while keeping the same panel open.
+    const sky = store.mdoc.skybox;
+    if (!sky || sky.source.kind !== 'custom' || keyOf(sky) !== keyOf(selected)) return;
+    if (png) sky.groundPng = png;
+    else delete sky.groundPng;
+    persistDoc();
+    syncSkyVisibility(true);
+    buildSkyPanel();
+  }
+
+  function loadGround(sky: SkyboxDoc) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/png';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      try {
+        const img = await createImageBitmap(file);
+        try {
+          if (img.width !== img.height) throw new Error('Choose a square PNG.');
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = SKY_TIERS.high.ground;
+          const context = canvas.getContext('2d', { alpha: false })!;
+          context.imageSmoothingQuality = 'high';
+          context.drawImage(img, 0, 0, canvas.width, canvas.height);
+          setGround(sky, canvas.toDataURL('image/png').split(',')[1]);
+        } finally {
+          img.close();
+        }
+      } catch (e) {
+        toast(`Ground image failed: ${e instanceof Error ? e.message : e}`, 'err', 5000);
+      }
+    };
+    input.click();
+  }
+
   function loadImage() {
     const input = document.createElement('input');
     input.type = 'file';

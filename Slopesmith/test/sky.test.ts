@@ -9,7 +9,7 @@ import {
   readSkyTile,
   saveCustomSky,
 } from '../src/server/routes/skybox';
-import { decodePng } from '../src/server/routes/png';
+import { decodePng, encodePng } from '../src/server/routes/png';
 import type { Rgba } from '../src/core/paint/ground-textures';
 import { panelRect, panoramaSize, SKY_TIERS } from '../src/core/sky/ring';
 import { sliceRing, stitchPanorama } from '../src/core/sky/slice';
@@ -165,7 +165,9 @@ try {
     skyArchive.models.length === 2 && skyArchive.models[1].id === FAL_PANORAMA_MODEL,
     'a generated sky archives both the base and panorama model beside its PNG',
   );
+  const customGround = encodePng({ w: 256, h: 256, data: new Uint8Array(256 * 256 * 4).fill(149) });
   const clog = await exportSkybox(dir, {
+    groundPng: Buffer.from(customGround).toString('base64'),
     source: { kind: 'custom', name: skyName },
     on: true,
     tier: 'standard',
@@ -181,7 +183,11 @@ try {
     readFileSync(join(dir, 'Skybox', 'Textures', String(ring.groundIndex).padStart(4, '0') + '.png')),
   );
   check(
-    p0.w === t.upper && p8.w === t.lower && ground.w === t.ground,
+    ground.data[0] === 149 &&
+      ground.data.at(-4) === 149 &&
+      p0.w === t.upper &&
+      p8.w === t.lower &&
+      ground.w === t.ground,
     `custom sky honours its tier (upper ${p0.w}, lower ${p8.w}, ground ${ground.w}; panorama stored ${w}x${h})`,
   );
   // the ring is the sky's own property, so the pages are cut against the geometry the document names

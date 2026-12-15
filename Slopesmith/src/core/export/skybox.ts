@@ -28,7 +28,7 @@ export type SkyboxPageSource =
   /** A level sky ships its own pages untouched, in slot order. */
   | { kind: 'level'; pages: readonly Uint8Array[] }
   /** A custom sky is cut from its stored panorama against the ring's real wall-panel spans. */
-  | { kind: 'custom'; panorama: Rgba };
+  | { kind: 'custom'; panorama: Rgba; ground?: Rgba };
 
 export interface SkyboxSource {
   /** The level whose ring geometry the pages are cut for, sanitised. */
@@ -57,7 +57,13 @@ export async function composeSkybox(
     log.push(`skybox: ${source.ringLevel}'s own ${pageCount} pages, verbatim`);
   } else {
     const tier = SKY_TIERS[sky.tier ?? 'standard'];
-    const tiles = sliceRing(source.pages.panorama, { ...source.ring, tiles: tileSizes(tier, source.ring) });
+    if (sky.groundPng && !source.pages.ground) throw new Error('Missing custom sky ground page');
+    const tiles = sliceRing(
+      source.pages.panorama,
+      { ...source.ring, tiles: tileSizes(tier, source.ring) },
+      source.pages.ground,
+    );
+    if (source.pages.ground) log.push(`skybox: custom ground in slot ${source.ring.groundIndex}`);
     for (const [i, tile] of tiles.entries())
       files.push({ path: `Skybox/Textures/${pageName(i)}`, bytes: await encodePng(tile) });
     const name = sky.source.kind === 'custom' ? sky.source.name : source.ringLevel;

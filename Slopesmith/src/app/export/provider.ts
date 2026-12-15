@@ -26,6 +26,7 @@ import {
 } from '../net/asset-paths';
 import { fetchJson as defaultFetchJson } from '../net/fetch-json';
 import { findSkyLevel, type SkyCatalogue } from '../../core/sky/catalogue';
+import { groundBytes } from '../../core/sky/ground';
 import { decodePng, encodePng } from './png';
 import { stageRaceMusic } from './music';
 import { resolveFogTexture } from '../net/fog-texture';
@@ -287,6 +288,7 @@ async function browserSkyboxFiles(
         }
       : {
           kind: 'custom',
+          ground: sky.groundPng ? await decodePng(groundBytes(sky.groundPng)) : undefined,
           panorama: await decodePng(
             await assetBytes(
               scoped

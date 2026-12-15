@@ -105,8 +105,8 @@ function groundFromPanorama(pano: Rgba, size: number, geometry: SkyGeometry): Rg
 }
 
 /** Cut a whole ring's worth of tiles out of a panorama: every measured wall panel at its real span, and a
- *  derived ground disc. Slot order, so slot i is `_sky.ssh` page i. */
-export function sliceRing(pano: Rgba, ring: SkyRing): Rgba[] {
+ *  custom or derived ground disc. Slot order, so slot i is `_sky.ssh` page i. */
+export function sliceRing(pano: Rgba, ring: SkyRing, ground?: Rgba): Rgba[] {
   const tiles: Rgba[] = [];
   for (const p of ring.panels) {
     const size = ring.tiles[p.index];
@@ -115,7 +115,9 @@ export function sliceRing(pano: Rgba, ring: SkyRing): Rgba[] {
   }
   const groundSize = ring.tiles[ring.groundIndex];
   if (!groundSize) throw new Error(`sky ring has no tile metadata for ground ${ring.groundIndex}`);
-  tiles[ring.groundIndex] = deriveGroundTile(pano, groundSize.w, ring);
+  if (ground && (ground.w !== groundSize.w || ground.h !== groundSize.h))
+    throw new Error('Ground image does not fit the sky ring');
+  tiles[ring.groundIndex] = ground ?? deriveGroundTile(pano, groundSize.w, ring);
   return tiles;
 }
 
