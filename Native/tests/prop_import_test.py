@@ -58,7 +58,7 @@ def members():
     block_offset = append(struct.pack("<3I", 2, 1, 0))
     pointer_offset = append(le(0))
     model = bytearray(432)
-    struct.pack_into("<6I3f", model, 0, len(model), 2, 56, 0, 0, 0, 200, 1, 200)
+    struct.pack_into("<6I3f", model, 0, len(model), 2, 56, 0, 6, 0, 200, 1, 200)
     struct.pack_into("<6i", model, 56, -1, 0, 0, 0, 0, 56)
     struct.pack_into("<6i", model, 80, 0, 160, 160, 160, 272, 96)
     model[112:176] = transform(100)
@@ -120,6 +120,7 @@ def main():
         models = json.loads((output / "Models.json").read_text())["Models"]
         instances = json.loads((output / "Instances.json").read_text())["Instances"]
         assert len(models) == 1 and len(instances) == 2
+        assert models[0]["Unknown3"] == 6
         objects = models[0]["ModelObjects"]
         assert objects[1]["ParentID"] == 0
         assert objects[0]["Position"] == [100, 0, 0] and objects[1]["Position"] == [200, 0, 0]

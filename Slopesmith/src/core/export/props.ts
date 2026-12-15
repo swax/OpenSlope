@@ -42,6 +42,7 @@ export interface GeomSub {
 
 /** One source-level model's per-material submeshes, model-local raw cm. */
 export interface ModelGeometry {
+  modelFlags?: number;
   subs: readonly GeomSub[];
   collision?: { positions: ArrayLike<number>; indices: ArrayLike<number> };
   rotation?: PropModelRotation;
@@ -318,6 +319,7 @@ export interface BakedPropSubmesh {
 /** One authored placement/model in native model order. This is the structured counterpart of an `o` block
  * in Props.obj; it prevents a later tool from having to recover model identity from OBJ names. */
 export interface BakedPropGroup {
+  modelFlags?: number;
   name: string;
   subs: BakedPropSubmesh[];
   /** World-raw hull for this placement, when it differs from its visible triangles. */
@@ -326,6 +328,14 @@ export interface BakedPropGroup {
    *  instance carries it as `Location` and the mesh localizes against it. The staging markers use this —
    *  their entire content IS where they sit, so an instance at the origin would say nothing. */
   origin?: number[];
+}
+
+// Every native self-lit placement in the six Tricky courses checked has bit 1
+// set. Shaded models can also use it, so preserve the whole source word and
+// only add the bit on an explicit self-lit placement. Each bake owns its copy.
+function placementGroup(name: string, prop: PlacedProp, sourceFlags = 0): BakedPropGroup {
+  const modelFlags = prop.fullBright ? sourceFlags | 0x02 : sourceFlags;
+  return { name, modelFlags, subs: [] };
 }
 
 /** Match native's one draw per (material alias, model object). Several source submeshes may share that draw;
@@ -533,7 +543,7 @@ export function bakePlacedProps(
     // A group member is also its own join key (docs/069): its per-member tuning lands on this name alone.
     if (p.memberKey) (bakedGroups[p.memberKey] ??= []).push(groupName);
     lines.push(`o ${groupName}`);
-    const group: BakedPropGroup = { name: groupName, subs: [] };
+    const group = placementGroup(groupName, p, mg.modelFlags);
     if (mg.collision) {
       const positions: number[] = [],
         pose = placementMatrix(p);
@@ -716,7 +726,7 @@ export function bakeAuthoredModelProps(
     lines.push(`o ${groupName}`);
     const material = slot >= 0 ? `mat_${slot}${scr !== null ? `_scr${scr}` : ''}` : 'mat_untextured';
     lines.push(`usemtl ${material}`);
-    const group: BakedPropGroup = { name: groupName, subs: [] };
+    const group = placementGroup(groupName, pp);
     const positions: number[] = [],
       uvs: number[] = [],
       indices: number[] = [];
@@ -846,7 +856,7 @@ export function bakeImportedProps(
     const groupName = `${placedPropSolid(pp) ? 'ImportSolid' : 'Import'}_${i}_${safeDataName(model.name) || 'Import'}`;
     if (pp.id) (bakedGroups[pp.id] ??= []).push(groupName);
     lines.push(`o ${groupName}`);
-    const group: BakedPropGroup = { name: groupName, subs: [] };
+    const group = placementGroup(groupName, pp, model.modelFlags);
     const pose = placementMatrix(pp);
     if (model.collision) {
       const positions: number[] = [];

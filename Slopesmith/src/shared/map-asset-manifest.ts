@@ -99,7 +99,7 @@ export async function readAssetManifest(
         const materialIds = [...new Set(model?.subs.map(sub => sub.mat) ?? [])].sort((a, b) => a - b);
         const hash = await assetDefinitionHash(
           {
-            definition,
+            definition: model?.modelFlags === undefined ? definition : propAssetDefinition(props, key, true),
             source: model ? sourceModels.Models?.[model.id] : undefined,
             materials: materialIds.map(id => sourceMaterials.Materials?.[id]),
           },

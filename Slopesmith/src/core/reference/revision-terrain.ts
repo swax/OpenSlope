@@ -33,6 +33,9 @@ export interface RevisionTerrain {
     PhysicsIndex?: number;
     U0?: number;
     AmbentLightColour?: number[];
+    LightColour1?: number[];
+    LightColour2?: number[];
+    LightColour3?: number[];
     EffectSlotIndex?: number;
     IncludeSound?: boolean;
     Sounds?: {

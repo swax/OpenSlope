@@ -338,6 +338,7 @@ export async function importedPropsPayload(): Promise<PropsPayload> {
       ...(record.emitters?.length ? { emitters: record.emitters } : {}),
       // Object indices are LOCAL to the record and stay that way — unlike materials, nothing shares the
       // hierarchy across models, so there is no counter to rebase against.
+      ...(record.modelFlags !== undefined ? { modelFlags: record.modelFlags } : {}),
       ...(record.animation ? { animation: record.animation } : {}),
       ...(record.defaults ? { defaults: record.defaults } : {}),
       ...(record.collision ? { collision: record.collision } : {}),

@@ -84,6 +84,34 @@ assert.equal(before.text['AIP.json'], undefined);
 assert.equal(before.text['Splines.json'], undefined);
 assert.equal(before.textureSources['0003.png'].level, 'GARI');
 
+// A shared model may have a self-lit instance and shaded copies. Check every key, ignoring alpha.
+const lights = reviseReference(
+  'server:GARI',
+  {
+    ...source,
+    instances: [{}, { LightColour1: [3, 0, 0] }, { LightColour2: [0, 4, 0] }, { LightColour3: [0, 0, 5] }].map(
+      (keys, index) => ({
+        ModelID: 5,
+        InstanceName: `Lamp_${index}`,
+        Location: [index, 0, 0] as [number, number, number],
+        AmbentLightColour: [256, 256, 256, 128],
+        LightColour1: [0, 0, 0, 128],
+        ...keys,
+      }),
+    ),
+  },
+  true,
+  'GARI',
+);
+const savedLights = migrateMountain(JSON.parse(JSON.stringify(serializeMountain(lights))));
+assert.deepEqual(
+  savedLights.props!.map(p => !!p.fullBright),
+  [true, false, false, false],
+);
+assert.deepEqual(revisionPlacements(savedLights)?.edits, [], 'Reading original lights must not create replacements');
+delete savedLights.props![0].fullBright;
+assert.deepEqual(revisionPlacements(savedLights)?.additions, [savedLights.props![0]]);
+
 const withEffects = migrateMountain(structuredClone(doc));
 const effects = withEffects.effects!;
 const nativeSpline = { id: 'spline:0000', originalIndex: 0, data: { SplineStyle: 5 } };
@@ -172,6 +200,68 @@ const emptyCircumstances = {
   slot6: null,
   slot7: null,
 };
+// A native moving object's host is invisible. Recover its path and motion without
+// turning unrelated hidden scenery or a malformed binding into a placement.
+{
+  const fx = createEmptyEffectsDocument('Mover');
+  fx.slots.push({ id: 'run', originalIndex: 7, circumstances: { ...emptyCircumstances, persistent: 'patrol' } });
+  fx.graphs.push({
+    id: 'patrol',
+    nodes: [
+      { id: 'guard', mainType: 5, payload: { type5: { U0: 3, U1: 0, U2: 0 } } },
+      { id: 'once', mainType: 0, payload: { type0: { SubType: 2, Debounce: -1 } } },
+      {
+        id: 'travel',
+        mainType: 2,
+        payload: { type2: { SubType: 1, SplineAnimation: { AnimationSpeed: 1.5 } } },
+        references: { spline: 'spline:9' },
+      },
+      { id: 'walk', mainType: 0, payload: { type0: { SubType: 256 } } },
+    ],
+  });
+  const host = {
+    InstanceName: 'Animated patrol',
+    ModelID: 8,
+    Location: [0, 0, 0] as [number, number, number],
+    Visable: false,
+    PlayerCollision: false,
+    EffectSlotIndex: 7,
+    AmbentLightColour: [256, 256, 256],
+  };
+  const patrol: RevisionTerrain = {
+    patches: source.patches,
+    effects: fx,
+    instances: [{ ...host, EffectSlotIndex: -1 }, host],
+    splines: [{ name: 'Walk', originalIndex: 9, style: -1, u0: -1, u1: -2, segments: [a.Points.slice(0, 4)] }],
+  };
+  const load = () => reviseReference('server:ELYSIUM', patrol, true, 'ELYSIUM');
+  const reopened = migrateMountain(JSON.parse(JSON.stringify(serializeMountain(load()))));
+  assert.deepEqual(
+    reopened.props!.map(p => p.id),
+    ['reference-prop:1'],
+  );
+  assert.equal(reopened.props![0].fullBright, true);
+  assert.notEqual(reopened.props![0].visible, false);
+  const effects = reopened.effects!;
+  syncAuthoredSplineEffectResources(effects, reopened.rails);
+  const slot = reopened.referenceRevision!.placements![0].effectSlot;
+  const graph = effects.slots.find(row => row.id === slot)!.circumstances.persistent;
+  const nodes = effects.graphs.find(row => row.id === graph)!.nodes;
+  assert.deepEqual(
+    nodes.map(n => n.semanticType),
+    ['spline.animation', 'property.anim-object'],
+  );
+  assert.equal(nodes[0].references?.spline, `spline:${reopened.rails![0].id}`);
+  assert.equal(effects.splines.find(s => s.id === nodes[0].references?.spline)?.originalIndex, 0);
+  assert.deepEqual(revisionPlacements(reopened)?.edits, []);
+  nodes[0].payload.type2 = { SubType: 1, SplineAnimation: { AnimationSpeed: 2 } };
+  assert.deepEqual(revisionPlacements(reopened)?.additions, reopened.props);
+  fx.graphs[0].nodes[2].references = { spline: 'spline:8' };
+  assert.equal(load().props!.length, 0, 'A missing native path stays hidden');
+  fx.graphs[0].nodes[2].references = { spline: 'spline:9' };
+  fx.graphs[0].nodes.shift();
+  assert.equal(load().props!.length, 0, 'Do not reinterpret another trigger pattern as a guarded mover');
+}
 nativeEffects.slots = [
   { id: 'source-gem', originalIndex: 4, circumstances: { ...emptyCircumstances, collision: 'pickup' } },
   { id: 'source-crowd', originalIndex: 48, circumstances: { ...emptyCircumstances, persistent: 'crowd-box' } },
@@ -232,6 +322,7 @@ const nothingToRestore = {
   flags: 0,
   warningSigns: 0,
   checkpoints: 0,
+  movers: 0,
 };
 assert.deepEqual(restoreReferenceGameplay(revised, 'server:MESA', gameplay), nothingToRestore);
 const reopened = migrateMountain(JSON.parse(JSON.stringify(serializeMountain(revised))));

@@ -47,6 +47,9 @@ function nativeExtract(image: string, name: string) {
 
 const baseline = nativeExtract(iso, 'original');
 const before = json(baseline, 'Instances').Instances as NonNullable<RevisionTerrain['instances']>;
+const flags = (dir: string): number[] => json(dir, 'Models').Models.map((m: { Unknown3: number }) => m.Unknown3);
+const originalFlags = flags(baseline);
+assert.deepEqual(originalFlags, flags(donor), 'Native and Snowknife model flags must agree');
 const source = await readReferenceRevisionTerrain(referenceMapData(), level);
 assert(
   source.instances?.length === before.length &&
@@ -72,7 +75,8 @@ assert(prop?.nativeCollision);
 // Reproduce the revision-export case where separate art sits over a hidden native collider.
 doc.props = doc.props.filter(item => item.id !== colliderId);
 const replacementId = 'prop:roundtrip-hidden-collider';
-doc.props.push({ ...prop, id: replacementId, visible: false });
+// Change the lighting of just the copy. Keep the original model intact for its other instances.
+doc.props.push({ ...prop, id: replacementId, visible: false, fullBright: true });
 const receiver = placements.find(row => row.index !== originalCollider.index);
 assert(receiver?.original.id);
 assert(doc.effects);
@@ -152,6 +156,11 @@ assert.equal(after.length, before.length + 1);
 assert.equal(after[originalCollider.index].Visable, false);
 assert.equal(after[originalCollider.index].PlayerCollision, false);
 const collider = after.at(-1)!;
+const rebuiltFlags = flags(rebuilt);
+assert.deepEqual(rebuiltFlags.slice(0, originalFlags.length), originalFlags, 'Retained model flags');
+assert.equal(rebuiltFlags[collider.ModelID], originalFlags[prop.model] | 0x02, 'Self-lit copy keeps other model bits');
+assert.deepEqual(collider.AmbentLightColour?.slice(0, 3), [256, 256, 256]);
+assert.deepEqual(collider.LightColour1?.slice(0, 3), [0, 0, 0]);
 assert.equal(collider.Visable, false);
 assert.equal(collider.PlayerCollision, true);
 assert.equal(collider.CollsionMode, NATIVE_COLLISION_MODE.triangleProxy);

@@ -10,6 +10,7 @@ import { splitMapSource } from './map-source';
 import { restoreReferenceBreakables, restoreReferenceDelayedBreaks } from './revision-breakables';
 import {
   referencePlacement,
+  referenceMotionPathId,
   restoreReferenceCollisions,
   restoreReferenceGameplay,
   restoreReferenceFog,
@@ -118,7 +119,7 @@ export function reviseReference(
       const nodes = [segments[0][0], ...segments.map(segment => segment[3])];
       const kind = referenceSplineIsGrindRail(s) || s.u0 === 1 ? 'grind' : 'motion';
       return {
-        id: `reference-spline:${s.originalIndex}`,
+        id: kind === 'motion' ? referenceMotionPathId(s.originalIndex) : `reference-spline:${s.originalIndex}`,
         name: s.name,
         kind,
         style: s.style,

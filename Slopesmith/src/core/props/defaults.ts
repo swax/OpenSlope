@@ -2,7 +2,7 @@ import type { NativeCollisionProfile, PlacedProp, PropBehaviour } from '../doc/t
 import type { LevelProps, PropInstance } from '../reference/props';
 import { collisionProfileFromSourceInstance, defaultPlacedPropCollision, placedPropCollisionProfile } from './contact';
 import { ownGeometry } from './kind';
-import { PROP_FULL_BRIGHT_RECORD } from '../lighting/prop-lights';
+import { isSelfLit } from '../lighting/prop-lights';
 import { isOnTourCourseHelper } from './course-helpers';
 
 /**
@@ -263,7 +263,13 @@ export function groupMemberDefaults(
 /** Retail's self-lit convention: no key light at all and an ambient record of exactly 256 on every channel. */
 export function instanceFullBright(inst: Pick<PropInstance, 'lighting'>): boolean {
   const lighting = inst.lighting;
-  return !!lighting && lighting.keys.length === 0 && lighting.ambient.every(c => c === PROP_FULL_BRIGHT_RECORD);
+  return (
+    !!lighting &&
+    isSelfLit(
+      lighting.ambient,
+      lighting.keys.map(key => key.color),
+    )
+  );
 }
 
 /** One extracted instance's behaviour, as a placement of the same model would carry it. */

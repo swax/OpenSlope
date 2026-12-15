@@ -87,6 +87,7 @@ try {
       {
         id: 0,
         name: 'Donor tree',
+        modelFlags: 4,
         subs: [
           {
             mat: 0,
@@ -101,7 +102,16 @@ try {
     instances: [],
   };
   bundle.document.props!.push(
-    { id: 'prop:0001', level: 'local:DONOR', model: 0, name: 'Borrowed tree', pos: [40, 2, 30], yaw: 90, scale: 3 },
+    {
+      id: 'prop:0001',
+      level: 'local:DONOR',
+      model: 0,
+      name: 'Borrowed tree',
+      fullBright: true,
+      pos: [40, 2, 30],
+      yaw: 90,
+      scale: 3,
+    },
     { id: 'prop:0002', level: '@import', model: 0, name: 'Imported tree', pos: [5, 1, 7], yaw: 0, scale: 1 },
   );
   const before = structuredClone(bundle);
@@ -147,6 +157,8 @@ try {
   );
   assert.deepEqual(props.instances[1].loc, [-4000, -3000, 200]);
   assert.deepEqual(props.instances[1].scale, [3, 3, 3]);
+  assert.equal(props.models.find(m => m.id === props.instances[1].model)?.modelFlags, 4);
+  assert.deepEqual(props.instances[1].lighting, { ambient: [256, 256, 256], keys: [] });
   assert(Math.abs(props.instances[1].rot[2]) > 0.7, 'the source rotation is mapped into reference coordinates');
   for (const material of payload.materials) {
     if (!material.tex) continue;

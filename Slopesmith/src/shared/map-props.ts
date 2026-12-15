@@ -181,6 +181,7 @@ export interface ModelSub {
 }
 /** One merged model: its name + per-material submeshes and an optional simple rotation clip. */
 export interface ModelGeom {
+  modelFlags?: number;
   pickup?: boolean;
   name: string;
   subs: ModelSub[];
@@ -258,6 +259,7 @@ interface ModelsJsonModelObject {
   Animation?: ModelAnimation | null;
 }
 interface ModelsJsonModel {
+  Unknown3?: number;
   ModelName: string;
   Pickup?: { Kind?: string; Value?: number };
   PlacementCollisionPath?: string;
@@ -876,6 +878,7 @@ export async function readModelGeometries(
     if (subs.length)
       out.set(id, {
         name: m.ModelName,
+        ...(Number.isInteger(m.Unknown3) ? { modelFlags: m.Unknown3 } : {}),
         ...(m.Pickup?.Kind === 'score-multiplier' || m.Pickup?.Kind === 'collectible' ? { pickup: true } : {}),
         subs,
         ...(collisionCache.has(id) ? { collision: collisionCache.get(id) } : {}),
@@ -961,6 +964,7 @@ export async function buildLevelPropsUncached(
   const models: PropsPayload['models'] = [...geoms].map(([id, g]) => ({
     id,
     name: g.name,
+    ...(g.modelFlags !== undefined ? { modelFlags: g.modelFlags } : {}),
     ...(gemTiers.has(id) ? { gemTier: gemTiers.get(id) } : {}),
     ...(g.pickup ? { pickup: true } : {}),
     ...(g.defaults ? { defaults: g.defaults } : {}),

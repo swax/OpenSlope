@@ -169,6 +169,8 @@ export interface PropModelAnimationChannel {
 
 /** One distinct prop model: its per-material submeshes and its display name. */
 export interface PropModel {
+  /** Original Tricky model header word (Models.json Unknown3), including bits unrelated to lighting. */
+  modelFlags?: number;
   /** ModelID — the index into the level's Models[] that instances reference. */
   id: number;
   name: string;
@@ -339,6 +341,7 @@ export interface PropsPayload {
   models: {
     id: number;
     name: string;
+    modelFlags?: number;
     collision?: { pos: string; idx: string };
     subs: {
       mat: number;
@@ -511,6 +514,7 @@ export function decodeProps(payload: PropsPayload): LevelProps {
   const models: PropModel[] = payload.models.map(m => ({
     id: m.id,
     name: m.name,
+    ...(m.modelFlags !== undefined ? { modelFlags: m.modelFlags } : {}),
     ...(m.pickup ? { pickup: true } : {}),
     ...(m.gemTier ? { gemTier: m.gemTier } : {}),
     ...(m.collision

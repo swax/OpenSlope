@@ -110,6 +110,7 @@ export function recordFromReferenceProp(props: LevelProps, model: PropModel, nam
       ...(model.collision
         ? { collision: { pos: pack(model.collision.positions), idx: pack(model.collision.indices) } }
         : {}),
+      ...(model.modelFlags !== undefined ? { modelFlags: model.modelFlags } : {}),
       ...(model.defaults ? { defaults: structuredClone(model.defaults) } : {}),
       // Declared motion the MODEL owns. An extracted level sets neither (docs/032), so these are the
       // imported-source case; carrying them keeps one function honest for both.

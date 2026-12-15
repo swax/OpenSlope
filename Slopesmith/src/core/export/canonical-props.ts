@@ -595,7 +595,12 @@ export function buildCanonicalProps(
     // A malformed clip tag can only fall back to object zero; keep all object entries so the animation table
     // remains byte-shaped even when an authored moving object owns no visible geometry.
     while (objects.length < objectCount) objects.push(newModelObject(objects.length, -1));
-    models.push({ ModelName: group.name, Unknown3: 0, AnimTime: packed ? clip!.clipFrames : 0, ModelObjects: objects });
+    models.push({
+      ModelName: group.name,
+      Unknown3: group.modelFlags ?? 0,
+      AnimTime: packed ? clip!.clipFrames : 0,
+      ModelObjects: objects,
+    });
 
     const native = collisions.get(group.name);
     let solid = wantsCollision(group.name) && !splineMover;

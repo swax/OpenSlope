@@ -12,6 +12,7 @@ import { isEffectTriggerProp } from '../../core/effects/trigger-volume';
 import { createEmptyEffectsDocument } from '../../core/effects/authoring';
 import { makeTexRef, parseTexRef, resolvePropTex } from '../../core/paint/textures';
 import { generateTexture } from '../../core/paint/ground-textures';
+import { PROP_FULL_BRIGHT_RECORD } from '../../core/lighting/prop-lights';
 import { toRaw } from '../../core/export/level';
 import { rawInstanceQuat } from '../../core/export/props';
 import { railHasTube, railBezierSegments, nativeSplineFields, railTubeTexture } from '../../core/rails/rails';
@@ -210,6 +211,7 @@ export function documentReferenceSource(
         payload.models.push({
           id: modelId,
           name: model.name,
+          ...(model.modelFlags !== undefined ? { modelFlags: model.modelFlags } : {}),
           ...(model.pickup ? { pickup: true } : {}),
           ...(model.animation ? { animation: model.animation } : {}),
           ...(model.rotation ? { rotation: model.rotation } : {}),
@@ -252,6 +254,7 @@ export function documentReferenceSource(
         q: rawInstanceQuat(prop),
         s: [prop.scale, prop.scale, prop.scale],
         n: prop.name || prop.id || `Prop ${payload.instances.length + 1}`,
+        ...(prop.fullBright ? { la: Array(3).fill(PROP_FULL_BRIGHT_RECORD) } : {}),
         pc: prop.solid !== false,
         pb: prop.solid !== false,
         c: prop.solid === false ? 0 : 2,

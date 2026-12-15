@@ -13,6 +13,7 @@ const payload: PropsPayload = {
     {
       id: 2,
       name: 'Source tree',
+      modelFlags: 6,
       subs: [
         {
           mat: -1,
@@ -40,6 +41,7 @@ const geometry = await provider.modelGeometry([
   { level: 'GARI', model: 2 },
   { level: 'GARI', model: 2 },
 ]);
+assert.equal(geometry('GARI', 2)?.modelFlags, 6, 'The browser exporter retains the native model flags');
 assert.equal(geometry('@models', 0), null);
 assert.equal(geometry('@import', 5), null);
 assert.deepEqual(Array.from(geometry('GARI', 2)!.subs[0].positions), [0, 0, 0, 100, 0, 0, 0, 0, 200]);

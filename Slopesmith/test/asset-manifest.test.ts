@@ -258,6 +258,7 @@ await save('Models.json', {
   Models: [
     {
       ModelName: 'Pickup art',
+      Unknown3: 6,
       Pickup: { Kind: 'score-multiplier', Value: 10 },
       ModelObjects: [{ ParentID: -1, MeshData: [{ MeshPath: 'tree.obj', MaterialID: 0 }] }],
     },
@@ -269,6 +270,12 @@ assert.equal(
   10,
   'the inspector receives the native preset for opaque model names',
 );
+const flagged = manifestAsset(await readAssetManifest(io, level), 'prop', '0')!;
+const oldPayload = structuredClone(pickupPayload);
+delete oldPayload.models[0].modelFlags;
+const legacy = manifestAsset(await readAssetManifest(io, level, async () => oldPayload), 'prop', '0')!;
+assert.equal(flagged.id, legacy.id, 'A decoded copy of the native flags must not change a pinned asset ID');
+assert.notEqual(flagged.payloadHash, legacy.payloadHash, 'The decoded flags are covered by payload verification');
 const withTier = propAssetDefinition(pickupPayload, '0');
 delete pickupPayload.models[0].gemTier;
 assert.deepEqual(

@@ -22,7 +22,7 @@ export function canonicalAssetJson(value: unknown): string {
 }
 
 /** The reusable model's closure excludes other models and source placement transforms. */
-export function propAssetDefinition(payload: PropsPayload, key: string): unknown {
+export function propAssetDefinition(payload: PropsPayload, key: string, forSourceId = false): unknown {
   const model = payload.models.find(model => String(model.id) === key);
   if (!model) throw new Error(`Prop ${key} is unavailable.`);
   const materials = payload.materials.filter(material => model.subs.some(sub => sub.mat === material.id));
@@ -40,7 +40,9 @@ export function propAssetDefinition(payload: PropsPayload, key: string): unknown
   };
   return ownLevels({
     // Preset membership describes the donor catalogue and can change independently of the model.
-    model: { ...model, fx: undefined, gemTier: undefined },
+    // Source identity already covers the raw Models.json Unknown3 field. Avoid counting it
+    // twice when opening existing projects. The wire payload still authenticates the decoded word.
+    model: { ...model, fx: undefined, gemTier: undefined, ...(forSourceId && { modelFlags: undefined }) },
     materials,
     effect: effect ? { ...effect, key: undefined } : undefined,
   });

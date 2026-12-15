@@ -1,7 +1,13 @@
 import { canonicalJson } from '../doc/canonical';
 import type { PlacedProp, QuadMeshDoc, V3 } from '../doc/types';
 import { NATIVE_COLLISION_MODE, nativeContactState, type NativeCollisionMode } from '../collision/native';
-import { attachEffectTemplateToProp, createEmptyEffectsDocument, effectAttachments } from '../effects/authoring';
+import {
+  attachEffectTemplateToProp,
+  authoredMotionPathSplineId,
+  createEmptyEffectsDocument,
+  effectAttachments,
+  syncAuthoredSplineEffectResources,
+} from '../effects/authoring';
 import {
   compatibleEffectSemanticTypes,
   type EffectNode,
@@ -11,10 +17,12 @@ import {
 import { crowdBoxFromNode, isTextureFlipPulse, textureFlipFromNode } from '../effects/world-effects';
 import { collisionProfileFromSourceInstance, placedPropContactState } from '../props/contact';
 import { DEFAULT_EFFECT_CIRCUMSTANCES, type PropEffectNode, type PropEffectTemplate } from '../props/effect-defaults';
+import { isSelfLit } from '../lighting/prop-lights';
 import { gemEffectTemplate } from '../props/gem';
 import { propRotationFromQuat, tiltFields } from '../props/pose';
 import { SPECIAL_LABELS } from '../props/special';
 import { nextParticleVolumeId, uniqueParticleVolumeName, type ParticleVolume } from '../particles/volumes';
+import { referenceSplineOriginalIndex } from './effects';
 import { editorFromRaw } from './terrain';
 import type { RevisionTerrain } from './revision-terrain';
 
@@ -27,6 +35,7 @@ const animationLabels = {
   flags: 'Flag wave',
   warningSigns: 'Warning sign animation',
   checkpoints: 'Checkpoint animation',
+  movers: 'Motion path',
 };
 type AnimationKind = keyof typeof animationLabels;
 
@@ -179,6 +188,12 @@ export function restoreReferenceFog(doc: QuadMeshDoc, level: string, source: rea
   return volumes.length - before;
 }
 
+// The model bit is shared with many shaded placements. Only the instance's
+// ambient and three key colours tell us whether the artist chose self-lighting.
+function selfLit(row: RevisionInstance): boolean {
+  return isSelfLit(row.AmbentLightColour, [row.LightColour1, row.LightColour2, row.LightColour3]);
+}
+
 export function referencePlacement(level: string, row: RevisionInstance, index: number): RevisionPlacement {
   const [x, y, z, w] = row.Rotation ?? [0, 0, 0, 1];
   const scale: V3 = row.Scale ?? [1, 1, 1];
@@ -192,6 +207,7 @@ export function referencePlacement(level: string, row: RevisionInstance, index: 
     scale: scale[0] || 1,
     yaw: rotation.yaw,
     ...tiltFields(rotation),
+    ...(selfLit(row) && { fullBright: true }),
     ...(row.Visable === false && { visible: false }),
     ...(row.PlayerCollision === false && { solid: false }),
     ...(row.LTGState === 2 && { modePresence: 'showoff' }),
@@ -221,6 +237,46 @@ function portableRevisionNode(node: EffectNode): PropEffectNode | null {
 function portableContactNode(node: EffectNode): PropEffectNode | null {
   const portable = portableRevisionNode(node);
   return portable && contactNodes.has(portable.semanticType ?? '') ? portable : null;
+}
+
+/** The path prefix lets the effect editor distinguish motion from grind rails. */
+export const referenceMotionPathId = (index: number) => `path:reference-spline:${index}`;
+
+// The game hides a mover's stationary host and spawns the moving copies from its persistent effect.
+// Only recover the complete, guarded single-path pattern that Snowknife can compile again.
+function moverTemplate(
+  doc: QuadMeshDoc,
+  source: EffectsDocument,
+  slot: EffectSlot,
+  graphs: EffectGraphs,
+): { kind: AnimationKind; template: PropEffectTemplate } | null {
+  const graph = slot.circumstances.persistent;
+  if (!graph || Object.values(slot.circumstances).filter(Boolean).length !== 1) return null;
+  const nodes = graphs.get(graph)?.nodes;
+  if (!nodes || nodes.length < 3) return null;
+  const [guard, delay, move, ...tail] = nodes;
+  if (
+    portableRevisionNode(guard)?.semanticType !== 'condition.no-live-node' ||
+    portableRevisionNode(delay)?.semanticType !== 'property.debounce' ||
+    (delay.payload.type0 as { Debounce?: number })?.Debounce !== -1
+  )
+    return null;
+  const { spline, ...other } = move.references ?? {};
+  const motion = portableRevisionNode({ ...move, references: other });
+  if (motion?.semanticType !== 'spline.animation') return null;
+  const index = referenceSplineOriginalIndex(source, spline);
+  if (index === null) return null;
+  const path = doc.rails?.find(r => r.id === referenceMotionPathId(index));
+  const target = path && authoredMotionPathSplineId(path);
+  if (!target || !path || path.nodes.length < 2) return null;
+  const persistent: PropEffectNode[] = [{ ...motion, references: { spline: target } }];
+  for (const node of tail) {
+    const animation = portableRevisionNode(node);
+    if (animation?.semanticType !== 'property.anim-object') return null;
+    persistent.push(animation);
+  }
+  // Snowknife emits the guard and debounce on compilation. Keep only the editable actions.
+  return { kind: 'movers', template: { key: `revision-mover:${slot.id}`, circumstances: { persistent } } };
 }
 
 function animationTemplate(level: string, row: RevisionInstance, slot: EffectSlot | undefined, graphs: EffectGraphs) {
@@ -381,6 +437,7 @@ export function restoreReferenceGameplay(
   flags: number;
   warningSigns: number;
   checkpoints: number;
+  movers: number;
 } {
   const counts = {
     gems: 0,
@@ -391,6 +448,7 @@ export function restoreReferenceGameplay(
     flags: 0,
     warningSigns: 0,
     checkpoints: 0,
+    movers: 0,
   };
   const sourceEffects = source.effects;
   const slots = new Map(sourceEffects?.slots.map((slot, index) => [slot.originalIndex ?? index, slot]));
@@ -417,8 +475,16 @@ export function restoreReferenceGameplay(
     const nativeSlot = row.EffectSlotIndex ?? -1;
     const action = contacts.get(nativeSlot);
     const profile = action && contactProfile(level, row, index);
-    if (!prop && !original && row.Visable === false && action?.kind === 'reset-zone' && profile) {
+    const slot = slots.get(nativeSlot);
+    const hidden = !prop && !original && row.Visable === false;
+    const mover =
+      hidden && row.PlayerCollision === false && sourceEffects && slot
+        ? moverTemplate(doc, sourceEffects, slot, graphs)
+        : null;
+    if (hidden && (mover || (action?.kind === 'reset-zone' && profile))) {
       original = referencePlacement(level, row, index);
+      // The editor displays the moving copy. The compiler hides its stationary host.
+      if (mover) delete original.original.visible;
       prop = structuredClone(original.original);
       (doc.props ??= []).push(prop);
       if (revision) (revision.placements ??= []).push(original);
@@ -430,7 +496,7 @@ export function restoreReferenceGameplay(
       prop.name === row.InstanceName &&
       prop.level === (original?.original.level ?? level);
     const animation =
-      !attached.has(id) && !original?.effectSlot ? animationTemplate(level, row, slots.get(nativeSlot), graphs) : null;
+      !attached.has(id) && !original?.effectSlot ? (mover ?? animationTemplate(level, row, slot, graphs)) : null;
     // A deliberately replaced flag keeps its current art and takes only the motion from its original row.
     const replacedFlag =
       animation?.kind === 'flags' &&
@@ -489,9 +555,7 @@ export function restoreReferenceGameplay(
           }
         } else if (crowd) {
           counts.crowds++;
-          const light = row.AmbentLightColour;
-          if (prop.fullBright === undefined && light?.[0] === 256 && light[1] === 256 && light[2] === 256)
-            settings.fullBright = true;
+          if (prop.fullBright === undefined && selfLit(row)) settings.fullBright = true;
         } else if (contact && profile) {
           if (contact.kind === 'reset-zone') counts.resetZones++;
           else counts.boostPads++;
@@ -506,6 +570,7 @@ export function restoreReferenceGameplay(
     if (original) Object.assign(original.original, structuredClone(settings));
   }
 
+  if (counts.movers && doc.effects) syncAuthoredSplineEffectResources(doc.effects, doc.rails);
   if (revision && doc.effects && imported.size) {
     const signatures = revisionEffectSignatures(doc.effects);
     const baselines = (revision.effectSlots ??= {});

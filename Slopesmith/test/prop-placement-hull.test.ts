@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { decodeProps, type LevelProps, type PropModel } from '../src/core/reference/props';
 import { recordFromReferenceProp } from '../src/core/props/adopt';
-import { resolvePropDefaults } from '../src/core/props/defaults';
+import { instanceFullBright, resolvePropDefaults } from '../src/core/props/defaults';
 import { bakePlacedProps, bakeImportedProps, placementMatrix, placementSimilarity } from '../src/core/export/props';
 import { buildMaterialCombiner } from '../src/core/export/materials';
 import { buildCanonicalProps } from '../src/core/export/canonical-props';
@@ -16,6 +16,7 @@ import type { MapDataSource } from '../src/shared/map-data';
 const model: PropModel = {
   id: 1,
   name: 'Tree with decorative leaves',
+  modelFlags: 5,
   subs: [
     {
       mat: -1,
@@ -86,8 +87,17 @@ assert(
 );
 const combiner = buildMaterialCombiner(new Map());
 for (const bake of [
-  bakePlacedProps([prop], () => model, combiner),
-  bakeImportedProps([{ ...prop, level: '@import' }], decoded, 0, 0, combiner),
+  bakePlacedProps([prop, { ...prop, id: 'lit', fullBright: true }], () => model, combiner),
+  bakeImportedProps(
+    [
+      { ...prop, level: '@import' },
+      { ...prop, level: '@import', id: 'lit', fullBright: true },
+    ],
+    decoded,
+    0,
+    0,
+    combiner,
+  ),
 ]) {
   assert.equal(bake.groups[0].collision?.positions.length, 9);
   const out = buildCanonicalProps(bake.groups, {
@@ -113,6 +123,12 @@ for (const bake of [
     propLighting: {},
     effects: null,
   });
+  const models = JSON.parse(out.text['Models.json']).Models;
+  assert.deepEqual(
+    models.map((m: { Unknown3: number }) => m.Unknown3),
+    [5, 7],
+    'Reference and adopted props preserve the native flags. Only the self-lit copy adds bit 1.',
+  );
   const proxy = out.text['Collision/prop_0000.obj'];
   assert(proxy);
   const points = proxy
@@ -150,6 +166,7 @@ const files = new Map<string, string>([
       Models: [
         {
           ModelName: 'Tree',
+          Unknown3: 6,
           PlacementDefaults: model.defaults,
           PlacementCollisionPath: 'trunk.obj',
           ModelObjects: [{ ParentID: -1, MeshData: [{ MeshPath: 'tree.obj', MaterialID: 0 }] }],
@@ -163,6 +180,8 @@ const files = new Map<string, string>([
       Instances: [
         {
           InstanceName: 'Tree reference',
+          AmbentLightColour: [256, 256, 256, 128],
+          LightColour1: [0, 0, 0, 128],
           ModelID: 0,
           Location: [0, 0, 0],
           Rotation: [0, 0, 0, 1],
@@ -189,6 +208,8 @@ const io: MapDataSource = {
   readBytesOrNull: async () => null,
 };
 const loaded = decodeProps(await buildLevelPropsUncached(io, 'TEST'));
+assert.equal(loaded.models[0].modelFlags, 6, 'The map reader and payload retain all model bits');
+assert.equal(instanceFullBright(loaded.instances[0]), true, 'Three zero keys from the wire still mean self-lit');
 assert.equal(loaded.instances[0].contact, 'ghost');
 assert.deepEqual(loaded.models[0].collision, model.collision);
 assert.equal(resolvePropDefaults('TEST', 0, loaded).source, 'extraction');

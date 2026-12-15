@@ -583,7 +583,10 @@ void write_props(const std::vector<std::uint8_t>& pbd, const std::vector<std::ui
             }
             objects.push_back(object);
         }
-        models.push_back({{"ModelName", model_names[i]}, {"AnimTime", model.number(20)}, {"ModelObjects", objects}});
+        models.push_back({{"ModelName", model_names[i]},
+                          {"Unknown3", model.le(16)},
+                          {"AnimTime", model.number(20)},
+                          {"ModelObjects", objects}});
     }
     Bytes ssf{behavior ? std::span<const std::uint8_t>(*behavior) : std::span<const std::uint8_t>{}};
     if (behavior) {

@@ -67,6 +67,19 @@ export const PROP_FULL_BRIGHT_FACTOR = 2;
 export const PROP_FULL_BRIGHT_RECORD = PROP_FULL_BRIGHT_FACTOR * INSTANCE_LIGHT_SCALE;
 const FULL_BRIGHT = PROP_FULL_BRIGHT_RECORD;
 
+/** Disc rows contain four-channel colours. Decoded instances can omit all three zero keys. */
+export function isSelfLit(
+  ambient: readonly number[] | undefined,
+  keys: readonly (readonly number[] | undefined)[],
+): boolean {
+  return (
+    !!ambient &&
+    ambient.length >= 3 &&
+    ambient.slice(0, 3).every(c => c === PROP_FULL_BRIGHT_RECORD) &&
+    keys.every(key => !key?.slice(0, 3).some(c => c !== 0))
+  );
+}
+
 /** Three's Lambert BRDF divides irradiance by PI. Feeding PI at the game's full-bright factor therefore
  * produces a numerical light multiplier of 1 before the PS2 gamma-space modulation shader applies it. */
 export const PROP_LAMBERT_IRRADIANCE = Math.PI;

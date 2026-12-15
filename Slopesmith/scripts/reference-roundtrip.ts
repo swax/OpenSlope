@@ -121,6 +121,10 @@ assert.deepEqual(
   readFileSync(join(nativeOriginal, 'Source', 'GARI.SSH')),
   'The native terrain and scenery texture bank must survive byte-for-byte',
 );
+// Snowknife extracts the PS2 headers independently of the native reader.
+const flags = (dir: string) => json(dir, 'Models').Models.map((m: { Unknown3: number }) => m.Unknown3);
+assert.deepEqual(flags(nativeOriginal), flags(donor), 'Native model flags on import');
+assert.deepEqual(flags(nativeEdited), flags(donor), 'Native model flags after terrain and pose edits');
 const initialRows = json(nativeOriginal, 'Instances').Instances;
 const expectedProp = initialRows[propIndex];
 expectedProp.Location[0] -= 100;
