@@ -75,7 +75,8 @@ export function publicMapControls(deps: {
       menu.close();
       modes?.close();
       if (modes) {
-        modes.el.hidden = kind !== 'project';
+        // A retail reference is readable from the ISO cache after the preview loads.
+        modes.el.hidden = kind === 'reference' && !deps.course()?.retailData;
         play.title = modes.el.hidden ? '' : 'Play in Slopesmith';
       }
       menu.el.hidden = kind !== 'reference';

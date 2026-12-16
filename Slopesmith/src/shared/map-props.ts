@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { instanceTransform } from './instance-transform';
 import { serverAssetVersionName } from '../core/reference/asset-version';
 import { legacyTrickyMapName, splitMapSource } from '../core/reference/map-source';
 import type { EffectFunction, EffectGraph, EffectNode, EffectsDocument } from '../core/effects/document';
@@ -1167,17 +1168,7 @@ export async function buildLevelPropsUncached(
           ];
         },
       );
-      let { Location, Rotation, Scale } = instance;
-      const matrix = instance.TransformMatrix;
-      if (Array.isArray(matrix) && matrix.length === 16 && matrix.every(Number.isFinite)) {
-        const position = new THREE.Vector3();
-        const rotation = new THREE.Quaternion();
-        const scale = new THREE.Vector3();
-        new THREE.Matrix4().fromArray(matrix).decompose(position, rotation, scale);
-        Location = position.toArray();
-        Rotation = rotation.toArray();
-        Scale = scale.toArray();
-      }
+      const { Location, Rotation, Scale } = instanceTransform(instance.TransformMatrix) ?? instance;
       const cycle = readVisibilityCycle(instance.VisibilityCycle);
       return {
         i: sourceIndex,

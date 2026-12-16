@@ -40,8 +40,7 @@ def sky(root, source, detail):
         if not index:
             first = pixels
         entry = nc_textures.colour_entry(compact(pixels, "opaque", 256), levels=1, sky=True)
-        detail.image(entry, mipchain(pixels, "opaque"), "opaque")
-        entries.append(entry)
+        entries.append(detail.image(entry, mipchain(pixels, "opaque"), "opaque", reencode=True))
         table.extend(nc_materials.material_record(index, spec.get("UnknownInt18") or 0x15008, -1))
     data["mat"] = table
     blocks = [nc_materials.material_block(m, 0, len(materials)) for m in models]
@@ -87,8 +86,8 @@ def banks(root, source, sky_source, x, pairs, patches, models, terrain, slots, r
             normal[i] = bump
         limit = 128 if mode == "glow" else 32 if (i in terrain and path not in pairs) or native else 64
         entry = nc_textures.colour_entry(compact(image, mode, limit))
-        entries.append(entry)
-        detail.image(entry, native_mips(donor[i]) if native else mipchain(image, mode), mode)
+        chain = native_mips(donor[i]) if native else mipchain(image, mode)
+        entries.append(detail.image(entry, chain, mode, reencode=True))
     report("Assembling the sky and lightmaps")
     lightmaps = sorted((root / "Lightmaps").glob("*.png"))
     light = []

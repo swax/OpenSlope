@@ -17,7 +17,8 @@ export interface Raster {
   clearance: Float64Array;
 }
 
-export function rasterize(surface: PolygonMesh, step: number): Raster {
+/** A visitor can retain overlapping surfaces before the top-down reduction. */
+export function rasterize(surface: PolygonMesh, step: number, visit?: (cell: number, height: number) => void): Raster {
   let minX = Infinity,
     maxX = -Infinity,
     minZ = Infinity,
@@ -55,6 +56,7 @@ export function rasterize(surface: PolygonMesh, step: number): Raster {
           if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue;
           const y = w0 * a[1] + w1 * b[1] + w2 * c[1];
           const at = iz * width + ix;
+          visit?.(at, y);
           // the terrain proxy is a single sheet; where triangles overlap a node the topmost sample wins,
           // matching the editor's own top-down sampling convention
           if (Number.isNaN(height[at]) || y > height[at]) height[at] = y;

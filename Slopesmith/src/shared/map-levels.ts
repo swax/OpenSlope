@@ -1,5 +1,7 @@
 import { joinMapPath as join, safeMapName as safeDataName, type MapDataSource } from './map-data';
 import { retainedLightCones } from './map-light-cones';
+import { instanceTransform } from './instance-transform';
+import { cycleVisible, readVisibilityCycle } from '../core/reference/props';
 import { readMapEffectsDocument, readReferenceParticleVolumes } from './map-effects';
 import type {
   RawPatch,
@@ -35,6 +37,10 @@ export { listLevels, listLevelOrigins, readLevelOrigin } from './map-origins';
  */
 
 export async function readReferenceRevisionTerrain(io: MapDataSource, name: string): Promise<RevisionTerrain> {
+  type Instance = NonNullable<RevisionTerrain['instances']>[number] & {
+    TransformMatrix?: number[];
+    VisibilityCycle?: unknown;
+  };
   const dir = join(io.root, safeDataName(name));
   const [terrain, course, laps, showoffSeconds, placements, splines, light, effects, particleVolumes] =
     await Promise.all([
@@ -42,7 +48,7 @@ export async function readReferenceRevisionTerrain(io: MapDataSource, name: stri
       readLevelCourse(io, name),
       readLevelLaps(io, name),
       readLevelShowoffSeconds(io, name),
-      io.readJsonOr<{ Instances?: RevisionTerrain['instances'] }>(join(dir, 'Instances.json'), {}),
+      io.readJsonOr<{ Instances?: Instance[] }>(join(dir, 'Instances.json'), {}),
       readLevelSplines(io, name),
       readLevelLights(io, name),
       readMapEffectsDocument(io, dir),
@@ -53,7 +59,14 @@ export async function readReferenceRevisionTerrain(io: MapDataSource, name: stri
     course,
     laps,
     showoffSeconds,
-    instances: placements.Instances,
+    // Sled Storm stores one row per animation frame. Freeze the visible frame
+    // for the static conversion and preserve the row indices for effects.
+    instances: placements.Instances?.map(row => {
+      const cycle = readVisibilityCycle(row.VisibilityCycle);
+      const transform = instanceTransform(row.TransformMatrix);
+      if (!cycle && !transform) return row;
+      return { ...row, ...transform, ...(cycle && !cycleVisible(cycle, 0) && { Visable: false }) };
+    }),
     splines,
     light,
     effects,

@@ -11,11 +11,20 @@ try {
   dispose = await loadDomFixture(new URL('../src/app/public/map-controls.ts', import.meta.url));
   const { publicMapControls } = await import('../src/app/public/map-controls');
   const calls: string[] = [];
+  const discMap = {
+    id: 'SSXOT_WR2_NIGHT',
+    name: 'Compilation (Night)',
+    kind: 'reference' as const,
+    source: 'iso' as const,
+    retailData: true,
+    isoCourses: ['SSXOT_WR2_NIGHT'],
+  };
+  let courseLoaded = false;
   const controls = {
     play: () => calls.push('ride'),
     vr: () => calls.push('vr'),
     inspect: () => calls.push('inspect'),
-    course: () => null,
+    course: () => (courseLoaded ? discMap : null),
     resetStart: () => calls.push('reset'),
     canReviseOnServer: false,
   };
@@ -49,7 +58,16 @@ try {
   assert(!menu.open);
   map.setPlaying(false);
   map.setMapType('reference');
-  assert(menu.hidden, 'a raw reference cannot launch the authored course exporter');
+  assert(menu.hidden, 'references without local disc data have no player action');
+  courseLoaded = true;
+  map.setMapType('reference');
+  assert(!menu.hidden, 'a loaded ISO course can launch without a project');
+  trigger.click();
+  race.click();
+  assert.deepEqual(calls, ['ride', 'race', 'race']);
+  assert(!menu.open);
+  ordinary.setMapType('reference');
+  assert.equal(ordinary.el.querySelector('.public-play-menu'), null);
   map.setMapType('project');
   assert(!menu.hidden);
 
@@ -80,6 +98,60 @@ try {
     return new Response(new Uint8Array([4, 2]));
   };
   const local = await lazyLocalMapData([]);
+  playInOpenTricky({ ...discMap, source: local.source }, active => playback.push(active));
+  const discDialog = document.querySelector<HTMLDialogElement>('.sp-ot')!;
+  assert.equal(discDialog.querySelector('.sp-ot-course')?.textContent, discMap.name);
+  assert.match(discDialog.textContent ?? '', /No project is created/);
+  assert(discDialog.querySelector<HTMLElement>('.sp-ot-practice')!.hidden);
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', cancelable: true }));
+  assert(!discDialog.isConnected);
+  const ref = { ...discMap, source: local.source };
+  playInOpenTricky(
+    {
+      ...ref,
+      id: 'MADTRIX_AN_ANTARTICA',
+      downhill: {
+        start: [
+          [0, 0, 0],
+          [0, -1, 5],
+        ],
+        patchCount: 19457,
+      },
+    },
+    active => playback.push(active),
+    [0, -30, 125],
+  );
+  const parts = document.querySelector<HTMLSelectElement>('.sp-ot-field > select')!;
+  assert.equal(parts.options.length, 3);
+  assert.match(parts.options[0].text, /top/);
+  assert.match(parts.options[2].text, /bottom/);
+  parts.selectedIndex = 1;
+  const custom = document.querySelector<HTMLInputElement>('.sp-ot-practice input')!;
+  custom.click();
+  assert(parts.disabled, 'the practice marker picks the section');
+  custom.click();
+  assert(!parts.disabled && parts.selectedIndex === 1, 'return to the chosen section after practice');
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', cancelable: true }));
+  playInOpenTricky(
+    {
+      ...ref,
+      id: 'SLEDSTORM_TRACK01',
+      circuit: [
+        [0, 0, 0],
+        [0, 10, 50],
+        [0, 20, 100],
+        [0, 30, 150],
+      ],
+    },
+    active => playback.push(active),
+  );
+  const route = document.querySelector<HTMLSelectElement>('.sp-ot-field > select')!;
+  assert.deepEqual(
+    Array.from(route.options, option => option.text),
+    ['Downhill sprint (reverse)', 'Original circuit'],
+  );
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', cancelable: true }));
+  assert.equal(urls.length, 0, 'opening and cancelling does not fetch course data');
   const imported = { level: '@import', models: [], materials: [], instances: [] };
   const assets = { projectId: 'published', importedProps: imported };
   installLocalAssetApi(local, [], false, assets);

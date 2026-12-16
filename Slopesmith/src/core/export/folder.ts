@@ -41,6 +41,7 @@ import { placedPropSolid } from '../props/contact';
 import { groupMemberKey } from '../props/defaults';
 import { particleDonorLevel } from '../particles/volumes';
 import { buildLevelFiles, toRaw } from './level';
+import { bakeTerrainCutouts } from './terrain-cutouts';
 import { buildMaterialCombiner, sourceMaterials } from './materials';
 import { preparePropShadowMasks } from './shadow-masks';
 import {
@@ -89,6 +90,10 @@ export interface ExportFolderOptions {
   /** Bake terrain lightmaps + write Lights.json (default true). Off ships no lighting, so an ISO repack keeps
    *  the target level's original lights verbatim. */
   lighting?: boolean;
+  /** Direct disc play can preserve the preview's lighting without staging a foreign lightmap bank. */
+  sourceLightmaps?: import('../lighting/lightmap').LightmapSet;
+  /** Imported cutout terrain rendered by the native prop pass during direct play. */
+  sourceCutouts?: ReadonlyMap<string, import('../reference/terrain').RawPatch[]>;
   /** Add seeded lateral variation to the six gate-anchored race routes (default false). */
   aiPaths?: boolean;
   /** In-memory Xbox conversion needs local packed meshes only. Standard exports keep all OBJ files. */
@@ -211,7 +216,7 @@ export async function buildExportFolder(
     pp => pp.groupDefinition ?? defIdx.get(`${pp.level}:${pp.group}`) ?? null,
   );
   const lights = [...signLights, ...freeLights, ...groupLights];
-  if (revisionSlot && !sunChanged && lights.length === 0) opts = { ...opts, lighting: false };
+  if (revisionSlot && !sunChanged && lights.length === 0 && !opts?.sourceLightmaps) opts = { ...opts, lighting: false };
 
   // The imported catalogue is read at most once per export, and only when the document actually places an
   // imported model, so an ordinary map never opens the Custom catalogue at all.
@@ -358,6 +363,7 @@ export async function buildExportFolder(
   const blockers = opts?.lighting === false ? [] : placedPropOccluders(shadowProps, shadowGeometry, maskOf);
   const files = buildLevelFiles(exportDoc, lights, {
     lighting: opts?.lighting,
+    sourceLightmaps: opts?.sourceLightmaps,
     aiPaths: opts?.aiPaths,
     propBaseOffset: placedBaseOffset,
     propLightPoint: localLightPoint,
@@ -976,6 +982,7 @@ export async function buildExportFolder(
       );
     }
   }
+  if (opts?.sourceCutouts) propGroups.push(...bakeTerrainCutouts(opts.sourceCutouts, combiner));
   // the gem tier crystals as their own GemModels.obj — separate from Props.obj so they DON'T merge into the
   // static props node; snowknife bakes them into per-tier gems.glb nodes the importer instantiates per gem
   if (doc.gems?.length && nativeArt) {

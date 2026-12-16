@@ -103,7 +103,7 @@ export async function preparePublicPlayer(
   const local = await localMapData(availableCourses, aliases, cached);
   const serverReference = course.kind === 'reference' && !course.retailData;
   const projectId = course.kind === 'project' && !bundle ? course.id : null;
-  const mapAssets = import.meta.env?.OPENTRICKY_WEB && course.kind === 'project'
+  const mapAssets = import.meta.env?.OPENTRICKY_WEB && !serverReference
     ? { projectId, importedProps: null as PropsPayload | null }
     : undefined;
   installLocalAssetApi(local, availableCourses, !!course.private || serverReference, mapAssets);
@@ -180,6 +180,9 @@ export async function preparePublicPlayer(
   viewport.setRideSnow(0.25);
   const target = course.kind === 'reference' ? 'reference' : 'authored';
   let localSky: Awaited<ReturnType<typeof installLocalSky>>;
+  let hasRaceLine = false;
+  let circuit: V3[] | undefined;
+  let downhill: { start: V3[]; patchCount: number } | undefined;
   if (course.kind === 'reference') {
     applyViewportSun(viewport, DEFAULT_SUN);
     const level = course.id;
@@ -204,6 +207,12 @@ export async function preparePublicPlayer(
       );
       viewport.setReference(mesh, level);
       if (mesh.lightColor) viewport.setReferenceLighting(mesh.lightColor);
+      hasRaceLine = !!path && path.points.length >= 2;
+      if (level.startsWith('SLEDSTORM_')) circuit = path?.points;
+      if (!hasRaceLine && /^(AVALANCHE_|MADTRIX_)/i.test(level)) {
+        const start = aiPaths?.find(p => p.start && p.points.length >= 2)?.points;
+        if (start) downhill = { start, patchCount: patches.patches.filter(p => p.Visable !== false).length };
+      }
       viewport.setReferenceCourse(path?.points ?? null, path);
       viewport.setReferenceSplines(splines);
       viewport.setReferenceAiPaths(aiPaths);
@@ -391,15 +400,20 @@ export async function preparePublicPlayer(
   });
   return {
     play: () => play.startPlay(),
-    openTricky: () => {
+    openTricky: async () => {
+      if (course.kind === 'reference' && !hasRaceLine && !downhill)
+        throw new Error('This map has no racing line. Use Revise to add a course before racing it in OpenTricky.');
       const sources = course.private ? [] : [
         ...requiredIsoState(course.isoCourses, cached),
         ...requiredSourceMapState(course, cached),
       ];
+      const reference = course.kind === 'reference' && course.retailData && local.hasLevel(course.id)
+        ? { id: course.id, name: course.name, source: local.source, downhill, circuit }
+        : undefined;
       return play.openTricky({
         missingSources: sources.filter(source => !source.loaded).map(source => source.name),
         assetsUrl: isoManagementUrl(course),
-      });
+      }, reference);
     },
     vr: () => play.startVr(),
     stop: () => {

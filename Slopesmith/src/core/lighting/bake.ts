@@ -1,5 +1,5 @@
 import { buildReferenceMesh, type RawPatch } from '../reference/terrain';
-import { computeModelColored } from './lightmap';
+import { computeModelColored, type LightmapSet } from './lightmap';
 import { bakeSunShadow, bakeAO } from './occlusion';
 import { lightingGeometry, type LightingOccluder } from './occluders';
 import { groundLightSampler } from './ground-light';
@@ -183,8 +183,12 @@ export function bakeLightmaps(
   rig?: LightRig,
   probes?: readonly V3[],
   occluders?: readonly LightingOccluder[],
+  sourceLightmaps?: LightmapSet,
 ): BakedLightmaps {
-  const mesh = buildReferenceMesh(patches, undefined, RES); // editor-space positions + analytic normals + tile UVs at the 8x8 lightmap tessellation
+  const mesh = buildReferenceMesh(patches, sourceLightmaps, RES); // editor-space positions + analytic normals + tile UVs at the 8x8 lightmap tessellation
+  // Only an unedited disc conversion opts into sampling the original lighting.
+  // Authored revisions always use the current sun, props and occlusion.
+  const sourceColor = sourceLightmaps && mesh.lightColor;
   const blockers = lightingGeometry(mesh, occluders);
   const e = (sun.el * Math.PI) / 180,
     a = (sun.az * Math.PI) / 180;
@@ -212,9 +216,11 @@ export function bakeLightmaps(
     });
   }
   const shadow =
-    sun.shadow > 0 ? bakeSunShadow(blockers.positions, blockers.indices, dir, 1536, qPos, blockers.cutouts) : undefined;
+    !sourceColor && sun.shadow > 0
+      ? bakeSunShadow(blockers.positions, blockers.indices, dir, 1536, qPos, blockers.cutouts)
+      : undefined;
   const ao =
-    sun.ao > 0
+    !sourceColor && sun.ao > 0
       ? bakeAO(
           blockers.positions,
           blockers.indices,
@@ -246,30 +252,32 @@ export function bakeLightmaps(
   // white (A_S 255 = full-bright texture) — so reqSun ≈ ceiling is expected, not an error. Only warn when it
   // OVERSHOOTS the ceiling by a real margin (a stale/un-exposed HDR sun, e.g. a raw 2.47 with bakeExposure 1),
   // which means the bake-exposure wasn't applied and the bake would be a flat white-out.
-  if (reqSun > BAKE_CEIL + 0.1) {
+  if (!sourceColor && reqSun > BAKE_CEIL + 0.1) {
     console.warn(
       `light-bake: HDR sun ${sun.sun.toFixed(2)} x bakeExposure ${(sun.bakeExposure ?? 1).toFixed(2)} = ${reqSun.toFixed(2)} exceeds the LDR ceiling ${BAKE_CEIL} — clamping (the bake-exposure wasn't applied; re-run 'use for my map').`,
     );
   }
   const reqAmbient = sun.bakeAmbient ?? sun.ambient;
-  if (reqAmbient > BAKE_CEIL)
+  if (!sourceColor && reqAmbient > BAKE_CEIL)
     console.warn(
       `light-bake: bake ambient ${reqAmbient.toFixed(2)} exceeds ${BAKE_CEIL} — clamping to avoid washing out shadows.`,
     );
-  const colored = computeModelColored(
-    mesh.normals,
-    dir,
-    {
-      ambient: effectiveBakeAmbient(sun),
-      sun: effSun,
-      shadow: sun.shadow,
-      ao: sun.ao,
-      sunTint: hex2rgb(sun.sunTint),
-      skyTint: hex2rgb(sun.skyTint),
-    },
-    shadow,
-    ao,
-  ); // per-vertex RGB = the sun/sky-tinted colour Unity should reproduce (=> encoded into C_S)
+  const colored =
+    sourceColor ??
+    computeModelColored(
+      mesh.normals,
+      dir,
+      {
+        ambient: effectiveBakeAmbient(sun),
+        sun: effSun,
+        shadow: sun.shadow,
+        ao: sun.ao,
+        sunTint: hex2rgb(sun.sunTint),
+        skyTint: hex2rgb(sun.skyTint),
+      },
+      shadow,
+      ao,
+    ); // per-vertex RGB = the sun/sky-tinted colour Unity should reproduce (=> encoded into C_S)
   // A prop's sun key follows the baked sun/sky field. It receives local light separately at its own position.
   const probeLight = new Float32Array(probeCount);
   probeLight.fill(1);

@@ -400,12 +400,17 @@ export function extractMainCourse(file: CoursePathFile, gapM = 200): V3[] | null
     .sort((a, b) => b.dtf - a.dtf); // highest DTF (the top of the run) first
   if (race.length) return chainSegments(race, 0, gapM, true);
 
-  // no race lines: chain the respawnable AI paths spatially, seeded from the highest start point
+  return extractAiCourse(file, gapM);
+}
+
+/** Chain respawnable segments from a known gate, or the highest start when no gate is available. */
+export function extractAiCourse(file: CoursePathFile, gapM: number, gate?: V3): V3[] | null {
   const ai = (file.AIPaths ?? [])
     .filter(a => a.Respawnable)
     .map(a => ({ pts: reconstructPathLine(a), dtf: 0 }))
     .filter(s => s.pts.length >= 2)
-    .sort((a, b) => b.pts[0][1] - a.pts[0][1]); // topmost start first
+    .sort((a, b) => (gate ? dist3(gate, a.pts[0]) - dist3(gate, b.pts[0]) : b.pts[0][1] - a.pts[0][1]));
+  if (gate && ai.length && dist3(ai[0].pts[0], gate) > gapM) return null;
   return ai.length ? chainSegments(ai, 0, gapM, false) : null;
 }
 

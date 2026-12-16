@@ -2,12 +2,18 @@
 
 ## Play in the browser
 
-On a build with the web player enabled, open an authored map in either place.
+On a build with the web player enabled, use either entry point.
 
 - On `/play/<map>`, use the arrow beside **Play** and choose **Play in OpenTricky**. The main **Play** button starts the Slopesmith ride. Published maps and maps saved on this device work without signing in. Private maps keep their existing access rules.
 - In the editor, choose **Test (7) → Play in OpenTricky**.
 
-Raw reference courses need an authored revision before they can be exported to OpenTricky. If the dialog lists missing map assets, use **Load map assets** to import the required courses from your own source disc and return to the map. For example, SSX-Mas uses Elysium Alps from the PS2 disc. These assets are separate from the Xbox disc used to run the game. If a revision uses a server-only repaint on a retail prop, the preview and race can use the matching original disc texture when the placement and material slots still agree.
+On **Library**, load a reference course from your own disc, open it and use the same **Play** arrow. Slopesmith converts the local map in memory when you start. No sign-in or saved revision is needed. You still need the USA Xbox Tricky disc below to run the game.
+
+- A matching Tricky course uses the Xbox venue's scenery and race paths. Other imports such as On Tour bring the course geometry, scenery and lighting into Tricky. Where available, the imported race line supplies the route.
+- On **1080° Avalanche** and **Jonny Moseley Mad Trix** maps with a start gate but no race line, Slopesmith estimates a downhill route. Large courses can exceed the game's memory, so **Downhill section** offers overlapping runs. Antarctica has three. A practice marker selects the section nearest to it. Other maps without a usable start or route need a course created in **Revise**.
+- The game uses Tricky physics and rules. Generated routes, opponent lines and respawns are approximate. On courses designed for vehicles, such as Sled Storm's Cedar Canyon, a snowboarder can lose speed on long climbs. Choose **Downhill sprint** for a shorter run that follows the existing track, sometimes in reverse. **Original circuit** and custom starts use the original route. Game-specific events and animations may differ. Where the disc supplies a complete song, the player can loop it. Adaptive tracks and split recordings fall back to Xbox music.
+
+If the dialog lists missing map assets, use **Load map assets** to import the required courses from your own source disc and return to the map. For example, SSX-Mas uses Elysium Alps from the PS2 disc. These assets are separate from the Xbox disc used to run the game. If a revision uses a server-only repaint on a retail prop, the preview and race can use the matching original disc texture when the placement and material slots still agree.
 
 Choose your own **SSX Tricky (USA) Xbox** ISO or XISO, then **Start race**. Use a recent 64-bit desktop Chromium browser with hardware acceleration. Select the disc again after reloading the tab. The game reads assets from it throughout the session.
 
@@ -31,7 +37,7 @@ The first run verifies the disc, translates its executable, and compiles and lin
 | Pause | Enter |
 | Return to the map or editor | Esc, **Exit to map** or **Exit to editor** |
 
-A standard browser gamepad also works through the Xbox pad adapter. The game uses OpenTricky's default four-shoulder layout. If the map has a decodable custom race track, it loops separately from the game effects. Otherwise the game retains the disc soundtrack. The custom track uses the authored loop points. Adaptive track changes are outside this browser target.
+A standard browser gamepad also works through the Xbox pad adapter. The game uses OpenTricky's default four-shoulder layout. If the map has a decodable custom race track, it loops separately from the game effects. For a converted course from another title, the player can also loop the first complete single-file song in the local playlist. Otherwise the game retains the disc soundtrack. The custom track uses the authored loop points. Adaptive track changes are outside this browser target.
 
 When playing a revision, the converter uses lighting from matching source placements to calculate the ambient baseline. It can restore static, single-object remodels with an extra named texture page and matching material slots, including their collision meshes. If the source course is unavailable, original Xbox props keep the disc lighting. The browser assigns local lights against the final prop bounds. Some desktop exports select them on the simplified models before expanding the boxes for HD geometry.
 
@@ -81,6 +87,14 @@ node tools/opentricky/web/smoke.mjs "http://localhost:5179/editor/MY_LEVEL?proje
 ```
 
 After the race closes, the test pipes compact course data and HD hashes to the local Python checker. It checks geometry, texture mip chains, terrain, prop positions, race lists, splines, audio assignments, lights, flipbooks and each placement's collision and directly attached effects. It resolves record indices and treats both signs of floating-point zero as equal in HD vertex data. It reports differences in prop brightness and local light assignments separately. It does not compare rendered frames, baked lightmap pixels, or every nested script. No ISO or linked game is sent to the checker.
+
+For signed-out reference play, start the enabled site on loopback. Run the following from `Slopesmith`, replacing the paths and port with your own. Supply one or more `COURSE_ID=disc-file` pairs. The test uses a fresh browser profile, imports each course from **Library**, starts every offered section, checks live frames and returns to ordinary **Play**. It blocks external HTTP requests, project API calls and a prebuilt game download. Set `OPENTRICKY_SCREENSHOTS` to a local directory to keep race captures. Test a complete descent separately.
+
+```powershell
+node tools/opentricky/web/smoke-references.mjs http://localhost:5181 "C:/discs/tricky.xiso.iso" "SSXOT_WR2_NIGHT=C:/discs/tour.iso" "SSX_SNOW=C:/discs/ssx.bin"
+```
+
+The other tested course IDs are `SSX3_ARA1`, `AVALANCHE_CRS01_00`, `MADTRIX_AN_ANTARTICA` and `SLEDSTORM_TRACK01`.
 
 ### Private static build
 

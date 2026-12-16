@@ -3,7 +3,16 @@ import { CourseCache, CourseInputs, fingerprint, type CourseKey, type PreparedCo
 import { assetWorkspaceGeneration } from '../net/workspace';
 import { displaySettings } from './open-tricky-display';
 import { practiceStart } from './open-tricky-start';
-import { referenceFiles } from './open-tricky-reference';
+import { circuitDescent, downhillSections } from './open-tricky-route';
+import { readNativeSky } from '../../shared/map-sky';
+import { discSkyFiles } from './open-tricky-sky';
+import {
+  discRaceDocument,
+  discRaceLightmaps,
+  discRaceMusic,
+  referenceFiles,
+  type DiscReference,
+} from './open-tricky-reference';
 import type { V3 } from '../../core/doc/types';
 import type { EditDoc } from '../../core/doc/doc-edit';
 import type { ExportFile } from '../../core/export/files';
@@ -62,13 +71,19 @@ export interface PlayMap {
   assetsUrl: string;
 }
 
-export function playInOpenTricky(doc: EditDoc, setPlayback: (active: boolean) => void, marker?: V3, map?: PlayMap) {
+export function playInOpenTricky(
+  source: EditDoc | DiscReference,
+  setPlayback: (active: boolean) => void,
+  marker?: V3,
+  map?: PlayMap,
+) {
   if (document.querySelector('.sp-ot')) return;
   const dialog = element('dialog', 'sp-modal sp-export-modal sp-ot');
   dialog.setAttribute('aria-label', 'Play in OpenTricky');
   const header = element('div', 'sp-ot-head');
   const title = element('h3', '', 'Play in OpenTricky');
-  const courseTitle = doc.title?.trim() || doc.name;
+  const doc = 'quads' in source ? source : undefined;
+  const courseTitle = doc?.title?.trim() || source.name;
   const course = element('span', 'sp-ot-course', courseTitle);
   header.append(title, course);
   const setup = element('div', 'sp-ot-setup');
@@ -80,6 +95,23 @@ export function playInOpenTricky(doc: EditDoc, setPlayback: (active: boolean) =>
       : 'Start a single-player race on this mountain with HD scenery. Your Xbox ISO stays in this tab. Large courses can take a few minutes to prepare.',
   );
   setup.append(info);
+  const downhill = 'downhill' in source && source.downhill;
+  const sprint = 'circuit' in source && source.circuit ? circuitDescent(source.circuit) : undefined;
+  const sections = downhill ? downhillSections(downhill.patchCount) : 1;
+  if (!doc)
+    setup.append(
+      element(
+        'p',
+        'sp-ot-info',
+        sprint
+          ? 'This circuit has steep climbs. The sprint follows a downhill stretch of the track. A custom start uses the original route.'
+          : sections > 1
+            ? 'This map is too large for one race. Choose a section of the temporary downhill route. A custom start selects its section automatically.'
+            : downhill
+              ? 'This map has a start gate but no race line. OpenTricky will use a temporary downhill route. No project is created.'
+              : 'Your map is already loaded. Choose the Xbox disc to run it with Tricky rules. No project is created.',
+      ),
+    );
   if (map?.missingSources.length) {
     const missing = element('p', 'sp-ot-missing');
     const link = element('a', '', 'Load map assets');
@@ -148,7 +180,28 @@ export function playInOpenTricky(doc: EditDoc, setPlayback: (active: boolean) =>
   practiceLabel.hidden = !marker;
   practiceLabel.append(practice, 'Practice from custom start');
   practiceLabel.title = 'Move the starting grid to the selected point for this run. The saved course stays unchanged.';
-  setup.append(label, display.root, practiceLabel, saved);
+  setup.append(label);
+  const section = element('select');
+  if (sprint || sections > 1) {
+    const field = element('label', 'sp-ot-field', sprint ? 'Course route' : 'Downhill section');
+    if (sprint) {
+      section.append(
+        element('option', '', sprint.reverse ? 'Downhill sprint (reverse)' : 'Downhill sprint'),
+        element('option', '', 'Original circuit'),
+      );
+    } else {
+      for (let i = 0; i < sections; i++) {
+        const where = i === 0 ? ' (top)' : i === sections - 1 ? ' (bottom)' : '';
+        section.append(element('option', '', `${i + 1} of ${sections}${where}`));
+      }
+    }
+    practice.addEventListener('change', () => {
+      section.disabled = practice.checked;
+    });
+    field.append(section);
+    setup.append(field);
+  }
+  setup.append(display.root, practiceLabel, saved);
   const stat = element('div', 'sp-ot-progress');
   stat.setAttribute('role', 'status');
   const phase = element('div', 'sp-ot-phase');
@@ -417,11 +470,24 @@ export function playInOpenTricky(doc: EditDoc, setPlayback: (active: boolean) =>
 
   async function exportCourse(signal: AbortSignal, version?: string) {
     if (!disc) throw new Error('Choose your Xbox disc first.');
-    const snapshot = structuredClone(doc);
-    const projectId = clientProjectId();
+    if (!doc) report('Reading the imported course on this device');
     const startAt = marker && practice.checked ? structuredClone(marker) : undefined;
+    const {
+      doc: snapshot,
+      patches,
+      cutouts,
+      read,
+    } = 'quads' in source
+      ? { doc: structuredClone(source), patches: undefined, cutouts: undefined, read: undefined }
+      : await discRaceDocument(
+          source,
+          signal,
+          startAt ?? Math.max(0, section.selectedIndex),
+          !startAt && section.selectedIndex === 0 ? sprint?.points : undefined,
+        );
+    const projectId = doc ? clientProjectId() : undefined;
     const scope = version && JSON.stringify([version, assetWorkspaceGeneration(), projectId]);
-    const key = scope && (await fingerprint([scope, startAt, snapshot]));
+    const key = scope && (await fingerprint([scope, startAt, snapshot, cutouts && [...cutouts]]));
     const grids = courses.grids(disc, scope);
     signal.throwIfAborted();
     const previous = await courses.lookup(disc, key, signal);
@@ -446,8 +512,22 @@ export function playInOpenTricky(doc: EditDoc, setPlayback: (active: boolean) =>
       existingFile: async () => false,
       observe: key ? sources.observe : undefined,
     });
+    if (!('quads' in source) && snapshot.skybox && !snapshot.referenceRevision?.slot) {
+      // Imported skies can use a different scale, layering and draw order.
+      // Include the full source payload in the same checks as the terrain.
+      const readSky = () => readNativeSky(source.source, source.id);
+      provider.skybox = async () => {
+        const sky = await (key ? sources.observe(readSky) : readSky());
+        if (!sky) throw new Error('Missing imported sky.');
+        return { files: await discSkyFiles(sky, signal), log: [] };
+      };
+    }
+    const localFile = read && ((path: string) => (key ? sources.observe(() => read(path)) : read(path)));
+    const sourceLightmaps = patches && localFile ? await discRaceLightmaps(patches, localFile, signal) : undefined;
     const folder = await buildExportFolder(snapshot, provider, {
       projectId,
+      sourceLightmaps,
+      sourceCutouts: cutouts,
       lighting: true,
       aiPaths: true,
       packedMeshes: true,
@@ -460,9 +540,14 @@ export function playInOpenTricky(doc: EditDoc, setPlayback: (active: boolean) =>
     if (signal.aborted) return;
     const errors = folder.log.filter(s => s.startsWith('ERROR:'));
     if (errors.length) throw new Error(errors.join('\n'));
-    const wav = folder.files.find(f => f.path === 'Music/track.wav');
-    if (wav) {
-      track = new Blob([wav.bytes as Uint8Array<ArrayBuffer>]);
+    const audioBytes =
+      folder.files.find(f => f.path === 'Music/track.wav')?.bytes ??
+      (localFile && context && !snapshot.referenceRevision?.slot
+        ? await discRaceMusic(localFile, signal).catch(() => undefined)
+        : undefined);
+    signal.throwIfAborted();
+    if (audioBytes) {
+      track = new Blob([audioBytes as Uint8Array<ArrayBuffer>]);
       const decoded = await decodeMusic(track);
       if (signal.aborted) return;
       music = decoded;
@@ -514,7 +599,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback: (active: boolean) =>
     const track = context.createBufferSource();
     track.buffer = buffer;
     track.loop = true;
-    const loop = normalizeRaceMusicArrangement(doc.raceMusicArrangement);
+    const loop = normalizeRaceMusicArrangement(doc?.raceMusicArrangement);
     track.loopStart = Math.min(loop.loopStartSeconds, Math.max(0, buffer.duration - 0.01));
     track.loopEnd = Math.min(loop.loopEndSeconds || buffer.duration, buffer.duration);
     if (track.loopEnd <= track.loopStart) track.loopEnd = buffer.duration;
@@ -526,7 +611,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback: (active: boolean) =>
   function start(restarting = false) {
     if (!disc || (restarting && !prepared)) return;
     if (restarting) stop(true);
-    if (!doc.quads.length) {
+    if (doc && !doc.quads.length) {
       fail(map ? 'This map has no terrain to race on.' : 'Add terrain before starting a race.');
       return;
     }

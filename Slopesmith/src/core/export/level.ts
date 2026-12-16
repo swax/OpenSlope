@@ -120,6 +120,8 @@ export interface LevelFileOpts {
    *  viewport's sun preview toggle: off ships no lighting, so an ISO repack keeps the target level's
    *  original lights + _L.ssh verbatim. */
   lighting?: boolean;
+  /** Unedited source lighting to resample into native tiles during direct reference play. */
+  sourceLightmaps?: import('../lighting/lightmap').LightmapSet;
   /** Add seeded lateral variation to the six gate-anchored race routes (default false). Race mode always
    *  requires exactly six AIP `StartPosList` entries, so off ships six non-wandering center routes. */
   aiPaths?: boolean;
@@ -747,6 +749,7 @@ export function buildMountainLevel(doc: QuadMeshDoc, signLights: PlacedLight[] =
       rig,
       litProps.map(standsAt),
       opts?.propOccluders,
+      opts?.sourceLightmaps,
     );
     const signTargets = new Map<string, V3>();
     for (const light of signLights) {

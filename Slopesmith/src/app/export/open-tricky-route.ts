@@ -1,0 +1,281 @@
+import type { V3 } from '../../core/doc/types';
+import { patchPoint } from '../../core/math/bezier';
+import { add, len, mul, norm, sub } from '../../core/math/vec';
+import { chamfer, rasterize } from '../../core/mesh/retopology/contour-raster';
+import { editorFromRaw, type RawPatch } from '../../core/reference/terrain';
+
+interface RouteNode {
+  cell: number;
+  y: number;
+  price: number;
+  parent?: RouteNode;
+  obstacle: number;
+}
+
+/** Mad Trix and Avalanche supply a supported start and heading, without a
+ * race line. Find a downhill practice route on the snow for this run only.
+ * Never bridge disconnected islands or use a prop/sky as the destination. */
+export function downhillRoute(patches: RawPatch[], gate: V3[]): V3[] | null {
+  if (gate.length < 2 || !gate.every(point => point.every(Number.isFinite))) return null;
+  const vertices: V3[] = [],
+    faces: number[][] = [];
+  const start = gate[0];
+  let radius = 0;
+  for (const patch of patches) {
+    // Mad Trix's snow/ice classification leaves ski tracks and exposed rock
+    // in the same hard-surface class as buildings, trees and helicopters.
+    const connector =
+      patch.SurfaceType === 9 && /(?:^|_)(?:ski_path|rock|rck)(?=[_.0-9])/i.test(patch.TexturePath ?? '');
+    if (patch.Visable === false || (patch.SurfaceType !== 1 && patch.SurfaceType !== 5 && !connector)) continue;
+    const cp = patch.Points.map(editorFromRaw);
+    if (cp.length !== 16 || cp.some(p => !p.every(Number.isFinite))) continue;
+    for (const p of cp) radius = Math.max(radius, Math.abs(p[0] - start[0]), Math.abs(p[2] - start[2]));
+    const base = vertices.length;
+    for (let i = 0; i < 3; i++)
+      for (let j = 0; j < 3; j++) {
+        vertices.push(patchPoint(cp, i / 2, j / 2));
+        if (i && j) {
+          const k = base + 3 * i + j;
+          faces.push([k - 4, k - 3, k, k - 1]);
+        }
+      }
+  }
+  if (!faces.length || !radius) return null;
+  // Sample every four metres, more coarsely on large mountains. Keep all
+  // layers at a cell so the ride can pass under bridges and through caves.
+  const cells: RouteNode[][] = [];
+  const field = rasterize({ vertices, faces }, Math.max(4, radius / 900), (cell, y) => {
+    const column = (cells[cell] ??= []);
+    if (!column.some(a => Math.abs(a.y - y) < 0.25)) column.push({ cell, y, price: Infinity, obstacle: 0 });
+  });
+  chamfer(field);
+  const { clearance, width, x0, z0, step } = field;
+  const point = ({ cell, y }: RouteNode): V3 => [x0 + (cell % width) * step, y, z0 + Math.floor(cell / width) * step];
+  const direction = norm(sub(gate[gate.length - 1], start));
+  const ahead = add(start, mul(direction, 8));
+  let first: RouteNode | undefined,
+    nearest = step * 2;
+  for (const column of cells)
+    if (column)
+      for (const node of column) {
+        const d = len(sub(point(node), ahead));
+        if (d < nearest) {
+          nearest = d;
+          first = node;
+        }
+      }
+  if (!first) return null;
+  // An integer-cost search. Hills, steep drops and narrow edges cost
+  // more than a gentle descent through the middle of a wide trail.
+  const queue: RouteNode[][] = [[first]];
+  const neighbors = [-width - 1, -width, -width + 1, -1, 1, width - 1, width, width + 1];
+  // A trail can continue underneath a building. Keep a rider's worth of
+  // clearance from the scenery on this deck, leaving higher bridges alone.
+  const adjacent = [0, ...neighbors];
+  for (const patch of patches) {
+    if (patch.Visable === false || patch.SurfaceType === 1) continue;
+    for (const raw of patch.Points) {
+      const [x, y, z] = editorFromRaw(raw);
+      const col = Math.round((x - x0) / step),
+        row = Math.round((z - z0) / step);
+      if (col < 0 || row < 0 || col >= width || row >= field.depth) continue;
+      const at = row * width + col;
+      for (const offset of adjacent)
+        for (const node of cells[at + offset] ?? []) {
+          if (y - node.y < 0.6 || y - node.y > 5) continue;
+          node.obstacle = Math.max(node.obstacle, offset ? 9 : 90);
+        }
+    }
+  }
+  first.price = 0;
+  let last = first;
+  for (let price = 0; price < queue.length; price++) {
+    for (const i of queue[price] ?? []) {
+      if (i.price !== price) continue;
+      // Require space for the finish gate on a gentle, supported runout.
+      if (
+        i.y < last.y &&
+        clearance[i.cell] >= 2 * step &&
+        neighbors.every(delta => cells[i.cell + delta]?.some(n => Math.abs(n.y - i.y) <= step / 2))
+      )
+        last = i;
+      // A short lip can hide a landing a cell away. Only allow the extra
+      // step across covered ground and prefer continuous snow.
+      const here = point(i);
+      const incoming = i.parent && sub(here, point(i.parent));
+      for (const delta of neighbors)
+        for (let span = 1; span <= 2; span++) {
+          const column = cells[i.cell + delta * span];
+          if (!column) break;
+          const distance = step * span * (Math.abs(delta) === width || Math.abs(delta) === 1 ? 1 : Math.SQRT2);
+          for (const j of column) {
+            const rise = j.y - i.y;
+            if (rise > distance * 0.75 || rise < -distance * 2) continue;
+            // Don't send riders straight back over a lip on the deck below.
+            if (incoming) {
+              const dir = sub(point(j), here);
+              if (incoming[0] * dir[0] + incoming[2] * dir[2] < -1e-3) continue;
+            }
+            const next =
+              price +
+              j.obstacle +
+              (span - 1) * 100 +
+              Math.round(
+                distance * (1 + 12 / clearance[j.cell]) + Math.max(0, rise) * 30 + Math.max(0, -rise - distance) * 4,
+              );
+            if (next >= j.price) continue;
+            j.price = next;
+            j.parent = i;
+            (queue[next] ??= []).push(j);
+          }
+        }
+    }
+  }
+  if (first.y - last.y < 20) return null;
+  const line: V3[] = [];
+  for (let i: RouteNode | undefined = last; i; i = i.parent) line.push(point(i));
+  line.reverse();
+  // Keep a runout after the finish. Average adjacent samples to remove grid
+  // stair-steps before fitting the normal course spline.
+  const route = [start, line[0]];
+  for (let i = 3; i < line.length - 5; i += 3) {
+    route.push(mul(add(add(line[i - 1], line[i + 1]), mul(line[i], 2)), 0.25));
+  }
+  return route.length >= 5 ? route : null;
+}
+
+/** Motorized circuits can open with an uphill launch. Find a sustained
+ * descent on the existing centreline, in either direction. Reject long
+ * jumps, climbs and flat runouts that would leave the rider stranded. */
+export function circuitDescent(points: V3[]) {
+  let best: { points: V3[]; reverse: boolean } | undefined,
+    bestScore = 0;
+  for (const line of [points, [...points].reverse()]) {
+    for (let start = 0; start + 3 < line.length; start++) {
+      let distance = 0,
+        climb = 0;
+      for (let end = start + 1; end < line.length && end - start <= 192; end++) {
+        const [x, y, z] = sub(line[end], line[end - 1]);
+        const step = Math.hypot(x, z);
+        climb += Math.max(0, y);
+        if (step > 130 || Math.abs(y) > 1.6 * step || climb > 5 || (end === start + 1 && y >= -step * 0.08)) break;
+        distance += step;
+        const drop = line[start][1] - line[end][1];
+        if (distance > 100 && drop < distance * 0.07) break;
+        if (distance < 120 || drop < 20 || end - start < 3) continue;
+        const score = drop + distance * 0.15 - 4 * climb;
+        if (score > bestScore) {
+          bestScore = score;
+          best = { points: line.slice(start, end + 1), reverse: line !== points };
+        }
+      }
+    }
+  }
+  return best;
+}
+
+/** Leave space for models, lightmaps and the sky in the game's course
+ * memory. Large terrain-only imports can contain over 19,000 patches. */
+const SECTION_PATCHES = 30 * 256;
+export const downhillSections = (patchCount: number) => Math.max(1, Math.ceil(patchCount / SECTION_PATCHES));
+
+// A uniform split can put the camera inside a building or start riders
+// facing a wall. Look a few knots uphill for a clear approach, retaining
+// overlap with the preceding section. Work relative to the slope, so
+// rising snow behind the grid isn't mistaken for a wall.
+function sectionGrid(patches: RawPatch[], line: V3[], target: number) {
+  const nearby = patches
+    .filter(p => p.Points.some(q => len(sub(editorFromRaw(q), line[target])) < 280))
+    .map(p => p.Points.map(editorFromRaw));
+  let best = target,
+    cost = Infinity;
+  const first = Math.max(Math.ceil(target / 2), target - 12);
+  for (let i = target; i >= first; i--) {
+    const p = line[i];
+    const [dx, dy, dz] = sub(line[i + 1], p);
+    const run = Math.hypot(dx, dz);
+    if (!run) continue;
+    const x = dx / run,
+      z = dz / run,
+      grade = dy / run;
+    let score = target - i + 60 * Math.max(0, Math.abs(grade + 0.3) - 0.22);
+    for (let j = i + 2; j <= Math.min(i + 4, line.length - 1); j++) {
+      const [a, , b] = sub(line[j], p);
+      score += Math.max(0, Math.abs(a * z - b * x) - 4);
+    }
+    for (const points of nearby) {
+      let near = Infinity,
+        far = -Infinity,
+        left = Infinity,
+        right = -Infinity,
+        low = Infinity,
+        high = -Infinity;
+      for (const q of points) {
+        const a = q[0] - p[0],
+          b = q[2] - p[2];
+        const along = a * x + b * z,
+          across = a * z - b * x,
+          height = q[1] - p[1] - grade * along;
+        near = Math.min(near, along);
+        far = Math.max(far, along);
+        left = Math.min(left, across);
+        right = Math.max(right, across);
+        low = Math.min(low, height);
+        high = Math.max(high, height);
+      }
+      if (far < -13 || near > 48 || low > 7 || high < 1.5 || left > 7 || right < -7) continue;
+      score += near < 10 ? 100 : 8;
+    }
+    if (score < cost) {
+      cost = score;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/** Keep the original geometry and lighting around a contiguous stretch of
+ * trail. Neighbouring runs overlap so the finish is on supported snow and
+ * the next start isn't blind. Keep source ordering for repeatable exports. */
+export function downhillSection(patches: RawPatch[], line: V3[], selection: number | V3) {
+  const count = downhillSections(patches.length);
+  if (count === 1) return { patches, points: line };
+  const span = (line.length - 1) / count;
+  let index: number;
+  if (typeof selection === 'number') index = selection;
+  else {
+    let nearest = 0;
+    for (let i = 1; i < line.length; i++)
+      if (len(sub(line[i], selection)) < len(sub(line[nearest], selection))) nearest = i;
+    index = Math.min(count - 1, Math.floor(nearest / span));
+  }
+  if (!Number.isInteger(index) || index < 0 || index >= count || span < 4)
+    throw new Error('No downhill section is available here. Choose a different start.');
+  const target = Math.round(index * span) - 2;
+  const first = index ? sectionGrid(patches, line, target) : 0;
+  const points = line.slice(first, Math.round((index + 1) * span) + 3);
+  const path = typeof selection === 'number' ? points : [selection, ...points];
+  const ranked = patches.map((patch, i) => {
+    // Distance to the patch bounds keeps large ice walls and bridges when
+    // one edge of a patch is much closer to the ride than its centre.
+    const lo = [Infinity, Infinity, Infinity],
+      hi = [-Infinity, -Infinity, -Infinity];
+    for (const raw of patch.Points) {
+      const p = editorFromRaw(raw);
+      for (let k = 0; k < 3; k++) {
+        lo[k] = Math.min(lo[k], p[k]);
+        hi[k] = Math.max(hi[k], p[k]);
+      }
+    }
+    let distance = Infinity;
+    for (const p of path) {
+      let d = 0;
+      for (let k = 0; k < 3; k++) d += Math.max(0, lo[k] - p[k], p[k] - hi[k]) ** 2;
+      distance = Math.min(distance, d);
+    }
+    return { i, distance };
+  });
+  ranked.sort((a, b) => a.distance - b.distance);
+  const keep = new Set(ranked.slice(0, SECTION_PATCHES).map(row => row.i));
+  return { points, patches: patches.filter((_, i) => keep.has(i)) };
+}

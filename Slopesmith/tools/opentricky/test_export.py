@@ -96,6 +96,36 @@ class MapTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             detail.image(page, mipchain(np.full((2, 4, 4),255,"u1"), "opaque"), "opaque")
 
+    def test_distinct_hd_bindings_preserve_compact_pixels(self):
+        block = struct.pack("<HHI", 0xf800, 0x001f, 0xe4e4e4e4)
+        for fmt in (0x60, 0x61):
+            detail = Detail()
+            raw = (block if fmt == 0x60 else bytes(range(8)) + block) * 5
+            tail = b"\xff" * 16
+            data = raw + bytes(-len(raw) % 16) + tail
+            page = dict(w=8, h=8, mips=1, type=fmt, data=data)
+
+            def decode(entry):
+                kind = 1 if entry["type"] == 0x60 else 2
+                off = 32 * kind
+                return [Image.frombytes("RGBA", (n,n), entry["data"][i:], "bcn", (kind,)).tobytes()
+                        for n, i in ((8, 0), (4, off))]
+
+            keys = set()
+            for i in range(6):
+                chain = mipchain(np.full((16,16,4), i, "u1"), "opaque")
+                bound = detail.image(page, chain, "opaque", reencode=True)
+                self.assertEqual(decode(bound), decode(page))
+                self.assertTrue(bound["data"].endswith(tail))
+                self.assertEqual(detail.image(page, chain, "opaque", reencode=True), bound)
+                sig = key(bound["data"][:32 if bound["type"] == 0x60 else 64])
+                keys.add(sig)
+                offset, size = detail.images[sig][-2:]
+                self.assertEqual(detail.payload[offset:offset+size], chain[-1])
+            self.assertEqual(len(keys), 6)
+            self.assertEqual(len(detail.images), 6)
+            self.assertEqual(page["data"], data)
+
     def test_compact_package(self):
         output = self.root/"level.zip"
         (self.root/"Slopesmith.json").write_text(json.dumps(dict(level="Test", title="Test course")))

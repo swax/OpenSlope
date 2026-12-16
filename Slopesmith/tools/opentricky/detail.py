@@ -73,6 +73,42 @@ def native_mips(page):
     return page["w"], page["h"], page["mips"] + 1, pixels
 
 
+def page_encodings(page):
+    """Lossless alternatives when two HD images compress to the same Xbox page.
+
+    OTD1 identifies the page by its top mip bytes. DXT3 always has four colours,
+    so swapping endpoints and exchanging selectors 0/1 and 2/3 changes the key
+    without changing a pixel. Only pay for this on a conflicting binding.
+    """
+    yield page
+    if page["type"] not in (0x60, 0x61):
+        return
+    data = bytearray(page["data"])
+    blocks = (page["w"] // 4) * (page["h"] // 4)
+    if page["type"] == 0x60:
+        # Our opaque DXT1 encoder uses four-colour blocks. Promote every mip
+        # to DXT3 with explicit opaque alpha before reversing any endpoints.
+        count = sum(max(1, page["w"] >> (i + 2)) * max(1, page["h"] >> (i + 2))
+                    for i in range(page["mips"] + 1))
+        promoted = bytearray()
+        for off in range(0, count * 8, 8):
+            a, b, bits = struct.unpack_from("<HHI", data, off)
+            if a < b or (a == b and bits & (bits >> 1) & 0x55555555):
+                return
+            promoted.extend(b"\xff" * 8)
+            promoted.extend(data[off:off+8])
+        # Keep the trailing sky marker, omitting the old DXT1 alignment.
+        promoted.extend(data[(count*8 + 15) & ~15:])
+        data = promoted
+        yield dict(page, type=0x61, data=bytes(data))
+    # Visit 2^n combinations by toggling one block at a time. A map holds at most 4096 images.
+    for i in range(1, 1 << min(12, blocks)):
+        off = ((i & -i).bit_length() - 1) * 16 + 8
+        a, b, bits = struct.unpack_from("<HHI", data, off)
+        struct.pack_into("<HHI", data, off, b, a, bits ^ 0x55555555)
+        yield dict(page, type=0x61, data=bytes(data))
+
+
 class Detail:
     def __init__(self):
         self.meshes = {}
@@ -104,19 +140,21 @@ class Detail:
         self.meshes[strip] = [first, len(strip)//2, self.append(strip), len(v), self.append(v.tobytes()),
                               len(idx), self.append(idx.tobytes()), mid << 16 | FLAGS[mode], sample]
 
-    def image(self, page, chain, mode):
+    def image(self, page, chain, mode, *, reencode=False):
         w, h, levels, pixels = chain
         if max(w, h) > 4096 or levels > 13:
             raise ValueError(f"Texture {w} x {h} exceeds OpenTricky's 4096 px limit")
-        size = page["w"] * page["h"] // (2 if page["type"] == 0x60 else 1)
-        sig = key(page["data"][:size])
-        info = [sig, page["w"], page["h"], w, h, levels, FLAGS[mode]]
-        if sig in self.images:
-            old = self.images[sig]
-            if old[:7] != info or self.payload[old[7]:old[7]+old[8]] != pixels:
-                raise ValueError("Different HD textures match the same compact page")
-            return
-        self.images[sig] = info + [self.append(pixels), len(pixels)]
+        for candidate in page_encodings(page) if reencode else (page,):
+            size = candidate["w"] * candidate["h"] // (2 if candidate["type"] == 0x60 else 1)
+            sig = key(candidate["data"][:size])
+            info = [sig, candidate["w"], candidate["h"], w, h, levels, FLAGS[mode]]
+            old = self.images.get(sig)
+            if old is None:
+                self.images[sig] = info + [self.append(pixels), len(pixels)]
+                return candidate
+            if old[:7] == info and self.payload[old[7]:old[7]+old[8]] == pixels:
+                return candidate
+        raise ValueError("Different HD textures match the same compact page")
 
     def encode(self, big):
         meshes = sorted(self.meshes.values(), key=lambda row: row[:2])
