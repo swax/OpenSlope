@@ -1542,6 +1542,7 @@ const {
     await leaveDeletedMap({ projectId: deleted.id, name: deleted.name });
   },
   currentProject: () => projectSync.current(),
+  saveForExport: projectSync.prepareToLeave,
   listCheckpoints: () => projectSync.checkpoints(),
   readCheckpoint: file => projectSync.readCheckpoint(file),
   exportCheckpoint: file => projectSync.exportCheckpoint(file),

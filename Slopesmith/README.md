@@ -47,6 +47,7 @@ loading your own game images, sharing maps and offline use.
 | Learn the editor | [Getting started](https://slopesmith.net/guides/getting-started/) and [editor tour](https://slopesmith.net/guides/editor-tour/) |
 | Build an original course | [Course authoring](docs/authoring/README.md) |
 | Inspect an imported map | [References and browser play](../Snowknife/docs/browser-play.md) |
+| Export to OpenTricky | [Local map export and optional HD scenery](tools/opentricky/README.md) |
 | Export to Unity or PS2 | [Export preflight](docs/011-export-target.md) and [portable map contract](docs/003-export-contract.md) |
 | Host a private server | [Production deployment](docs/041-production-deployment.md) and [packaged releases](docs/060-packaged-deployment.md) |
 | Develop or automate Slopesmith | [Local development](docs/074-development.md), [API](docs/052-hateoas-api.md) and [source layout](docs/024-source-layout.md) |

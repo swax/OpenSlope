@@ -1,4 +1,5 @@
 import { createServer } from 'vite';
+import { openTrickyPlugin } from '../tools/opentricky/plugin';
 import { adminCodeBanner } from '../src/server/accounts/bootstrap';
 import { parseApiArgs, startApiService } from '../src/server/main';
 import { forgetWorkspaceConfig } from '../src/server/workspace-config';
@@ -44,7 +45,10 @@ process.env.PORT = String(api.port);
 // deterministic after the operating system chooses the initial free port.
 options.port = api.port;
 
-const vite = await createServer(options.host ? { server: { host: options.host } } : {});
+const vite = await createServer({
+  server: options.host ? { host: options.host } : {},
+  plugins: [openTrickyPlugin(api.host)],
+});
 await vite.listen();
 
 console.log('');

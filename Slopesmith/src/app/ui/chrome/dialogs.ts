@@ -14,6 +14,7 @@ import {
 import { buildQuadMesh } from '../../../core/mesh/topology';
 import { exportFolderName } from '../../../core/export/folder';
 import { exportMapFolder, resolveExportTarget } from '../../export/run';
+import { downloadBlob } from '../../export/landing';
 import { createPs2IsoExport } from '../../export/ps2-iso-dialog';
 import { createSnowknifeCommands, snowknifeTarget } from '../../export/commands';
 import { createMountainArchive } from '../../mountain/archive';
@@ -64,6 +65,7 @@ export type DialogDeps = {
   duplicateMountainProject: (name: string) => Promise<{ document: EditDoc; absent: string[] }>;
   renameMountainProject: (name: string) => void;
   deleteMountainProject: (id: string) => Promise<void>;
+  saveForExport: () => Promise<void>;
   currentProject: () => ClientProject | null; // the open project, for the History panel's title + revision
   // History (docs/040) and the conflict resolution (docs/038), driven straight off the project service.
   listCheckpoints: () => Promise<CheckpointListing>;
@@ -1161,7 +1163,13 @@ export function createDialogs(deps: DialogDeps) {
   function exportDialog() {
     const d = getDoc();
     const iso = createPs2IsoExport(getDoc, log);
-    const { host, close } = modal({ onClose: iso.abort });
+    const download = new AbortController();
+    const { host, close } = modal({
+      onClose: () => {
+        iso.abort();
+        download.abort();
+      },
+    });
     host.classList.add('sp-export-modal');
     host.setAttribute('role', 'dialog');
     host.setAttribute('aria-label', 'Export');
@@ -1174,6 +1182,9 @@ export function createDialogs(deps: DialogDeps) {
     const purpose = document.createElement('select');
     purpose.setAttribute('aria-label', 'Export for');
     purpose.add(new Option('Another Slopesmith instance', 'slopesmith'));
+    if (import.meta.env?.LOCAL_OPENTRICKY && !isLocalWorkspace() && currentProject() && isWritable()) {
+      purpose.add(new Option('OpenTricky — custom map + HD detail', 'opentricky'));
+    }
     purpose.add(new Option('Build PS2 ISO', 'ps2-iso'));
     purpose.add(new Option('Snowknife — Custom ISO', 'snowknife-iso'));
     purpose.add(new Option('Snowknife — Mod Manager', 'snowknife-mod-manager'));
@@ -1190,6 +1201,38 @@ export function createDialogs(deps: DialogDeps) {
     const go = document.createElement('button');
     go.className = 'sp-btn accent';
     go.onclick = async () => {
+      if (purpose.value === 'opentricky') {
+        purpose.disabled = go.disabled = true;
+        go.textContent = 'Building map…';
+        description.textContent =
+          'Saving, baking lighting and building both detail levels. This can take several minutes. Closing stops the download.';
+        try {
+          await deps.saveForExport();
+          const project = currentProject();
+          if (!project || getConflict() || getDoc() !== d)
+            throw new Error('Save the current mountain before exporting.');
+          const response = await fetch('/__opentricky/' + project.id + '/' + project.revision, {
+            method: 'POST',
+            headers: { 'x-slopesmith-export': 'opentricky' },
+            signal: download.signal,
+          });
+          if (!response.ok) throw new Error((await response.text()) || 'OpenTricky export failed');
+          if (response.headers.get('content-type') !== 'application/zip')
+            throw new Error('Restart the local development server to enable OpenTricky export.');
+          const blob = await response.blob();
+          if (download.signal.aborted) return;
+          downloadBlob(blob, exportFolderName(d) + '.opentricky.zip');
+          close();
+          toast('Extract the ZIP into OpenTricky’s mods/maps folder, then open R3 on Select Venue.', 'ok', 9000);
+        } catch (e) {
+          if (download.signal.aborted) return;
+          purpose.disabled = false;
+          updatePurpose();
+          description.textContent = 'OpenTricky export failed. See the log for details.';
+          log(e instanceof Error ? e.message : String(e));
+        }
+        return;
+      }
       if (purpose.value === 'ps2-iso') {
         purpose.disabled = true;
         go.disabled = true;
@@ -1226,10 +1269,15 @@ export function createDialogs(deps: DialogDeps) {
       iso.element.hidden = !ps2;
       if (ps2) void iso.loadSaved();
       go.disabled = ps2 && !iso.ready();
+      if (purpose.value === 'opentricky') {
+        description.textContent =
+          'Save and build a playable map with optional HD scenery. Extract into mods/maps and press R3 on Select Venue. Music comes from the selected venue.';
+        go.textContent = 'Download .opentricky.zip';
+        return;
+      }
       go.textContent = ps2 ? 'Build ISO' : snowknife ? 'Download .snowknife.zip' : 'Download .slopesmith.zip';
       if (ps2)
-        description.textContent =
-          `Build a new ISO with this map in the ${d.referenceRevision?.slot ?? 'Garibaldi'} slot. Use your SSX Tricky (USA) PS2 disc image. The build runs on this device.`;
+        description.textContent = `Build a new ISO with this map in the ${d.referenceRevision?.slot ?? 'Garibaldi'} slot. Use your SSX Tricky (USA) PS2 disc image. The build runs on this device.`;
       else
         description.textContent = snowknife
           ? `Downloads ${exportFolderName(d)}.snowknife.zip. Use Snowknife locally to build ${target === 'iso' ? 'a custom PS2 Tricky ISO' : 'a ZIP for SSX Mod Manager'}.`

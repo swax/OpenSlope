@@ -138,6 +138,7 @@ not include them in dist/ or dist-server/:
     npm-development-only: fake-indexeddb — Apache License 2.0
     npm-development-only: globals — MIT License
     npm-development-only: happy-dom — MIT License
+    npm-development-only: meshoptimizer — MIT License
     npm-development-only: playwright-core — Apache License 2.0
     npm-development-only: prettier — MIT License
     npm-development-only: prettier-plugin-java — Apache License 2.0
