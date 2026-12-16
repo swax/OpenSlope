@@ -1,4 +1,7 @@
 import { buildExportFolder, exportFolderName } from '../../core/export/folder';
+import { CourseCache, CourseInputs, fingerprint, type CourseKey, type PreparedCourse } from './open-tricky-cache';
+import { assetWorkspaceGeneration } from '../net/workspace';
+import { displaySettings } from './open-tricky-display';
 import { practiceStart } from './open-tricky-start';
 import { referenceFiles } from './open-tricky-reference';
 import type { V3 } from '../../core/doc/types';
@@ -11,19 +14,25 @@ import { bindXboxPad } from './open-tricky-input';
 import '../styles/open-tricky.css';
 
 const base = '/__opentricky/web/';
+const courses = new CourseCache();
 // A File is a read-only browser reference. Never persist a disc or its pathname.
 let recentDisc: File | undefined;
 const clientBuild = import.meta.env?.OPENTRICKY_SETUP === true;
-let recentWidth = '960';
 
 type Reply =
   | { type: 'disc' | 'cold' }
-  | { type: 'program'; module: WebAssembly.Module; cache: 'hit' | 'built' | 'temporary'; stats?: unknown }
+  | {
+      type: 'program';
+      module: WebAssembly.Module;
+      cache: 'hit' | 'built' | 'temporary';
+      stats?: unknown;
+      courseVersion?: string;
+    }
   | { type: 'race'; courseMusic: boolean }
   | { type: 'audio'; buffer: SharedArrayBuffer; offset: number }
   | { type: 'error' | 'progress'; message: string }
-  | { type: 'course'; archive: Blob; detail: Blob }
-  | { type: 'stats'; fps: number; race: number };
+  | { type: 'course'; archive: Blob; detail: Blob; grids?: Blob }
+  | { type: 'stats'; fps: number; race: number; width?: number; height?: number };
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = '') {
   const node = document.createElement(tag);
@@ -73,6 +82,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
   selected.setAttribute('role', 'status');
   const choose = button('Choose ISO', () => file.click());
   const forget = button('Forget', () => {
+    courses.clear();
     file.value = '';
     disc = recentDisc = undefined;
     update();
@@ -82,12 +92,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
   const picker = element('div', 'sp-ot-picker');
   picker.append(choose, selected, forget);
   label.append(file, picker);
-  const quality = element('select');
-  quality.setAttribute('aria-label', 'Render resolution');
-  quality.append(new Option('640 × 480', '640'), new Option('960 × 720', '960'), new Option('1280 × 960', '1280'));
-  quality.value = recentWidth;
-  const qualityLabel = element('label', 'sp-ot-field', 'Render resolution');
-  qualityLabel.append(quality);
+  const display = displaySettings();
   const saved = element('div', 'sp-ot-picker sp-ot-saved');
   saved.hidden = true;
   const savedText = element('span', 'sp-ot-disc', 'Game build saved in this browser');
@@ -97,6 +102,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     return import(/* @vite-ignore */ path);
   };
   const clear = button('Clear build', () => {
+    courses.clear();
     clear.disabled = true;
     void cache()
       .then(api => api.clearBuild())
@@ -128,7 +134,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
   practiceLabel.hidden = !marker;
   practiceLabel.append(practice, 'Practice from custom start');
   practiceLabel.title = 'Move the starting grid to the Test marker for this run. The saved course stays unchanged.';
-  setup.append(info, label, qualityLabel, practiceLabel, saved);
+  setup.append(info, label, display.root, practiceLabel, saved);
   const stat = element('div', 'sp-ot-progress');
   stat.setAttribute('role', 'status');
   const phase = element('div', 'sp-ot-phase');
@@ -192,9 +198,9 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
   let worker: Worker | undefined;
   let nestedWorkers = false;
   let program: WebAssembly.Module | undefined;
-  // Only keep these immutable Blobs while the race dialog owns the editor.
-  // Closing the dialog drops them, so edits always get a fresh conversion.
-  let prepared: Extract<Reply, { type: 'course' }> | undefined;
+  let prepared: PreparedCourse | undefined;
+  let pending: CourseKey | undefined;
+  let track: Blob | undefined;
   let context: AudioContext | undefined;
   let gain: GainNode | undefined;
   let gameGain: GainNode | undefined;
@@ -209,6 +215,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     go.disabled = !disc;
   };
   file.onchange = () => {
+    courses.clear();
     disc = file.files?.[0];
     if (stat.classList.contains('error')) stat.hidden = true;
     update();
@@ -217,10 +224,13 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     if (!restarting) {
       setPlayback?.(false);
       prepared = undefined;
+      pending = undefined;
+      track = undefined;
       program = undefined;
       music = undefined;
     }
     fps.textContent = '';
+    delete fps.dataset.resolution;
     audio.hidden = restart.hidden = true;
     panel.hidden = true;
     dialog.classList.remove('running');
@@ -262,6 +272,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     dialog.remove();
   }
   function fail(message: string) {
+    courses.clear();
     stop();
     setup.hidden = go.hidden = stat.hidden = false;
     stat.classList.add('error');
@@ -281,7 +292,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
       progress.value = Number(match[1].replaceAll(',', ''));
     } else progress.removeAttribute('value');
   }
-  function launchCourse(prepared: Extract<Reply, { type: 'course' }>, signal: AbortSignal) {
+  function launchCourse(prepared: PreparedCourse, signal: AbortSignal) {
     phase.textContent = 'Starting the game';
     report('Loading the local browser runtime');
     const game = runWorker('play', signal);
@@ -289,8 +300,8 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     canvas.tabIndex = 0;
     canvas.setAttribute('aria-label', 'OpenTricky race');
     panel.replaceChildren(canvas);
-    canvas.width = Number(quality.value);
-    canvas.height = (canvas.width * 3) / 4;
+    const { dynamic, wide } = display.attach(canvas, game, signal);
+    dialog.classList.toggle('sp-ot-wide', wide);
     const surface = canvas.transferControlToOffscreen();
     game.postMessage(
       {
@@ -301,6 +312,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
         archive: prepared.archive,
         detail: prepared.detail,
         canvas: surface,
+        dynamic,
         courseMusic: !!music,
       },
       [surface],
@@ -335,31 +347,22 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
           case 'program':
             program = msg.module;
             console.info('OpenTricky local build', msg.cache, msg.stats ?? '');
-            phase.textContent = 'Preparing the mountain';
-            progress.removeAttribute('value');
-            detail.textContent =
-              msg.cache === 'temporary'
-                ? 'Browser storage unavailable. Using a temporary game build.'
-                : 'Loading the course converter';
-            runWorker('convert', signal).postMessage({ type: 'init', iso: disc });
+            beginCourse(signal, msg.courseVersion);
             break;
           case 'disc':
             recentDisc = disc;
-            if (name === 'setup') break;
-            phase.textContent = 'Preparing the mountain';
-            detail.textContent = 'Baking terrain, lights and prop placements';
-            void exportCourse(signal).catch(e => {
-              if (!signal.aborted) fail(String(e));
-            });
+            if (!clientBuild) beginCourse(signal);
             break;
           case 'course':
-            prepared = msg;
-            launchCourse(msg, signal);
+            prepared = { archive: msg.archive, detail: msg.detail, grids: msg.grids, track };
+            launchCourse(prepared, signal);
             break;
           case 'audio':
             void connectSound(msg, signal);
             break;
           case 'race':
+            if (pending && prepared) courses.remember({ ...pending, course: prepared });
+            pending = undefined;
             clearInterval(interval);
             if (gameGain) {
               gameGain.gain.value = mutedGame ? 0 : 0.7;
@@ -376,6 +379,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
             break;
           case 'stats':
             fps.textContent = msg.fps + ' fps';
+            if (msg.width && msg.height) fps.dataset.resolution = msg.width + ' × ' + msg.height;
             break;
         }
       } catch (e) {
@@ -384,11 +388,52 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     };
     return current;
   }
-  async function exportCourse(signal: AbortSignal) {
-    const gates = marker && practice.checked ? practiceStart(doc, marker) : undefined;
-    const provider = browserExportProvider({ folderName: exportFolderName(doc), existingFile: async () => false });
-    const folder = await buildExportFolder(structuredClone(doc), provider, {
-      projectId: clientProjectId(),
+  function beginCourse(signal: AbortSignal, version?: string) {
+    phase.textContent = 'Preparing the mountain';
+    report('Checking this course for edits');
+    void exportCourse(signal, version).catch(e => {
+      if (!signal.aborted) fail(e instanceof Error ? e.message : String(e));
+    });
+  }
+
+  async function decodeMusic(wav: Blob | undefined) {
+    if (!context || !wav) return null;
+    return context.decodeAudioData(await wav.arrayBuffer()).catch(() => null);
+  }
+
+  async function exportCourse(signal: AbortSignal, version?: string) {
+    if (!disc) throw new Error('Choose your Xbox disc first.');
+    const snapshot = structuredClone(doc);
+    const projectId = clientProjectId();
+    const startAt = marker && practice.checked ? structuredClone(marker) : undefined;
+    const scope = version && JSON.stringify([version, assetWorkspaceGeneration(), projectId]);
+    const key = scope && (await fingerprint([scope, startAt, snapshot]));
+    const grids = courses.grids(disc, scope);
+    signal.throwIfAborted();
+    const previous = await courses.lookup(disc, key, signal);
+    signal.throwIfAborted();
+    if (previous) {
+      const decoded = await decodeMusic(previous.course.track);
+      signal.throwIfAborted();
+      console.info('OpenTricky course reused');
+      music = decoded;
+      prepared = previous.course;
+      pending = previous;
+      launchCourse(prepared, signal);
+      return;
+    }
+
+    const sources = new CourseInputs();
+    if (key && scope) pending = { key, scope, disc, sources };
+    if (clientBuild) runWorker('convert', signal).postMessage({ type: 'init', iso: disc });
+    const gates = startAt ? practiceStart(snapshot, startAt) : undefined;
+    const provider = browserExportProvider({
+      folderName: exportFolderName(snapshot),
+      existingFile: async () => false,
+      observe: key ? sources.observe : undefined,
+    });
+    const folder = await buildExportFolder(snapshot, provider, {
+      projectId,
       lighting: true,
       aiPaths: true,
       packedMeshes: true,
@@ -401,8 +446,9 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     const errors = folder.log.filter(s => s.startsWith('ERROR:'));
     if (errors.length) throw new Error(errors.join('\n'));
     const wav = folder.files.find(f => f.path === 'Music/track.wav');
-    if (wav && context) {
-      const decoded = await context.decodeAudioData(wav.bytes.slice().buffer).catch(() => null);
+    if (wav) {
+      track = new Blob([wav.bytes as Uint8Array<ArrayBuffer>]);
+      const decoded = await decodeMusic(track);
       if (signal.aborted) return;
       music = decoded;
     }
@@ -410,17 +456,17 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     detail.textContent = 'Preparing HD models and textures';
     const files = playFiles(folder.files);
     if (gates) files.push(gates);
-    if (doc.referenceRevision && files.some(f => f.path === 'ReferenceRevision.json')) {
+    if (snapshot.referenceRevision && files.some(f => f.path === 'ReferenceRevision.json')) {
       // Optional for older workspaces and revisions without a local source.
       // Keep the disc's own brightness if that reference is unavailable.
-      const level = doc.referenceRevision.level;
+      const level = snapshot.referenceRevision.level;
       const source = await provider.referenceProps(level).catch(() => null);
       if (signal.aborted) return;
       if (source) files.push(...(await referenceFiles(source, name => provider.referenceTexture(level, name))));
       if (signal.aborted) return;
     }
     worker?.postMessage(
-      { type: 'build', files },
+      { type: 'build', files, grids },
       files.map(f => f.bytes.buffer as ArrayBuffer),
     );
   }
@@ -479,7 +525,6 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
       fail('This browser cannot render the game off the main thread. Use a recent desktop browser.');
       return;
     }
-    recentWidth = quality.value;
     session = new AbortController();
     if (!restarting) setPlayback?.(true);
     stat.classList.remove('error');

@@ -17,6 +17,7 @@ import { splitMapSource } from '../../core/reference/map-source';
 import { mapLimit } from '../../shared/map-data';
 import {
   customSkyUrl,
+  customMusicUrl,
   effectSoundUrl,
   environmentSoundUrl,
   customSoundUrl,
@@ -56,25 +57,39 @@ export interface BrowserExportOptions {
   existingFile: (path: string) => Promise<boolean>;
   /** A library-row export reads its own mountain without changing the active editor/player workspace. */
   request?: (url: string) => Promise<Response>;
+  /** A playtest may need to verify the same sources when the author reopens a race. */
+  observe?: <T>(load: () => Promise<T>) => Promise<T>;
+}
+
+// Keep rereads independent of the provider's decoded geometry and material tables.
+// Recompute versioned texture URLs in case a reference catalogue has changed.
+function localReads(observe: NonNullable<BrowserExportOptions['observe']> = load => load()) {
+  return {
+    json: <T>(url: string) => observe(() => defaultFetchJson<T>(url, undefined, true)),
+    bytes: (url: string) => observe(() => defaultAssetBytes(url)),
+    texture: (level: string, name: string) => observe(() => defaultAssetBytes(textureUrl(level, name))),
+    fog: (level?: string) => observe(() => resolveFogTexture(level)),
+  };
 }
 
 export function browserExportProvider(opts: BrowserExportOptions): ExportProvider & {
   referenceProps(level: string): Promise<PropsPayload>;
 } {
+  const reads = localReads(opts.observe);
   const fetchJson = opts.request
     ? async <T>(url: string): Promise<T> => {
         const response = await opts.request!(url);
         if (!response.ok) throw new Error((await response.text()) || `Could not read ${url}`);
         return response.json() as Promise<T>;
       }
-    : <T>(url: string) => defaultFetchJson<T>(url, undefined, true);
+    : reads.json;
   const assetBytes = opts.request
     ? async (url: string): Promise<Uint8Array> => {
         const response = await opts.request!(url);
         if (!response.ok) throw new Error((await response.text()) || `Could not read ${url}`);
         return new Uint8Array(await response.arrayBuffer());
       }
-    : defaultAssetBytes;
+    : reads.bytes;
   const asset = (path: string, params: Record<string, string | number>, ordinary: () => string) =>
     assetBytes(
       opts.request
@@ -196,11 +211,13 @@ export function browserExportProvider(opts: BrowserExportOptions): ExportProvide
 
     importedProps: () => fetchJson<PropsPayload>('/api/custom-props'),
     nativeArt: () => fetchJson<NativeArt>('/api/props/native-art'),
-    referenceTexture: (level, name) => asset('/api/texture', { level, name }, () => textureUrl(level, name)),
+    referenceTexture: opts.request
+      ? (level, name) => asset('/api/texture', { level, name }, () => textureUrl(level, name))
+      : reads.texture,
     particleTexture: async (name, level) => {
       if (name !== 'fog0.png')
         return asset('/api/particle-texture', { name, level }, () => particleTextureUrl(name, level));
-      const ref = await resolveFogTexture(level, opts.request);
+      const ref = await (opts.request ? resolveFogTexture(level, opts.request) : reads.fog(level));
       const texture = parseTexRef(ref);
       return asset('/api/texture', { level: texture.level, name: texture.name }, () => textureRefUrl(ref));
     },
@@ -224,7 +241,9 @@ export function browserExportProvider(opts: BrowserExportOptions): ExportProvide
         selection,
         arrangement,
         opts.existingFile,
-        opts.request ? name => asset('/api/custom-music-file', { name }, () => '') : undefined,
+        opts.request
+          ? name => asset('/api/custom-music-file', { name }, () => '')
+          : name => reads.bytes(customMusicUrl(name)),
       ),
 
     async discRecipePaths(slot = DISC_SLOT) {

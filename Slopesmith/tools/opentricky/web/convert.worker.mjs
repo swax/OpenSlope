@@ -38,7 +38,8 @@ refpack.unpack = lambda buf: browser_io.unpack(buf).to_bytes()
 refpack_c.compress = lambda buf: browser_io.pack(buf).to_bytes()
 import detail
 detail.key = browser_io.key
-import play_export, nc_ltg, world
+import play_export, nc_ltg, world, play_terrain
+world.xb.patch_grids = play_terrain.memoize(world.xb.patch_grids, Path('/work'), browser_io.report)
 nc_ltg._squares = world.light_touches_cell
 import numpy as np
 # Degenerate collision faces are filtered by nc_ssfgen.repair after parsing.
@@ -107,10 +108,15 @@ globalThis.onmessage = async ({ data }) => {
       fs.writeFile('/disc/' + stem + '.big', new Uint8Array(await file.arrayBuffer()), { canOwn: true });
     }
     source.clear();
+    if (data.grids) {
+      fs.writeFile('/work/previous.grids', new Uint8Array(await data.grids.arrayBuffer()), { canOwn: true });
+    }
     py.runPython(code);
+    const path = '/work/current.grids';
+    const grids = fs.analyzePath(path).exists ? new Blob([fs.readFile(path)]) : undefined;
     const archive = asBlob(py.globals.get('archive'));
     const detail = asBlob(py.globals.get('hd'));
-    globalThis.postMessage({ type: 'course', archive, detail, elapsed: performance.now() - start });
+    globalThis.postMessage({ type: 'course', archive, detail, grids, elapsed: performance.now() - start });
   } catch (error) {
     const message = error.message || String(error);
     const trace = message.includes('Traceback (most recent call last)');

@@ -26,6 +26,7 @@ try {
   const errors = [];
   const requested = [];
   const builds = [];
+  let reused = 0;
   page.on('response', res => {
     if (new URL(res.url()).pathname.startsWith('/__opentricky/web/') && !res.ok()) {
       unexpected.push([res.status(), new URL(res.url()).pathname]);
@@ -47,6 +48,7 @@ try {
   });
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
+    if (message.text() === 'OpenTricky course reused') reused++;
     if (message.text().startsWith('HD:')) console.log(message.text());
     if (message.text().startsWith('OpenTricky local build ')) builds.push(message.text().split(' ')[3]);
   });
@@ -96,19 +98,21 @@ try {
     await running.or(error).waitFor({ timeout });
     if (await error.isVisible()) throw new Error(await error.innerText());
   };
+  if (desktopZip) await observeCourse(page);
   for (const width of ['960', '1280']) {
+    const first = width === '960';
     await play.click();
     assert.ok(await start.isEnabled(), 'The accepted ISO should remain available in this tab');
-    if (width === '1280') {
-      await clear.waitFor({ state: 'visible' });
-      if (desktopZip) await observeCourse(page);
-    }
+    if (!first) await clear.waitFor({ state: 'visible' });
+    await panel.getByRole('button', { name: first ? 'Classic 4:3' : 'Widescreen 16:9' }).click();
     await panel.locator('select').selectOption(width);
     requested.length = 0;
     const began = Date.now();
     await start.click();
     await waitForRace(1500000);
-    const first = width === '960';
+    assert.equal(reused, first ? 0 : 1, 'An unchanged course should survive an aspect ratio change');
+    assert.equal(requested.includes('convert.worker.mjs'), first);
+    assert.equal(requested.includes('converter.zip'), first);
     assert.equal(builds.at(-1), first ? 'built' : 'hit');
     for (const asset of ['clang.wasm.pack', 'lld.wasm.pack', 'host.pack', 'tools.zip']) {
       assert.equal(requested.includes(asset), first, asset);
@@ -120,6 +124,7 @@ try {
     );
     const canvas = running.locator('canvas');
     assert.equal(await canvas.getAttribute('width'), width);
+    assert.equal(await canvas.getAttribute('height'), '720');
     console.log('Race', width, 'started in', Math.round((Date.now() - began) / 1000), 'seconds');
     await page.waitForTimeout(10500);
     await page.keyboard.down('d');
@@ -150,7 +155,9 @@ try {
   assert.ok(await start.isDisabled());
   await page.keyboard.press('Escape');
   await verifyClosed();
-  console.log('PASS: invalid disc, cancellation, cold build, cache hit, restart, local requests and cleanup');
+  console.log(
+    'PASS: invalid disc, cancellation, cold build, cached game and course, 4:3 and 16:9, restart, local requests and cleanup',
+  );
 } finally {
   await browser.close();
 }
