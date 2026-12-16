@@ -231,6 +231,11 @@ export async function showPublicHome(): Promise<void> {
     vr: () => {
       void player?.vr().catch(showPlayerError);
     },
+    openTricky: import.meta.env?.OPENTRICKY_WEB
+      ? () => {
+          void player?.openTricky().catch(showPlayerError);
+        }
+      : undefined,
     inspect: () => {
       if (selected) location.href = courseEditorUrl(selected);
     },

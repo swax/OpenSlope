@@ -1,4 +1,3 @@
-import { Vector3 } from 'three';
 import { clientFetch } from '../../net/client';
 import { note, tip } from '../components/gui';
 import { segmented } from '../components/controls';
@@ -321,15 +320,9 @@ export function buildPlayTools(ctx: ToolsContext) {
         .add(
           {
             openTricky: () => {
-              const marker = play.currentPlaySpawn();
-              const start = play.defaultPlaySpawn()?.pos;
-              const custom =
-                marker && (!start || marker.some((x, i) => Math.abs(x - start[i]) > 0.01))
-                  ? viewport.stage.worldRoot.worldToLocal(new Vector3(...marker)).toArray()
-                  : undefined;
-              void import('../../export/open-tricky').then(({ playInOpenTricky }) =>
-                playInOpenTricky(store.mdoc, active => viewport.setExternalPlayback(active), custom),
-              );
+              void play
+                .openTricky()
+                .catch(error => toast(error instanceof Error ? error.message : String(error), 'err'));
             },
           },
           'openTricky',

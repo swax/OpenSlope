@@ -269,7 +269,17 @@ body.public-play.public-iso-page { --lodge-width: 0px; padding-bottom: 0; }
   border: 1px solid #41586a99; border-radius: 12px; background: #0c1720e8; box-shadow: 0 8px 28px #0005;
   backdrop-filter: blur(10px); pointer-events: auto; }
 .public-map-choices button { min-height: 40px; white-space: nowrap; }
-.public-map-choices .library-map-actions { position: relative; }
+.public-play-split { display: flex; }
+.public-play-split:has(.public-play-menu:not([hidden])) > button { border-radius: 7px 0 0 7px; }
+.public-play-menu, .public-map-choices .library-map-actions { position: relative; }
+.public-map-choices .public-play-menu > summary { min-width: 34px; min-height: 40px; padding: 0 8px; border-radius: 0 7px 7px 0;
+  border-color: #efc68d; border-left-color: #ba8848; background: #eebc7b; color: #242321;
+  box-shadow: inset 0 1px #fff4; font-size: 15px; }
+.public-map-choices .public-play-menu > summary:hover, .public-map-choices .public-play-menu[open] > summary { background: #f6ca92; }
+.public-play-menu[open] > summary span { transform: rotate(180deg); }
+.public-map-choices .public-play-menu .library-actions-menu-panel { left: 0; right: auto; transform: translateX(-36%); }
+.public-map-choices .public-play-menu button { justify-content: flex-start; border: 0; background: none; }
+.public-map-choices .public-play-menu button:hover:not(:disabled) { background: #304e60; }
 .public-map-choices .library-actions-menu-panel { position: absolute; right: 0; bottom: calc(100% + 4px); }
 .public-map-choices button:focus-visible { outline: 2px solid #f4b65e; outline-offset: 2px; }
 .public-view-controls { grid-area: 1 / 1; justify-self: start; width: 300px; max-width: 100%;

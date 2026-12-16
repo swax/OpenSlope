@@ -97,7 +97,7 @@ interface RawMesh {
  * any polygon is fan-triangulated defensively. OBJ indices are 1-based; negatives are relative to the running
  * count. A face token is `v`, `v/vt`, `v//vn` or `v/vt/vn` — the vt slot may be absent (then tIdx = -1).
  */
-function parseObj(text: string): RawMesh {
+export function parseObj(text: string): RawMesh {
   const v: number[] = [];
   const vt: number[] = [];
   const vn: number[] = [];

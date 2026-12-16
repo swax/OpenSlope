@@ -39,6 +39,16 @@
   margin: 0 0 14px;
   color: #bcd0df;
 }
+.sp-ot-missing {
+  margin: 0 0 14px;
+  max-height: 6em;
+  overflow: auto;
+  color: #ffd79e;
+}
+.sp-ot-missing a {
+  color: #8ed4ff;
+  white-space: nowrap;
+}
 .sp-ot-field {
   display: block;
   font-weight: 600;

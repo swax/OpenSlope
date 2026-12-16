@@ -6,7 +6,15 @@ import { localRevButton, serverRevButton } from './rev-button';
 import { createActionMenu } from './game-actions';
 
 /** Keep launch choices and movement help on the mountain while previewing the map. */
-export function publicMapControls(deps: { play: () => void; vr: () => void; inspect: () => void; course: () => PublicCourse | null; resetStart: () => void; canReviseOnServer: boolean }) {
+export function publicMapControls(deps: {
+  play: () => void;
+  openTricky?: () => void;
+  vr: () => void;
+  inspect: () => void;
+  course: () => PublicCourse | null;
+  resetStart: () => void;
+  canReviseOnServer: boolean;
+}) {
   const el = element('div', 'public-map-overlays'); el.hidden = true;
   let customStart = false, playing = false;
   const legend = element('section', 'public-view-controls');
@@ -41,15 +49,35 @@ export function publicMapControls(deps: { play: () => void; vr: () => void; insp
   inspect.onclick = deps.inspect;
   play.onclick = () => { error.hidden = true; deps.play(); };
   vr.onclick = () => { error.hidden = true; deps.vr(); };
+  // Keep the primary action a single click, including on touch and in builds without the web player.
+  let modes: ReturnType<typeof createActionMenu> | undefined;
+  if (deps.openTricky) {
+    const split = element('div', 'public-play-split');
+    const race = element('button', '', 'Play in OpenTricky');
+    race.type = 'button';
+    race.prepend(publicGlyph('disc'));
+    race.title = 'Single-player race with your SSX Tricky Xbox disc';
+    race.onclick = () => { error.hidden = true; deps.openTricky?.(); };
+    modes = createActionMenu([race], {
+      label: '▾', name: 'More play options', className: 'public-play-menu', iconOnly: true,
+    });
+    split.append(play, modes.el);
+    choices.append(split);
+  } else choices.append(play);
   const serverRev = serverRevButton(deps.course);
   const menu = createActionMenu([localRevButton(deps.course), serverRev], {
     label: '⋯', name: 'Map actions', className: 'library-map-actions', iconOnly: true,
   });
-  choices.append(play, vr, inspect, menu.el); launch.append(reset, choices, error); el.append(legend, launch, rideLegend);
+  choices.append(vr, inspect, menu.el); launch.append(reset, choices, error); el.append(legend, launch, rideLegend);
   return {
     el,
     setMapType(kind: PublicCourseKind) {
       menu.close();
+      modes?.close();
+      if (modes) {
+        modes.el.hidden = kind !== 'project';
+        play.title = modes.el.hidden ? '' : 'Play in Slopesmith';
+      }
       menu.el.hidden = kind !== 'reference';
       serverRev.hidden = !deps.canReviseOnServer || deps.course()?.source === 'iso';
       inspect.replaceChildren(publicGlyph(kind === 'project' ? 'editor' : 'view'),
@@ -57,7 +85,7 @@ export function publicMapControls(deps: { play: () => void; vr: () => void; insp
     },
     setPlaying(active: boolean) {
       playing = active;
-      if (playing) menu.close();
+      if (playing) { menu.close(); modes?.close(); }
       el.hidden = false; choices.hidden = playing; reset.hidden = playing || !customStart;
       legend.hidden = playing; error.hidden = rideLegend.hidden = true;
     },

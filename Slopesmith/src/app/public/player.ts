@@ -27,7 +27,9 @@ import { DEFAULT_CHARACTER_MODEL_ID } from '../../core/characters/builtins';
 import { lightPublicMountain, lightPublicReference } from './lighting';
 import { installLocalSky, installServerSky } from './sky';
 import { cachedIsoCourses } from './iso-cache';
-import { publicMountainDocument, publicPropPayload } from './course-assets';
+import { requiredIsoState, requiredSourceMapState } from './course-list';
+import { isoManagementUrl } from './links';
+import { devicePropTextures, publicMountainDocument, publicPropPayload } from './course-assets';
 import { DEFAULT_SUN, type V3 } from '../../core/doc/types';
 import { applyViewportSun } from '../viewport/sun-lighting';
 import { readLocalProject } from '../state/local-projects';
@@ -100,7 +102,11 @@ export async function preparePublicPlayer(
   const availableLevels = copies.map(map => map.name);
   const local = await localMapData(availableCourses, aliases, cached);
   const serverReference = course.kind === 'reference' && !course.retailData;
-  installLocalAssetApi(local, availableCourses, !!course.private || serverReference);
+  const projectId = course.kind === 'project' && !bundle ? course.id : null;
+  const mapAssets = import.meta.env?.OPENTRICKY_WEB && course.kind === 'project'
+    ? { projectId, importedProps: null as PropsPayload | null }
+    : undefined;
+  installLocalAssetApi(local, availableCourses, !!course.private || serverReference, mapAssets);
   setAssetUrlResolver(path => {
     const resolved = custom?.resolve(path) ?? path;
     if (resolved !== path) return resolved;
@@ -124,7 +130,7 @@ export async function preparePublicPlayer(
       return 'data:image/png;base64,';
     return path;
   });
-  setClientProjectId(course.kind === 'project' && !bundle ? course.id : null);
+  setClientProjectId(projectId);
   const store = createStore({ mdoc: defaultMountain(), currentMode: 'play', storedUi: {} });
   const noop = () => {};
   let updateRideControls = noop;
@@ -255,8 +261,14 @@ export async function preparePublicPlayer(
       const matched = await matchImportedAssets({ document, importedProps });
       document = matched.document.document;
       importedProps = matched.document.importedProps;
+      if (mapAssets && !course.private && importedProps && document.referenceRevision &&
+          local.hasLevel(document.referenceRevision.level)) {
+        importedProps = await devicePropTextures(document, importedProps, local.source);
+      }
       reportImportedAssetReplacements(matched.replacements);
     }
+    // Keep the exact compatible models shown in the preview available for an in-memory race.
+    if (mapAssets) mapAssets.importedProps = importedProps;
     // Decode owned cues while the terrain loads, before the first riding event can fire.
     const courseSounds = Promise.all(
       Object.values(document.boardSound?.clips ?? {})
@@ -379,6 +391,16 @@ export async function preparePublicPlayer(
   });
   return {
     play: () => play.startPlay(),
+    openTricky: () => {
+      const sources = course.private ? [] : [
+        ...requiredIsoState(course.isoCourses, cached),
+        ...requiredSourceMapState(course, cached),
+      ];
+      return play.openTricky({
+        missingSources: sources.filter(source => !source.loaded).map(source => source.name),
+        assetsUrl: isoManagementUrl(course),
+      });
+    },
     vr: () => play.startVr(),
     stop: () => {
       if (viewport.xrPlaying) play.stopVr();

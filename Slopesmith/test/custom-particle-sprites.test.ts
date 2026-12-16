@@ -96,4 +96,17 @@ await assert.rejects(
   /one fog0 slot/,
   'different legacy and asset2 images cannot occupy the same native slot',
 );
-console.log('PASS original particle export bytes, no native fog request, mixed-fog rejection');
+calls.length = 0;
+const inGame = await buildExportFolder(doc, provider, { lighting: false, stageSharedMedia: false });
+assert.equal(calls.length, 0, 'a live Xbox race does not read Unity-only fog and particle sprites');
+assert(!inGame.files.some(file => file.path.startsWith('Textures/Particles/')));
+for (const path of ['ParticleInstances.json', 'ParticleModels.json']) {
+  const original = mixed.files.find(file => file.path === path);
+  assert(original, path);
+  assert.deepEqual(
+    inGame.files.find(file => file.path === path),
+    original,
+    'keep the authored volume data',
+  );
+}
+console.log('PASS original particle export bytes, live race media, no native fog request, mixed-fog rejection');

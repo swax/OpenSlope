@@ -56,7 +56,13 @@ export function playFiles(files: ExportFile[]): ExportFile[] {
     .map(file => ({ path: file.path, bytes: file.bytes.slice() }));
 }
 
-export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) => void, marker?: V3) {
+/** Present on /play. Guest asset links never lead through an editor workspace. */
+export interface PlayMap {
+  missingSources: string[];
+  assetsUrl: string;
+}
+
+export function playInOpenTricky(doc: EditDoc, setPlayback: (active: boolean) => void, marker?: V3, map?: PlayMap) {
   if (document.querySelector('.sp-ot')) return;
   const dialog = element('dialog', 'sp-modal sp-export-modal sp-ot');
   dialog.setAttribute('aria-label', 'Play in OpenTricky');
@@ -73,6 +79,14 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
       ? 'The first run builds OpenTricky from your disc and saves the build in this browser. Allow several minutes. Your ISO stays on this device.'
       : 'Start a single-player race on this mountain with HD scenery. Your Xbox ISO stays in this tab. Large courses can take a few minutes to prepare.',
   );
+  setup.append(info);
+  if (map?.missingSources.length) {
+    const missing = element('p', 'sp-ot-missing');
+    const link = element('a', '', 'Load map assets');
+    link.href = map.assetsUrl;
+    missing.append(`Missing map assets from ${map.missingSources.join(', ')}. `, link);
+    setup.append(missing);
+  }
   const label = element('div', 'sp-ot-field', 'SSX Tricky (USA) · Xbox disc');
   const file = element('input');
   file.type = 'file';
@@ -133,8 +147,8 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
   const practiceLabel = element('label', 'sp-ot-practice');
   practiceLabel.hidden = !marker;
   practiceLabel.append(practice, 'Practice from custom start');
-  practiceLabel.title = 'Move the starting grid to the Test marker for this run. The saved course stays unchanged.';
-  setup.append(info, label, display.root, practiceLabel, saved);
+  practiceLabel.title = 'Move the starting grid to the selected point for this run. The saved course stays unchanged.';
+  setup.append(label, display.root, practiceLabel, saved);
   const stat = element('div', 'sp-ot-progress');
   stat.setAttribute('role', 'status');
   const phase = element('div', 'sp-ot-phase');
@@ -222,7 +236,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
   };
   function stop(restarting = false) {
     if (!restarting) {
-      setPlayback?.(false);
+      setPlayback(false);
       prepared = undefined;
       pending = undefined;
       track = undefined;
@@ -372,7 +386,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
             restart.hidden = false;
             panel.hidden = false;
             stat.hidden = true;
-            quit.textContent = 'Exit to editor';
+            quit.textContent = map ? 'Exit to map' : 'Exit to editor';
             canvas.focus();
             bindXboxPad(values => current.postMessage({ type: 'pad', values }), signal);
             if (msg.courseMusic && music) playMusic(music);
@@ -390,7 +404,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
   }
   function beginCourse(signal: AbortSignal, version?: string) {
     phase.textContent = 'Preparing the mountain';
-    report('Checking this course for edits');
+    report('Checking the course and its assets');
     void exportCourse(signal, version).catch(e => {
       if (!signal.aborted) fail(e instanceof Error ? e.message : String(e));
     });
@@ -437,6 +451,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
       lighting: true,
       aiPaths: true,
       packedMeshes: true,
+      stageSharedMedia: false,
       signal,
       onProgress: message => {
         if (!signal.aborted) report(message);
@@ -512,13 +527,11 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     if (!disc || (restarting && !prepared)) return;
     if (restarting) stop(true);
     if (!doc.quads.length) {
-      fail('Add terrain before starting a race.');
+      fail(map ? 'This map has no terrain to race on.' : 'Add terrain before starting a race.');
       return;
     }
     if (!window.crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') {
-      fail(
-        'OpenTricky needs an isolated browser tab. Restart the local Slopesmith server with the web runtime installed and reload.',
-      );
+      fail('OpenTricky needs a secure, cross-origin isolated page. Open the map directly in a recent desktop browser.');
       return;
     }
     if (typeof HTMLCanvasElement.prototype.transferControlToOffscreen !== 'function') {
@@ -526,7 +539,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
       return;
     }
     session = new AbortController();
-    if (!restarting) setPlayback?.(true);
+    if (!restarting) setPlayback(true);
     stat.classList.remove('error');
     setup.hidden = go.hidden = true;
     stat.hidden = false;

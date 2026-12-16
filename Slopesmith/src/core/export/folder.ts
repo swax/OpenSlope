@@ -93,6 +93,9 @@ export interface ExportFolderOptions {
   aiPaths?: boolean;
   /** In-memory Xbox conversion needs local packed meshes only. Standard exports keep all OBJ files. */
   packedMeshes?: boolean;
+  /** A live game supplies its own environment bank and particle sprites. Keep
+   * the volume data, and only stage standalone media for folder consumers. */
+  stageSharedMedia?: boolean;
   signal?: AbortSignal;
   onProgress?: (message: string) => void;
 }
@@ -1210,7 +1213,8 @@ export async function buildExportFolder(
   // Unity import never needs to know which extracted course happened to donate their identical bytes.
   const environment = environmentDocument(normalizeEnvironmentBed(doc.environmentBed));
   out.push(textFile('Audio/Environment.json', JSON.stringify(environment, null, 2) + '\n'));
-  if (environment.Bed) {
+  const stageSharedMedia = opts?.stageSharedMedia !== false;
+  if (environment.Bed && stageSharedMedia) {
     const bed = environment.Bed;
     try {
       const [full, loop] = await Promise.all([
@@ -1227,13 +1231,14 @@ export async function buildExportFolder(
         `WARN: environment bed ${bed.Bank}/${String(bed.Slot).padStart(3, '0')} declared but its shared bank is unavailable (${e instanceof Error ? e.message : e}) — run snowknife shared or import one retail map`,
       );
     }
-  } else logLines.push('environment bed: disabled in Audio/Environment.json');
+  } else if (!environment.Bed) logLines.push('environment bed: disabled in Audio/Environment.json');
 
   // Standalone fog volumes use the level-independent PARTICLE.SSH art. An ISO already owns that bank; Unity's
   // thin importer resolves the sprite from the staged level folder, so the export includes it. The volumes
   // name the extraction they were copied from, so the staged sprite is the one they were authored against.
-  const particleRefs = authoredParticleTextures(doc.effects);
-  const fogRefs = new Set((doc.particleVolumes ?? []).map(volume => volume.texture ?? ''));
+  const particleRefs = authoredParticleTextures(stageSharedMedia ? doc.effects : undefined);
+  const volumes = stageSharedMedia ? doc.particleVolumes : undefined;
+  const fogRefs = new Set((volumes ?? []).map(volume => volume.texture ?? ''));
   let sharedFog: Uint8Array | undefined;
   if (fogRefs.size > 1) {
     // Old implicit fog and newly pinned copies may name the same image differently. Compare real bytes.
@@ -1241,10 +1246,7 @@ export async function buildExportFolder(
       const source = ref ? parseTexRef(ref) : undefined;
       const bytes = source
         ? await provider.referenceTexture(source.level, source.name)
-        : await provider.particleTexture(
-            'fog0.png',
-            particleDonorLevel(doc.particleVolumes?.filter(volume => !volume.texture)),
-          );
+        : await provider.particleTexture('fog0.png', particleDonorLevel(volumes?.filter(volume => !volume.texture)));
       if (sharedFog && (sharedFog.length !== bytes.length || sharedFog.some((value, index) => value !== bytes[index])))
         throw new Error('Folder export has one fog0 slot; use the same fog sprite for all volumes.');
       sharedFog = bytes;
@@ -1261,11 +1263,11 @@ export async function buildExportFolder(
   if (sharedFog) {
     out.push({ path: 'Textures/Particles/fog0.png', bytes: sharedFog });
     logLines.push('copied the matching fog sprite shared by all volumes to Textures/Particles/fog0.png');
-  } else if (doc.particleVolumes?.length && !particleRefs.fog0) {
+  } else if (volumes?.length && !particleRefs.fog0) {
     try {
       out.push({
         path: 'Textures/Particles/fog0.png',
-        bytes: await provider.particleTexture('fog0.png', particleDonorLevel(doc.particleVolumes)),
+        bytes: await provider.particleTexture('fog0.png', particleDonorLevel(volumes)),
       });
       logLines.push('copied Textures/Particles/fog0.png from the shared particle bank');
     } catch (e) {

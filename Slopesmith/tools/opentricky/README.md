@@ -2,15 +2,22 @@
 
 ## Play in the browser
 
-Open the authored mountain in **Test (7) → Play in OpenTricky**. Choose your own **SSX Tricky (USA) Xbox** ISO or XISO, then **Start race**. Use a recent 64-bit desktop Chromium browser with hardware acceleration. Select the disc again after reloading the tab. The game reads assets from it throughout the session.
+On a build with the web player enabled, open an authored map in either place.
 
-The first run verifies the disc, translates its executable, and compiles and links OpenTricky in local workers. Allow several minutes and several GiB of free memory. The editor downloads the tools on demand. It uses normal project requests for authored assets. The ISO, generated game, course archive and HD detail stay on this device. The desktop game and ZIP export are independent.
+- On `/play/<map>`, use the arrow beside **Play** and choose **Play in OpenTricky**. The main **Play** button starts the Slopesmith ride. Published maps and maps saved on this device work without signing in. Private maps keep their existing access rules.
+- In the editor, choose **Test (7) → Play in OpenTricky**.
+
+Raw reference courses need an authored revision before they can be exported to OpenTricky. If the dialog lists missing map assets, use **Load map assets** to import the required courses from your own source disc and return to the map. For example, SSX-Mas uses Elysium Alps from the PS2 disc. These assets are separate from the Xbox disc used to run the game. If a revision uses a server-only repaint on a retail prop, the preview and race can use the matching original disc texture when the placement and material slots still agree.
+
+Choose your own **SSX Tricky (USA) Xbox** ISO or XISO, then **Start race**. Use a recent 64-bit desktop Chromium browser with hardware acceleration. Select the disc again after reloading the tab. The game reads assets from it throughout the session.
+
+The first run verifies the disc, translates its executable, and compiles and links OpenTricky in local workers. Allow several minutes and several GiB of free memory. The browser downloads the tools on demand. A signed-out player reads the published project’s own assets and the device’s local imports. The ISO, generated game, course archive and HD detail stay on this device. The desktop game and ZIP export are independent.
 
 - **Widescreen 16:9** uses the Xbox widescreen camera and the port's proportional HUD. **Classic 4:3** restores the original view. **Auto** adjusts render resolution to the window and sustained frame rate. Fixed resolutions lock the pixel size. Both modes use HD scenery.
 - **Clear build** removes this origin's saved game build and releases the tab's prepared course. The next launch recompiles. If browser storage is unavailable, you can play with a temporary build.
 - **Forget** releases the selected disc and course. It leaves the compiled game in browser storage.
-- **Restart race** returns to the same start with the current game and map. Exit and reopen to pick up edits. For ten minutes after a successful launch, this tab can reuse one prepared course, including HD assets and music. The editor checks the selected disc, converter, workspace, project, marker, unsaved document and source assets again. A changed course is rebuilt. Edits that leave the full terrain shape and UVs intact can reuse its normals and tangents. Large mountains can still take a minute or more to convert.
-- For practice, use **Test → Position → Set custom start**, click an open stretch of trail, then enable **Practice from custom start** in the OpenTricky dialog. Leave room for six riders and at least five metres before the finish. The grid follows the bank under each rider. On narrow props or complex overlaps, check the countdown for clipping. This adds temporary entry paths for this play session. It preserves the original course, checkpoints and desktop export. Uncheck the option for a race from the gate or use **Reset start** to clear the marker.
+- **Restart race** returns to the same start with the current game and map. Exit and reopen to pick up edits. For ten minutes after a successful launch, this tab can reuse one prepared course, including HD assets and music. Slopesmith checks the selected disc, converter, workspace, project, marker, unsaved document and source assets again. A changed course is rebuilt. Edits that leave the full terrain shape and UVs intact can reuse its normals and tangents. Large mountains can still take a minute or more to convert.
+- For practice, click an open stretch of trail in the map preview or use **Test → Position → Set custom start** in the editor. Then enable **Practice from custom start** in the OpenTricky dialog. Leave room for six riders and at least five metres before the finish. The grid follows the bank under each rider. On narrow props or complex overlaps, check the countdown for clipping. This adds temporary entry paths for this play session. It preserves the original course, checkpoints and desktop export. Uncheck the option for a race from the gate or use **Reset start** to clear the marker.
 
 | Action | Keyboard |
 | --- | --- |
@@ -22,7 +29,7 @@ The first run verifies the disc, translates its executable, and compiles and lin
 | Circle and triangle | C and V |
 | Reset rider on the course | Backspace |
 | Pause | Enter |
-| Return to the editor | Esc or **Exit to editor** |
+| Return to the map or editor | Esc, **Exit to map** or **Exit to editor** |
 
 A standard browser gamepad also works through the Xbox pad adapter. The game uses OpenTricky's default four-shoulder layout. If the map has a decodable custom race track, it loops separately from the game effects. Otherwise the game retains the disc soundtrack. The custom track uses the authored loop points. Adaptive track changes are outside this browser target.
 

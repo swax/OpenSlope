@@ -5,7 +5,8 @@ import { mapSourceId } from '../../core/reference/map-source';
 import { listLevelOrigins } from '../../shared/map-levels';
 import { readAssetVersion } from '../../shared/map-asset-version';
 import type { AssetSelection } from '../../shared/map-asset-manifest';
-import { readMaterialTables, readPhysicsBodySpheres } from '../../shared/map-props';
+import type { PropsPayload } from '../../core/reference/props';
+import { nativeArtSource, readMaterialTables, readPhysicsBodySpheres } from '../../shared/map-props';
 import { readLevelGroups } from '../../shared/map-groups';
 import type { lazyLocalMapData as localMapData } from './lazy-local-map-data';
 import { readParticleTextureReference } from '../../shared/map-particle-texture';
@@ -16,15 +17,46 @@ export function installLocalAssetApi(
   local: Awaited<ReturnType<typeof localMapData>>,
   courses: readonly string[],
   allowServer: boolean,
+  map?: { projectId: string | null; importedProps: PropsPayload | null },
 ): void {
   clearAssetCatalogue();
   const versions = new Map<string, ReturnType<typeof readAssetVersion>>();
   const bank = createLocalAssetBank(local);
   configureWorkspace(
     false,
-    async (url, init) => {
-      const level = url.searchParams.get('level') ?? '';
+    async (input, init) => {
+      const level = input.searchParams.get('level') ?? '';
+      // A published revision may retain the author's server-qualified donor. Only
+      // its matching device copy can supply that bank to a signed-out viewer.
+      const deviceCopy = map && !allowServer && input.searchParams.get('mapSource') === 'server' && local.hasLevel(level);
+      const url = deviceCopy ? new URL(input) : input;
+      if (deviceCopy) url.searchParams.set('mapSource', 'local');
       const source = url.searchParams.get('mapSource');
+      // Playback reads the preview's matched catalogue. A guest has no active editor project.
+      if (map && (!init?.method || init.method === 'GET')) {
+        const path = url.pathname;
+        if (path === '/api/custom-props' && map.importedProps) return Response.json(map.importedProps);
+        if (!allowServer) {
+          // Only the active publication's own files can go to the network. The server
+          // also checks the publication and project on every request. Local bundles use blob URLs.
+          if (map.projectId && url.searchParams.get('project') === map.projectId &&
+              (path === '/api/texture' && level.toLowerCase() === 'custom' ||
+               !level && ['/api/custom-sound', '/api/custom-music-file', '/api/skypano', '/api/skyground'].includes(path)))
+            return null;
+          if (path === '/api/skybox' || path.startsWith('/api/skybox/')) {
+            const { courseSky } = await import('./course-sky');
+            return courseSky(local.source, courses, url);
+          }
+          if (path === '/api/props/native-art') return Response.json(await nativeArtSource(local.source));
+          if (path === '/api/props/materials' && (level.toLowerCase() === 'custom' || (!source && local.hasLevel(level))))
+            return Response.json({ tables: Object.fromEntries(await readMaterialTables(local.source, [level])) });
+          if (path === '/api/sound-banks') {
+            if (!level) return Response.json({ levels: courses });
+            const soundIndex = await local.source.readJsonOr(`${level}/Audio/SoundIndex.json`, null);
+            return Response.json({ soundIndex });
+          }
+        }
+      }
       if (source === 'local' && level && !local.hasLevel(level))
         return Response.json({ error: 'This local map is not available on this device.' }, { status: 404 });
       if (url.pathname === '/api/particle-texture' && url.searchParams.get('reference') === '1') {

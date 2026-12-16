@@ -1,6 +1,8 @@
+import { Vector3 } from 'three';
 import type { V3 } from '../../core/doc/types';
 import { sampleSpine, spineAt, totalLength } from '../../core/math/spine';
 import { docPositions } from '../../core/doc/doc-edit';
+import type { PlayMap } from '../export/open-tricky';
 import type { Store } from '../state/store';
 import type { Viewport } from '../viewport/viewport';
 import { toast } from '../ui/components/toast';
@@ -361,6 +363,18 @@ export function createPlay(deps: PlayDeps) {
     cancelStartPlacement,
     cancelLaunch,
     startPlay,
+    async openTricky(map?: PlayMap) {
+      if (!import.meta.env?.OPENTRICKY_WEB || store.playTarget === 'reference') return;
+      const { playInOpenTricky } = await import('../export/open-tricky');
+      if (launching || viewport.riding || viewport.xrPlaying || store.playTarget !== 'authored') return;
+      const marker = currentPlaySpawn();
+      const start = defaultPlaySpawn()?.pos;
+      const custom =
+        marker && (!start || marker.some((x, i) => Math.abs(x - start[i]) > 0.01))
+          ? viewport.stage.worldRoot.worldToLocal(new Vector3(...marker)).toArray()
+          : undefined;
+      playInOpenTricky(store.mdoc, active => viewport.setExternalPlayback(active), custom, map);
+    },
     startAiRecording: () => startPlay(true, true),
     exitRide,
     startWatch,
