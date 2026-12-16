@@ -1,11 +1,10 @@
 /** Build a separate static Slopesmith client with the in-browser compiler.
  * Only --preview starts a loopback server. Neither mode reads an ISO or writes to dist. */
-import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, preview } from 'vite';
-import { webFiles } from './files';
+import { clientSnapshot } from './snapshot';
 
 const args = process.argv.slice(2);
 if (
@@ -17,28 +16,7 @@ if (
 const app = fileURLToPath(new URL('../../../', import.meta.url));
 const cache = join(app, '../temp/opentricky-web');
 const input = join(cache, 'client');
-const allowed = webFiles(input);
-if (!allowed.has('setup.worker.mjs') || allowed.has('opentricky.wasm')) {
-  throw new Error('Run tools/opentricky/web/prepare.py with a client compiler package first.');
-}
-
-// Snapshot exactly the reviewed tool set. Never recursively copy a build directory.
-// The developer's optional native build, private tests and discs may be beside it.
-const config = await readFile(join(input, 'manifest.json'));
-const manifest = JSON.parse(config.toString('utf8'));
-const bundle = new Map([['manifest.json', config]]);
-for (const name of allowed) {
-  if (name === 'manifest.json') continue;
-  const data = await readFile(join(input, name));
-  const digest = createHash('sha256').update(data).digest('hex');
-  if (manifest.integrity?.[name] !== digest || (manifest.assets[name] && manifest.assets[name] !== digest)) {
-    throw new Error('Missing or changed OpenTricky tool. Run prepare.py again. File ' + name);
-  }
-  bundle.set(name, data);
-}
-if (manifest.files.length !== bundle.size - 1 || !manifest.files.every((name: string) => bundle.has(name))) {
-  throw new Error('Unrecognized entries in the OpenTricky package.');
-}
+const bundle = await clientSnapshot(input);
 
 const outDir = await mkdtemp(join(cache, 'static-'));
 await build({

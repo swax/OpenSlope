@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -6,6 +7,13 @@ import { join } from 'node:path';
 export const clientBuildFiles = JSON.parse(
   readFileSync(new URL('./builder.json', import.meta.url), 'utf8'),
 ) as string[];
+
+/** Python reads the lock as UTF-8 with universal newlines. A checkout
+ * switching between CRLF and LF must not invalidate an otherwise identical pin. */
+export function sourceLockDigest(): string {
+  const lock = readFileSync(new URL('./versions.json', import.meta.url), 'utf8');
+  return createHash('sha256').update(lock.replaceAll('\r\n', '\n')).digest('hex');
+}
 
 /** Only accept a complete build. An interrupted preparation must
  * leave the normal editor and the desktop ZIP endpoint usable. */
@@ -30,7 +38,10 @@ export function webFiles(directory: string): Set<string> {
     'pyodide-lock.json',
   ];
   try {
-    const { protocol, files, executable, assets, translation } = JSON.parse(readFileSync(path, 'utf8'));
+    const { protocol, files, executable, assets, translation, sourceLock } = JSON.parse(readFileSync(path, 'utf8'));
+    // A deliberately local checkout has no stamp. A locked package must still
+    // match after switching branches or pulling a dependency upgrade.
+    if (sourceLock !== undefined && sourceLock !== sourceLockDigest()) return new Set();
     const sha = (s: unknown) => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
     if (!sha(executable) || !Array.isArray(files)) return new Set();
     if (protocol === 2) {

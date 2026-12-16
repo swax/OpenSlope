@@ -38,27 +38,40 @@ def dependency(name, digest):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--opentricky", required=True, type=Path, help="OpenTricky web checkout after port/web/builder/pack.py")
-    cli.add_argument("--tools", type=Path, default=os.environ.get(
-        "OPENTRICKY_TOOLS", REPO.parent/"OpenTricky-Tools/Custom-Maps-Converter"))
+    source = cli.add_mutually_exclusive_group(required=True)
+    source.add_argument("--locked", action="store_true", help="Fetch, build and verify the revisions in versions.json")
+    source.add_argument("--opentricky", type=Path, help="Local development checkout after port/web/builder/pack.py")
+    cli.add_argument("--sdk", type=Path, default=os.environ.get("EMSDK"))
+    cli.add_argument("--jobs", type=int, default=4)
+    cli.add_argument("--tools", type=Path, help="Development Custom-Maps-Converter checkout")
     cli.add_argument("--prebuilt", action="store_true", help="Legacy private development build only")
     args = cli.parse_args()
-    dest = CACHE / ('site' if args.prebuilt else 'client')
-    ot = args.opentricky.resolve()
-    tools = args.tools.resolve()
+    if args.locked:
+        if args.tools or args.prebuilt or args.jobs < 1:
+            cli.error("--locked requires positive --jobs and cannot use --tools or --prebuilt")
+        from locked import build
+        with build(CACHE / "sources", args.sdk, args.jobs) as (player, tools, stamp):
+            assemble(player, tools, stamp=stamp)
+    else:
+        tools = args.tools or Path(os.environ.get("OPENTRICKY_TOOLS", REPO.parent/"OpenTricky-Tools/Custom-Maps-Converter"))
+        assemble(args.opentricky.resolve(), tools.resolve(), prebuilt=args.prebuilt)
+
+
+def assemble(ot, tools, *, prebuilt=False, stamp=None):
+    dest = CACHE / ("site" if prebuilt else "client")
     if (tools / "Custom-Maps-Converter").is_dir():
         tools /= "Custom-Maps-Converter"
     if not (tools/"lib/nc_course.py").is_file():
-        cli.error("Select the local Custom-Maps-Converter checkout with --tools")
-    home = ot / ("build/web/runtime" if args.prebuilt else "build/web/client")
+        raise SystemExit("Select the local Custom-Maps-Converter checkout with --tools")
+    home = ot / ("build/web/runtime" if prebuilt else "build/web/client")
     if not (home/"manifest.json").is_file():
-        script = "build.py" if args.prebuilt else "builder/pack.py"
-        cli.error(f"Run port/web/{script} in the OpenTricky checkout first")
+        script = "build.py" if prebuilt else "builder/pack.py"
+        raise SystemExit(f"Run port/web/{script} in the OpenTricky checkout first")
     manifest = json.loads((home/"manifest.json").read_text())
     player = ["xiso.mjs", "webgl.mjs", "vertex.mjs", "audio.worklet.mjs", "course.mjs", "play.worker.mjs"]
-    if args.prebuilt:
+    if prebuilt:
         if manifest["protocol"] != 1:
-            cli.error("Incompatible prebuilt runtime")
+            raise SystemExit("Incompatible prebuilt runtime")
         sources = [home/name for name in ("opentricky.wasm", "opentricky.mjs")]
         sources += [ot/"port/web"/name for name in player]
     else:
@@ -67,12 +80,12 @@ def main():
         if (manifest["protocol"] != 2 or set(assets) != allowed
                 or set(manifest["files"]) != allowed | set(player)
                 or (dest / "opentricky.wasm").exists()):
-            cli.error("Expected a client builder without any prebuilt game")
+            raise SystemExit("Expected a client builder without any prebuilt game")
         sources = []
         for name in [*assets, *player]:
             path = home/name
             if name in assets and hashlib.sha256(path.read_bytes()).hexdigest() != assets[name]:
-                cli.error(f"Incomplete builder package ({name})")
+                raise SystemExit(f"Incomplete builder package ({name})")
             sources.append(path)
     sources += [HERE/name for name in ("fast.mjs", "convert.worker.mjs")]
     sources += [dependency(name, digest) for name, digest in CORE.items()]
@@ -86,11 +99,18 @@ def main():
     with zipfile.ZipFile(dest/"converter.zip", "w", zipfile.ZIP_DEFLATED) as bundle:
         scripts = [*sorted((tools/"lib").glob("*.py")), tools/"converter/build_course.py"]
         scripts += [HERE.parent/name for name in ("atlas.py", "detail.py", "geometry.py", "images.py", "sky.py", "xbox.py")]
-        scripts += [s for s in sorted(HERE.glob("*.py")) if s != Path(__file__).resolve() and not s.name.startswith("test_")]
+        # Ship only runtime imports. Keep the Git and packaging scripts off the host.
+        scripts += [HERE/name for name in ("course_logic.py", "play_effects.py", "play_export.py",
+                    "play_lighting.py", "play_reference.py", "play_terrain.py", "practice.py", "web_banks.py", "world.py")]
         for path in scripts:
-            bundle.write(path, path.name)
+            # Stable contents across fresh checkouts, checkout times and CRLF settings.
+            bundle.writestr(zipfile.ZipInfo(path.name), path.read_bytes().replace(b"\r\n", b"\n"),
+                            compress_type=zipfile.ZIP_DEFLATED)
+    manifest.pop("sourceLock", None)
+    if stamp:
+        manifest["sourceLock"] = stamp
     manifest["files"] = [p.name for p in sources] + ["converter.zip"]
-    if not args.prebuilt:
+    if not prebuilt:
         manifest["integrity"] = {name: hashlib.sha256((dest/name).read_bytes()).hexdigest()
                                  for name in manifest["files"]}
     (dest/"manifest.json").write_text(json.dumps(manifest, indent=2)+"\n")

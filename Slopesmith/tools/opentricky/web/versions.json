@@ -1,0 +1,11 @@
+{
+  "player": {
+    "repository": "https://github.com/swax/OpenTricky-Web.git",
+    "commit": "6ecacae6bf0fbe4f21ba3771707be84cb51cccff"
+  },
+  "converter": {
+    "repository": "https://github.com/SlawSimulation/OpenTricky-Tools.git",
+    "commit": "f840c43072f01b493e477c428a4581b27bff5ecf"
+  },
+  "emsdk": "6.0.12"
+}

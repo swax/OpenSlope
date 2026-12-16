@@ -6,9 +6,10 @@ Open the authored mountain in **Test (7) → Play in OpenTricky**. Choose your o
 
 The first run verifies the disc, translates its executable, and compiles and links OpenTricky in local workers. Allow several minutes and several GiB of free memory. The editor downloads the tools on demand. It uses normal project requests for authored assets. The ISO, generated game, course archive and HD detail stay on this device. The desktop game and ZIP export are independent.
 
-- **Clear build** deletes the compiled game saved in this origin's browser storage. The next launch rebuilds it. If private storage is unavailable, you can play with a temporary build.
-- **Forget** releases the tab's disc selection. It leaves the compiled game in browser storage.
-- **Restart race** returns to the same start with the current in-memory map, HD assets and game. Exit to the editor and start again to pick up new edits. Each new launch exports a fresh snapshot, including unsaved changes. A large mountain can take a minute or more to convert even with a cached game.
+- **Widescreen 16:9** uses the Xbox widescreen camera and the port's proportional HUD. **Classic 4:3** restores the original view. **Auto** adjusts render resolution to the window and sustained frame rate. Fixed resolutions lock the pixel size. Both modes use HD scenery.
+- **Clear build** removes this origin's saved game build and releases the tab's prepared course. The next launch recompiles. If browser storage is unavailable, you can play with a temporary build.
+- **Forget** releases the selected disc and course. It leaves the compiled game in browser storage.
+- **Restart race** returns to the same start with the current game and map. Exit and reopen to pick up edits. For ten minutes after a successful launch, this tab can reuse one prepared course, including HD assets and music. The editor checks the selected disc, converter, workspace, project, marker, unsaved document and source assets again. A changed course is rebuilt. Edits that leave the full terrain shape and UVs intact can reuse its normals and tangents. Large mountains can still take a minute or more to convert.
 - For practice, use **Test → Position → Set custom start**, click an open stretch of trail, then enable **Practice from custom start** in the OpenTricky dialog. Leave room for six riders and at least five metres before the finish. The grid follows the bank under each rider. On narrow props or complex overlaps, check the countdown for clipping. This adds temporary entry paths for this play session. It preserves the original course, checkpoints and desktop export. Uncheck the option for a race from the gate or use **Reset start** to clear the marker.
 
 | Action | Keyboard |
@@ -27,26 +28,40 @@ A standard browser gamepad also works through the Xbox pad adapter. The game use
 
 When playing a revision, the converter uses lighting from matching source placements to calculate the ambient baseline. It can restore static, single-object remodels with an extra named texture page and matching material slots, including their collision meshes. If the source course is unavailable, original Xbox props keep the disc lighting. The browser assigns local lights against the final prop bounds. Some desktop exports select them on the simplified models before expanding the boxes for HD geometry.
 
-### One-time local setup
+### Build the pinned browser player
 
-Use the OpenTricky checkout containing `port/web/builder`, a matching Custom-Maps-Converter checkout (tested at `f840c43`), Python 3.12, Node 24 and an activated emsdk 6.0.12. Install the usual Slopesmith dependencies. From the Slopesmith directory, adjust the paths and run these commands.
+From `Slopesmith`, install the normal editor dependencies and activate the emsdk version in [web/versions.json](web/versions.json). Use Python 3.12, Node 24, Git and a credential with read access to the private player repository. No disc is needed to build the site.
+
+```powershell
+. C:/git/emsdk/emsdk_env.ps1
+npm run build:opentricky
+```
+
+The command fetches the two full Git commit IDs, exports fresh source trees and runs the player tests and platform link check. It assembles the client in `../temp/opentricky-web/client`, then builds a separate private site and prints its output path. Git objects, checksum-verified compiler downloads and Python packages are cached under `../temp/opentricky-web`. A Git credential is only needed when fetching a missing commit. Keep credentials in Git's credential provider or the build host's secret store.
+
+Public CI checks out submodules recursively. The private fork stays outside that list. A normal `npm run build` and the public verification commands need no private Git access. The browser never contacts either Git repository.
+
+To upgrade, test and push the player commit to the private fork, update its full commit ID in `versions.json` and rerun `npm run build:opentricky` and the race check below. Follow the same process for a converter update. Commit the lockfile with any editor changes it requires. To roll back, restore the previous pins and rebuild. A branch advancing does not change a pinned build.
+
+### Local development
+
+To use the pins without producing a static site, run `python -B tools/opentricky/web/prepare.py --locked`, then `npm run dev`. Restart the local, single-user development server after enabling or disabling the player. If a branch change updates the lockfile, the dev server hides the outdated player on startup. Prepare the new pins and restart the server.
+
+To test uncommitted changes in a separate player or converter checkout, use the explicit development path. The static packager rejects these unpinned tools. Rebuild the pinned client before deployment.
 
 ```powershell
 $web = 'C:/git/OpenTricky-web'
-$sdk = 'C:/git/emsdk'
 $tools = 'C:/git/OpenTricky-Tools/Custom-Maps-Converter'
-python -B "$web/port/web/builder/pack.py" --sdk $sdk --jobs 6
+python -B "$web/port/web/builder/pack.py" --jobs 6
 python -B tools/opentricky/web/prepare.py --opentricky $web --tools $tools
 npm run dev
 ```
 
-No game files are required on the build machine. The initial setup fetches pinned tools, Pyodide, NumPy and Pillow with checksum checks. Preparation writes to the ignored `../temp/opentricky-web/client` folder. Rebuild the tools after changing the OpenTricky target. Rerun preparation after changing either the tools or the converter. Restart the development server when enabling or disabling the feature. The editor needs a local, single-user configuration for this development route.
-
-The browser needs cross-origin isolation, WebGL 2 with S3TC, OffscreenCanvas, and WebAssembly threads, SIMD and tail calls. Render resolution controls the 4:3 display independently of HD asset quality. The game advances through the first Single Event slot offscreen. The results screen uses the authored title or the project name, simplified to fit the Xbox font. An unrecognized language table keeps the original venue name. This is a single-player race with temporary saves. The browser converter and renderer can differ from desktop OpenTricky.
+The browser needs cross-origin isolation, WebGL 2 with S3TC, OffscreenCanvas, and WebAssembly threads, SIMD and tail calls. The game advances through the first Single Event slot offscreen. The results screen uses the authored title or the project name, simplified to fit the Xbox font. An unrecognized language table keeps the original venue name. This is a single-player race with temporary saves. The browser converter and renderer can differ from desktop OpenTricky.
 
 ### Optional local race check
 
-Use a loopback editor URL and a local disc. The test uses Playwright Chromium or the browser set in `OPENTRICKY_CHROME`. It checks an invalid disc, cancellation, cold compilation, cached launch, two resolutions, restart, cache deletion, disc release and worker shutdown. It blocks external HTTP requests and downloads of a prebuilt game.
+Use a loopback editor URL and a local disc. The test uses Playwright Chromium or the browser set in `OPENTRICKY_CHROME`. It checks an invalid disc, cancellation, cold compilation, reuse of the game and course, both display shapes, restart, cache deletion, disc release and worker shutdown. It blocks external HTTP requests and downloads of a prebuilt game.
 
 ```powershell
 node tools/opentricky/web/smoke.mjs "http://localhost:5179/editor/MY_LEVEL?project=MY_PROJECT_ID" "C:/path/to/my-disc.iso"
@@ -62,13 +77,13 @@ After the race closes, the test pipes compact course data and HD hashes to the l
 
 ### Private static build
 
-After preparation, run the following command to produce a separate local build.
+Use `npm run build:opentricky` for deployment. To rebuild the editor against an already prepared pinned client, run the following command.
 
 ```powershell
 node --import tsx tools/opentricky/web/static.ts
 ```
 
-The command checks the tool manifest, allowlist and hashes, then prints the new `../temp/opentricky-web/static-…` directory. It leaves the normal `dist` and its offline cache unchanged. It excludes generated game code and the native desktop ZIP endpoint. It does include the fork's platform source, converter, translator and compiled third-party toolchain. Keep it private pending source and license review.
+The command verifies the lockfile fingerprint, tool manifest, allowlist and hashes, then prints the new `../temp/opentricky-web/static-…` directory. It leaves the normal `dist` and its offline cache unchanged. It excludes generated game code and the native desktop ZIP endpoint. It does include the fork's platform source, converter, translator and compiled third-party toolchain. Keep it private pending source and license review.
 
 For a local preview with a workspace project, keep `npm run dev` running. In a second shell, use the **API** port from its output in place of the example port below.
 

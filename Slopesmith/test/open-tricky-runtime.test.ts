@@ -1,6 +1,8 @@
 // tier: fast
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { clientSnapshot } from '../tools/opentricky/web/snapshot';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { clientBuildFiles, webFiles } from '../tools/opentricky/web/files';
@@ -66,7 +68,32 @@ try {
   assert.equal(probe({ assets: { ...builder.assets, 'sysroot.pack': 'bad' } }).size, 0);
   assert.equal(probe({ assets: { ...builder.assets, 'default.xbe': config.executable } }).size, 0);
   assert.equal(probe({ files: allowed.map(n => (n.startsWith('numpy-') ? 'numpy-../x.whl' : n)) }).size, 0);
-  console.log('OpenTricky runtime discovery and file permissions OK');
+  const sha = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
+  const lock = readFileSync(new URL('../tools/opentricky/web/versions.json', import.meta.url), 'utf8');
+  for (const pin of [JSON.parse(lock).player, JSON.parse(lock).converter]) {
+    assert.match(pin.commit, /^[a-f0-9]{40}$/);
+    assert.match(pin.repository, /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\.git$/);
+  }
+  const sourceLock = sha(lock.replaceAll('\r\n', '\n'));
+  const integrity = Object.fromEntries(allowed.map(name => [name, sha(readFileSync(join(root, name)))]));
+  const assets = Object.fromEntries(toolNames.map(name => [name, integrity[name]]));
+  const client = { ...builder, files: allowed, assets, integrity };
+  writeFileSync(manifest, JSON.stringify(client));
+  assert.ok(webFiles(root).size, 'explicit development builds are available locally');
+  await assert.rejects(clientSnapshot(root), /Unpinned/);
+  writeFileSync(manifest, JSON.stringify({ ...client, sourceLock: '0'.repeat(64) }));
+  assert.equal(webFiles(root).size, 0, 'a stale pin is hidden on the dev server too');
+  await assert.rejects(clientSnapshot(root), /outdated/);
+  writeFileSync(manifest, JSON.stringify({ ...client, sourceLock }));
+  const output = await clientSnapshot(root);
+  assert.deepEqual(new Set(output.keys()), new Set(['manifest.json', ...allowed]));
+  assert.equal(output.has('opentricky.wasm'), false);
+  writeFileSync(manifest, JSON.stringify({ ...client, sourceLock, files: [...allowed, 'unused.zip'] }));
+  await assert.rejects(clientSnapshot(root), /Unrecognized/);
+  writeFileSync(manifest, JSON.stringify({ ...client, sourceLock }));
+  writeFileSync(join(root, 'play.worker.mjs'), 'stale');
+  await assert.rejects(clientSnapshot(root), /changed OpenTricky tool/);
+  console.log('OpenTricky runtime discovery, locked deployment and file permissions OK');
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
