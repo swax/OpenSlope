@@ -1,6 +1,4 @@
-"""Assemble a private localhost runtime next to, and outside, the editor.
-Only run this on a machine with a local OpenTricky build and converter.
-"""
+"""Assemble the client-side OpenTricky builder and converter next to the editor."""
 import argparse
 import hashlib
 import json
@@ -40,25 +38,42 @@ def dependency(name, digest):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--opentricky", required=True, type=Path, help="OpenTricky web checkout after port/web/build.py")
+    cli.add_argument("--opentricky", required=True, type=Path, help="OpenTricky web checkout after port/web/builder/pack.py")
     cli.add_argument("--tools", type=Path, default=os.environ.get(
         "OPENTRICKY_TOOLS", REPO.parent/"OpenTricky-Tools/Custom-Maps-Converter"))
+    cli.add_argument("--prebuilt", action="store_true", help="Legacy private development build only")
     args = cli.parse_args()
-    dest = CACHE / "site"
+    dest = CACHE / ('site' if args.prebuilt else 'client')
     ot = args.opentricky.resolve()
     tools = args.tools.resolve()
     if (tools / "Custom-Maps-Converter").is_dir():
         tools /= "Custom-Maps-Converter"
     if not (tools/"lib/nc_course.py").is_file():
         cli.error("Select the local Custom-Maps-Converter checkout with --tools")
-    home = ot / "build/web/runtime"
+    home = ot / ("build/web/runtime" if args.prebuilt else "build/web/client")
     if not (home/"manifest.json").is_file():
-        cli.error("Build the browser runtime from your own disc first")
+        script = "build.py" if args.prebuilt else "builder/pack.py"
+        cli.error(f"Run port/web/{script} in the OpenTricky checkout first")
     manifest = json.loads((home/"manifest.json").read_text())
-    if manifest["protocol"] != 1:
-        cli.error("Incompatible OpenTricky browser runtime")
-    sources = [home/name for name in ("opentricky.wasm", "opentricky.mjs")]
-    sources += [ot/"port/web"/name for name in ("xiso.mjs", "webgl.mjs", "vertex.mjs", "audio.worklet.mjs", "course.mjs", "play.worker.mjs")]
+    player = ["xiso.mjs", "webgl.mjs", "vertex.mjs", "audio.worklet.mjs", "course.mjs", "play.worker.mjs"]
+    if args.prebuilt:
+        if manifest["protocol"] != 1:
+            cli.error("Incompatible prebuilt runtime")
+        sources = [home/name for name in ("opentricky.wasm", "opentricky.mjs")]
+        sources += [ot/"port/web"/name for name in player]
+    else:
+        assets = manifest.get("assets", {})
+        allowed = set(json.loads((HERE / "builder.json").read_text())) | {"opentricky.mjs"}
+        if (manifest["protocol"] != 2 or set(assets) != allowed
+                or set(manifest["files"]) != allowed | set(player)
+                or (dest / "opentricky.wasm").exists()):
+            cli.error("Expected a client builder without any prebuilt game")
+        sources = []
+        for name in [*assets, *player]:
+            path = home/name
+            if name in assets and hashlib.sha256(path.read_bytes()).hexdigest() != assets[name]:
+                cli.error(f"Incomplete builder package ({name})")
+            sources.append(path)
     sources += [HERE/name for name in ("fast.mjs", "convert.worker.mjs")]
     sources += [dependency(name, digest) for name, digest in CORE.items()]
     packages = json.loads((CACHE/"pyodide/pyodide-lock.json").read_text())["packages"]
@@ -75,8 +90,11 @@ def main():
         for path in scripts:
             bundle.write(path, path.name)
     manifest["files"] = [p.name for p in sources] + ["converter.zip"]
+    if not args.prebuilt:
+        manifest["integrity"] = {name: hashlib.sha256((dest/name).read_bytes()).hexdigest()
+                                 for name in manifest["files"]}
     (dest/"manifest.json").write_text(json.dumps(manifest, indent=2)+"\n")
-    print(f"Private web runtime ready in {dest}. Restart npm run dev in Slopesmith.")
+    print(f"OpenTricky files ready in {dest}. Restart npm run dev in Slopesmith.")
 
 
 if __name__ == "__main__":

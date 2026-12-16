@@ -8,7 +8,18 @@ const packed = (values: Float32Array | Uint32Array) => Buffer.from(values.buffer
 const payload: PropsPayload = {
   level: 'GARI',
   materials: [],
-  instances: [],
+  instances: [
+    {
+      i: 5,
+      m: 2,
+      n: 'Source tree',
+      p: [1, 2, 3],
+      q: [0, 0, 0, 1],
+      s: [1, 1, 1],
+      la: [11, 12, 13],
+      lk: [31, 32, 33, 24, 25, 26, 17, 18, 19],
+    },
+  ],
   models: [
     {
       id: 2,
@@ -45,7 +56,8 @@ assert.equal(geometry('GARI', 2)?.modelFlags, 6, 'The browser exporter retains t
 assert.equal(geometry('@models', 0), null);
 assert.equal(geometry('@import', 5), null);
 assert.deepEqual(Array.from(geometry('GARI', 2)!.subs[0].positions), [0, 0, 0, 100, 0, 0, 0, 0, 200]);
-assert.deepEqual(requests, ['/api/props?level=GARI'], 'Embedded models never request an external map payload');
+assert.deepEqual(await provider.referenceProps('GARI'), payload);
+assert.deepEqual(requests, ['/api/props?level=GARI'], 'Geometry and lighting share one native map request');
 for (const response of [Response.json({ levels: [] }), Response.json({ error: 'missing' }, { status: 404 })]) {
   const unavailable = browserExportProvider({
     folderName: 'FOLDER_MAP',

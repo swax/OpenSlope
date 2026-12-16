@@ -46,6 +46,18 @@
 .sp-ot-field + .sp-ot-field {
   margin-top: 10px;
 }
+.sp-ot-practice {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  margin-top: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sp-ot-practice input {
+  margin: 0;
+  accent-color: #62c8fa;
+}
 .sp-ot-picker {
   display: flex;
   align-items: center;
@@ -114,6 +126,7 @@
 }
 .sp-ot .sp-modal-actions {
   align-items: center;
+  flex-wrap: wrap;
 }
 .sp-ot-fps {
   margin-right: auto;

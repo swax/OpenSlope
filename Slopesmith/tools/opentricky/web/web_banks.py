@@ -52,7 +52,7 @@ def sky(root, source, detail):
     return close_ring(x, info, first), write_bank("custom_sky", b"G278", entries)
 
 
-def banks(root, source, sky_source, x, pairs, patches, models, terrain, slots, report):
+def banks(root, source, sky_source, x, pairs, patches, models, terrain, slots, reference_modes, report):
     detail = Detail()
     report("Linking original meshes to course draws")
     xbd, textures, modes = bindings(root, x, patches, models, detail)
@@ -63,7 +63,7 @@ def banks(root, source, sky_source, x, pairs, patches, models, terrain, slots, r
         if i % 40 == 0:
             report(f"Building HD textures ({i}/{x.n['tex']})")
         path = textures.get(i, other.get(i))
-        mode = modes.get(i, "opaque")
+        mode = modes.get(i, reference_modes.get(path, "opaque"))
         native = path is None and i < len(donor)
         if native:
             d = donor[i]

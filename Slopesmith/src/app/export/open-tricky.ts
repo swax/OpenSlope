@@ -1,4 +1,7 @@
 import { buildExportFolder, exportFolderName } from '../../core/export/folder';
+import { practiceStart } from './open-tricky-start';
+import { referenceFiles } from './open-tricky-reference';
+import type { V3 } from '../../core/doc/types';
 import type { EditDoc } from '../../core/doc/doc-edit';
 import type { ExportFile } from '../../core/export/files';
 import { normalizeRaceMusicArrangement } from '../../core/music/arrangement';
@@ -10,10 +13,12 @@ import '../styles/open-tricky.css';
 const base = '/__opentricky/web/';
 // A File is a read-only browser reference. Never persist a disc or its pathname.
 let recentDisc: File | undefined;
+const clientBuild = import.meta.env?.OPENTRICKY_SETUP === true;
 let recentWidth = '960';
 
 type Reply =
-  | { type: 'disc' }
+  | { type: 'disc' | 'cold' }
+  | { type: 'program'; module: WebAssembly.Module; cache: 'hit' | 'built' | 'temporary'; stats?: unknown }
   | { type: 'race'; courseMusic: boolean }
   | { type: 'audio'; buffer: SharedArrayBuffer; offset: number }
   | { type: 'error' | 'progress'; message: string }
@@ -42,19 +47,22 @@ export function playFiles(files: ExportFile[]): ExportFile[] {
     .map(file => ({ path: file.path, bytes: file.bytes.slice() }));
 }
 
-export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) => void) {
+export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) => void, marker?: V3) {
   if (document.querySelector('.sp-ot')) return;
   const dialog = element('dialog', 'sp-modal sp-export-modal sp-ot');
   dialog.setAttribute('aria-label', 'Play in OpenTricky');
   const header = element('div', 'sp-ot-head');
   const title = element('h3', '', 'Play in OpenTricky');
-  const course = element('span', 'sp-ot-course', doc.name);
+  const courseTitle = doc.title?.trim() || doc.name;
+  const course = element('span', 'sp-ot-course', courseTitle);
   header.append(title, course);
   const setup = element('div', 'sp-ot-setup');
   const info = element(
     'p',
     'sp-ot-info',
-    'Start a single-player race on this mountain with HD scenery. Your Xbox ISO stays in this tab. Large courses can take a few minutes to prepare.',
+    clientBuild
+      ? 'The first run builds OpenTricky from your disc and saves the build in this browser. Allow several minutes. Your ISO stays on this device.'
+      : 'Start a single-player race on this mountain with HD scenery. Your Xbox ISO stays in this tab. Large courses can take a few minutes to prepare.',
   );
   const label = element('div', 'sp-ot-field', 'SSX Tricky (USA) · Xbox disc');
   const file = element('input');
@@ -80,7 +88,47 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
   quality.value = recentWidth;
   const qualityLabel = element('label', 'sp-ot-field', 'Render resolution');
   qualityLabel.append(quality);
-  setup.append(info, label, qualityLabel);
+  const saved = element('div', 'sp-ot-picker sp-ot-saved');
+  saved.hidden = true;
+  const savedText = element('span', 'sp-ot-disc', 'Game build saved in this browser');
+  const cache = async (): Promise<{ clearBuild(): Promise<void>; hasBuild(): Promise<boolean> }> => {
+    // Use an absolute URL so Vite leaves this external worker module alone.
+    const path = new URL(base + 'build-cache.mjs', location.href).href;
+    return import(/* @vite-ignore */ path);
+  };
+  const clear = button('Clear build', () => {
+    clear.disabled = true;
+    void cache()
+      .then(api => api.clearBuild())
+      .then(() => {
+        saved.hidden = true;
+        choose.focus();
+      })
+      .catch(() => {
+        savedText.textContent = 'Could not remove the saved build';
+      })
+      .finally(() => {
+        clear.disabled = false;
+      });
+  });
+  saved.append(savedText, clear);
+  const refreshCache = () => {
+    if (clientBuild)
+      void cache()
+        .then(api => api.hasBuild())
+        .then(has => {
+          saved.hidden = !has;
+        })
+        .catch(() => {});
+  };
+  refreshCache();
+  const practice = element('input');
+  practice.type = 'checkbox';
+  const practiceLabel = element('label', 'sp-ot-practice');
+  practiceLabel.hidden = !marker;
+  practiceLabel.append(practice, 'Practice from custom start');
+  practiceLabel.title = 'Move the starting grid to the Test marker for this run. The saved course stays unchanged.';
+  setup.append(info, label, qualityLabel, practiceLabel, saved);
   const stat = element('div', 'sp-ot-progress');
   stat.setAttribute('role', 'status');
   const phase = element('div', 'sp-ot-phase');
@@ -96,9 +144,12 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
   panel.hidden = true;
   const actions = element('div', 'sp-modal-actions');
   const fps = element('span', 'sp-ot-fps');
+  let mutedMusic = false;
+  let mutedGame = false;
   const audio = button('Mute music', () => {
     if (gain) {
-      gain.gain.value = gain.gain.value ? 0 : 0.5;
+      mutedMusic = !mutedMusic;
+      gain.gain.value = mutedMusic ? 0 : 0.5;
       audio.textContent = gain.gain.value ? 'Mute music' : 'Play music';
       canvas.focus();
     }
@@ -106,12 +157,16 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
   audio.hidden = true;
   const fx = button('Mute game', () => {
     if (gameGain) {
-      gameGain.gain.value = gameGain.gain.value ? 0 : 0.7;
+      mutedGame = !mutedGame;
+      gameGain.gain.value = mutedGame ? 0 : 0.7;
       fx.textContent = gameGain.gain.value ? 'Mute game' : 'Play game sound';
       canvas.focus();
     }
   });
   fx.hidden = true;
+  const restart = button('Restart race', () => start(true));
+  restart.title = 'Return to the start gate using this race’s prepared course';
+  restart.hidden = true;
   const quit = button('Cancel', () => close());
   const go = button('Start race', () => start());
   go.classList.add('accent');
@@ -129,13 +184,17 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     item.append(element('kbd', '', key), ' ' + name);
     keys.append(item);
   }
-  actions.append(fps, fx, audio, quit, go);
+  actions.append(fps, fx, audio, restart, quit, go);
   dialog.append(header, setup, stat, panel, keys, actions);
   document.body.append(dialog);
   const listeners = new AbortController();
   let session: AbortController | undefined;
   let worker: Worker | undefined;
-  let gameWorker = false;
+  let nestedWorkers = false;
+  let program: WebAssembly.Module | undefined;
+  // Only keep these immutable Blobs while the race dialog owns the editor.
+  // Closing the dialog drops them, so edits always get a fresh conversion.
+  let prepared: Extract<Reply, { type: 'course' }> | undefined;
   let context: AudioContext | undefined;
   let gain: GainNode | undefined;
   let gameGain: GainNode | undefined;
@@ -154,8 +213,17 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     if (stat.classList.contains('error')) stat.hidden = true;
     update();
   };
-  function stop() {
-    setPlayback?.(false);
+  function stop(restarting = false) {
+    if (!restarting) {
+      setPlayback?.(false);
+      prepared = undefined;
+      program = undefined;
+      music = undefined;
+    }
+    fps.textContent = '';
+    audio.hidden = restart.hidden = true;
+    panel.hidden = true;
+    dialog.classList.remove('running');
     session?.abort();
     output?.port.postMessage('stop');
     output?.disconnect();
@@ -167,7 +235,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     fx.hidden = true;
     const active = worker;
     worker = undefined;
-    if (active && gameWorker) {
+    if (active && nestedWorkers) {
       // Give the host a turn to release its nested pthreads and graphics
       // context. A broken module or blocked worker can still be cancelled.
       const timer = window.setTimeout(() => active.terminate(), 1000);
@@ -181,11 +249,10 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
       };
       active.postMessage({ type: 'stop' });
     } else active?.terminate();
-    gameWorker = false;
+    nestedWorkers = false;
     if (context) void context.close().catch(() => {});
     context = undefined;
     gain = undefined;
-    music = undefined;
     clearInterval(interval);
   }
   function close() {
@@ -196,23 +263,53 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
   }
   function fail(message: string) {
     stop();
-    audio.hidden = true;
-    fps.textContent = '';
     setup.hidden = go.hidden = stat.hidden = false;
-    panel.hidden = true;
-    dialog.classList.remove('running');
     stat.classList.add('error');
     phase.textContent = 'Could not start the race';
     quit.textContent = 'Close';
     elapsed.textContent = '';
     detail.textContent = message;
     go.textContent = 'Try again';
+    refreshCache();
     update();
+  }
+  function report(message: string) {
+    detail.textContent = message;
+    const match = /\(([\d,]+)\/([\d,]+)\)$/.exec(message);
+    if (match) {
+      progress.max = Number(match[2].replaceAll(',', ''));
+      progress.value = Number(match[1].replaceAll(',', ''));
+    } else progress.removeAttribute('value');
+  }
+  function launchCourse(prepared: Extract<Reply, { type: 'course' }>, signal: AbortSignal) {
+    phase.textContent = 'Starting the game';
+    report('Loading the local browser runtime');
+    const game = runWorker('play', signal);
+    canvas = element('canvas');
+    canvas.tabIndex = 0;
+    canvas.setAttribute('aria-label', 'OpenTricky race');
+    panel.replaceChildren(canvas);
+    canvas.width = Number(quality.value);
+    canvas.height = (canvas.width * 3) / 4;
+    const surface = canvas.transferControlToOffscreen();
+    game.postMessage(
+      {
+        type: 'play',
+        iso: disc,
+        program,
+        title: courseTitle,
+        archive: prepared.archive,
+        detail: prepared.detail,
+        canvas: surface,
+        courseMusic: !!music,
+      },
+      [surface],
+    );
   }
   function runWorker(name: string, signal: AbortSignal) {
     worker?.terminate();
     const current = new Worker(base + name + '.worker.mjs', { type: 'module', name: 'OpenTricky ' + name });
-    gameWorker = name === 'play';
+    nestedWorkers = name === 'play' || name === 'setup';
     worker = current;
     current.onmessageerror = () => {
       if (!signal.aborted && current === worker) fail('The browser could not transfer the map to OpenTricky.');
@@ -230,50 +327,46 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
             fail(msg.message);
             break;
           case 'progress':
-            detail.textContent = msg.message;
+            report(msg.message);
+            break;
+          case 'cold':
+            phase.textContent = 'Building OpenTricky on this device';
+            break;
+          case 'program':
+            program = msg.module;
+            console.info('OpenTricky local build', msg.cache, msg.stats ?? '');
+            phase.textContent = 'Preparing the mountain';
+            progress.removeAttribute('value');
+            detail.textContent =
+              msg.cache === 'temporary'
+                ? 'Browser storage unavailable. Using a temporary game build.'
+                : 'Loading the course converter';
+            runWorker('convert', signal).postMessage({ type: 'init', iso: disc });
             break;
           case 'disc':
             recentDisc = disc;
+            if (name === 'setup') break;
             phase.textContent = 'Preparing the mountain';
             detail.textContent = 'Baking terrain, lights and prop placements';
             void exportCourse(signal).catch(e => {
               if (!signal.aborted) fail(String(e));
             });
             break;
-          case 'course': {
-            phase.textContent = 'Starting the game';
-            detail.textContent = 'Loading the local browser runtime';
-            const game = runWorker('play', signal);
-            canvas = element('canvas');
-            canvas.tabIndex = 0;
-            canvas.setAttribute('aria-label', 'OpenTricky race');
-            panel.replaceChildren(canvas);
-            canvas.width = Number(quality.value);
-            canvas.height = (canvas.width * 3) / 4;
-            const surface = canvas.transferControlToOffscreen();
-            game.postMessage(
-              {
-                type: 'play',
-                iso: disc,
-                archive: msg.archive,
-                detail: msg.detail,
-                canvas: surface,
-                courseMusic: !!music,
-              },
-              [surface],
-            );
+          case 'course':
+            prepared = msg;
+            launchCourse(msg, signal);
             break;
-          }
           case 'audio':
             void connectSound(msg, signal);
             break;
           case 'race':
             clearInterval(interval);
             if (gameGain) {
-              gameGain.gain.value = 0.7;
+              gameGain.gain.value = mutedGame ? 0 : 0.7;
               fx.hidden = false;
             }
             dialog.classList.add('running');
+            restart.hidden = false;
             panel.hidden = false;
             stat.hidden = true;
             quit.textContent = 'Exit to editor';
@@ -292,6 +385,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     return current;
   }
   async function exportCourse(signal: AbortSignal) {
+    const gates = marker && practice.checked ? practiceStart(doc, marker) : undefined;
     const provider = browserExportProvider({ folderName: exportFolderName(doc), existingFile: async () => false });
     const folder = await buildExportFolder(structuredClone(doc), provider, {
       projectId: clientProjectId(),
@@ -300,7 +394,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
       packedMeshes: true,
       signal,
       onProgress: message => {
-        detail.textContent = message;
+        if (!signal.aborted) report(message);
       },
     });
     if (signal.aborted) return;
@@ -315,6 +409,16 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     phase.textContent = 'Converting for Xbox';
     detail.textContent = 'Preparing HD models and textures';
     const files = playFiles(folder.files);
+    if (gates) files.push(gates);
+    if (doc.referenceRevision && files.some(f => f.path === 'ReferenceRevision.json')) {
+      // Optional for older workspaces and revisions without a local source.
+      // Keep the disc's own brightness if that reference is unavailable.
+      const level = doc.referenceRevision.level;
+      const source = await provider.referenceProps(level).catch(() => null);
+      if (signal.aborted) return;
+      if (source) files.push(...(await referenceFiles(source, name => provider.referenceTexture(level, name))));
+      if (signal.aborted) return;
+    }
     worker?.postMessage(
       { type: 'build', files },
       files.map(f => f.bytes.buffer as ArrayBuffer),
@@ -333,9 +437,9 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
         processorOptions: { buffer: msg.buffer, offset: msg.offset },
       });
       gameGain = ctx.createGain();
-      gameGain.gain.value = dialog.classList.contains('running') ? 0.7 : 0;
-      fx.hidden = !gameGain.gain.value;
-      fx.textContent = 'Mute game';
+      fx.hidden = !dialog.classList.contains('running');
+      gameGain.gain.value = fx.hidden || mutedGame ? 0 : 0.7;
+      fx.textContent = mutedGame ? 'Play game sound' : 'Mute game';
       output.connect(gameGain).connect(ctx.destination);
     } catch (e) {
       if (!signal.aborted) console.warn('Game sound unavailable', e);
@@ -344,7 +448,7 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
   function playMusic(buffer: AudioBuffer) {
     if (!context) return;
     gain = context.createGain();
-    gain.gain.value = 0.5;
+    gain.gain.value = mutedMusic ? 0 : 0.5;
     gain.connect(context.destination);
     const track = context.createBufferSource();
     track.buffer = buffer;
@@ -355,11 +459,12 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     if (track.loopEnd <= track.loopStart) track.loopEnd = buffer.duration;
     track.connect(gain);
     track.start();
-    audio.textContent = 'Mute music';
+    audio.textContent = mutedMusic ? 'Play music' : 'Mute music';
     audio.hidden = false;
   }
-  function start() {
-    if (!disc) return;
+  function start(restarting = false) {
+    if (!disc || (restarting && !prepared)) return;
+    if (restarting) stop(true);
     if (!doc.quads.length) {
       fail('Add terrain before starting a race.');
       return;
@@ -376,12 +481,12 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
     }
     recentWidth = quality.value;
     session = new AbortController();
-    setPlayback?.(true);
+    if (!restarting) setPlayback?.(true);
     stat.classList.remove('error');
     setup.hidden = go.hidden = true;
     stat.hidden = false;
     phase.textContent = 'Checking your Xbox disc';
-    detail.textContent = 'Reading the local disc directory';
+    report('Reading the local disc directory');
     quit.textContent = 'Cancel';
     quit.focus();
     elapsed.textContent = '0s';
@@ -398,7 +503,8 @@ export function playInOpenTricky(doc: EditDoc, setPlayback?: (active: boolean) =
           console.warn('Game sound unavailable', e);
         }
       }
-      runWorker('convert', session.signal).postMessage({ type: 'init', iso: disc });
+      if (restarting && prepared) launchCourse(prepared, session.signal);
+      else runWorker(clientBuild ? 'setup' : 'convert', session.signal).postMessage({ type: 'init', iso: disc });
     } catch (e) {
       fail(String(e));
     }

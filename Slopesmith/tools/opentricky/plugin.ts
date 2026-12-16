@@ -35,7 +35,8 @@ async function compile(source: string, output: string) {
   });
 }
 
-const webDir = fileURLToPath(new URL('../../../temp/opentricky-web/site/', import.meta.url));
+const site = (folder: string) =>
+  fileURLToPath(new URL('../../../temp/opentricky-web/' + folder + '/', import.meta.url));
 const mime: Record<string, string> = {
   mjs: 'text/javascript',
   js: 'text/javascript',
@@ -43,11 +44,16 @@ const mime: Record<string, string> = {
   json: 'application/json',
   zip: 'application/zip',
   whl: 'application/octet-stream',
+  pack: 'application/octet-stream',
+  txt: 'text/plain; charset=utf-8',
 };
 
 export function openTrickyPlugin(apiHost: string): Plugin {
   const enabled = local.has(apiHost) && !requiresAccounts() && !behindProxy();
+  const webDir = site(process.env.OPENTRICKY_PREBUILT === '1' ? 'site' : 'client');
   const files = enabled ? webFiles(webDir) : new Set<string>();
+  const clientBuild = files.has('setup.worker.mjs');
+  if (files.size && !clientBuild && process.env.OPENTRICKY_PREBUILT !== '1') files.clear();
   let busy = false;
   return {
     name: 'slopesmith-local-opentricky',
@@ -57,6 +63,7 @@ export function openTrickyPlugin(apiHost: string): Plugin {
         define: {
           'import.meta.env.LOCAL_OPENTRICKY': enabled,
           'import.meta.env.OPENTRICKY_WEB': !!files.size,
+          'import.meta.env.OPENTRICKY_SETUP': clientBuild,
         },
         ...(files.size && {
           server: {

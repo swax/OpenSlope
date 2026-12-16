@@ -15,6 +15,7 @@ import nc_splines
 import nc_texslots
 import nc_xbd
 import lightslots
+from play_lighting import reference_records, copy_lighting
 import xbdwriter as xb
 
 import atlas
@@ -103,7 +104,7 @@ def model_table(blobs, vertices):
     return dict(mptr=table.tobytes(), model=b"".join(blobs), secB=vb)
 
 
-def materials_and_models(root, x, data, counts, patches, instances, keep, report):
+def materials_and_models(root, x, data, counts, patches, instances, keep, overrides, pages, report):
     models, poses, points = group_models(root, read(root, "Models")["Models"], instances)
     materials = read(root, "Materials")["Materials"]
     untextured = any(m["MaterialID"] < 0 for a in models for o in a["ModelObjects"] for m in o["MeshData"])
@@ -115,6 +116,29 @@ def materials_and_models(root, x, data, counts, patches, instances, keep, report
     original = nc_course.retail_vertices(x) if x.off["secB"] else []
     blobs = [nc_course.remap_model(nc_course.retail_model(x, i), original, verts) if i in keep
              else nc_course.empty_model(x, i) for i in range(x.n["model"])]
+    if overrides:
+        # Append the extra pages after authored textures. Keep all existing
+        # slots (including flipbooks) and the native model indices stable.
+        remap = {}
+        for mid, page in pages.items():
+            remap[mid] = counts["mat"]
+            slots[page["path"]] = counts["tex"]
+            flags = 0x15008 | (0x20000 if page["mode"] in ("glow", "blend") else 0)
+            data["mat"] += nc_materials.material_record(counts["tex"], flags, -1)
+            counts["mat"] += 1
+            counts["tex"] += 1
+        table = bytearray(data["mblk"])
+        pos = 0
+        for i in range(x.n["model"]):
+            n = u32(table, pos)
+            if i in overrides:
+                spec, ids, surfaces, _ = overrides[i]
+                if n != len(ids):
+                    raise ValueError("Reference model material block mismatch")
+                struct.pack_into(f"<{n}I", table, pos+4, *(remap.get(j, j) for j in ids))
+                blobs[i] = nc_models.model_blob(spec, i, lambda j: surfaces[int(j)], verts)
+            pos += 4+4*n
+        data["mblk"] = bytes(table)
     report(f"Binding {len(models)} prop models to {len(instances)} placements")
     for model in models:
         blobs.append(nc_models.model_blob(model, len(blobs), lambda path: guest_mesh(root, path), verts))
@@ -186,25 +210,21 @@ def apply_lights(out, pbd, order):
         picks = [remap[i] for i in selected] + [-1, -1]
         struct.pack_into("<ii", out, offset+124, *picks[:2])
 
-def build(root, work, x, ltg, names, revision, hidden, edits, instances, splines, report):
+def build(root, work, x, ltg, names, revision, hidden, edits, instances, splines, overrides, pages, report):
     data = sections(x)
     counts = dict(x.n)
     pairs = atlas.pair_pages(root, work)
     patches = read(work if pairs else root, "Patches")["Patches"]
     original = [bytearray(x.d[x.off["inst"]+144*i:x.off["inst"]+144*(i+1)]) for i in range(len(names))]
     keep = {u32(r, 64) for i, r in enumerate(original) if i not in hidden}
-    models, poses, points, lookup, slots = materials_and_models(root, x, data, counts, patches, instances, keep, report)
+    models, poses, points, lookup, slots = materials_and_models(
+        root, x, data, counts, patches, instances, keep, overrides, pages, report)
     report("Lighting the course")
     lights = lights_for_course(x, root, revision)
     if len(lights) < 2:
         raise ValueError("The export needs sunlight and ambient light")
     race = None if revision else (read(root, "SOP", {}).get("RaceLines") or [None])[0]
     records = instance_data(instances, points, poses, x, race)
-    lights_ps2 = b"".join(raw for _, raw in lights)
-    pbd = nc_course.mini_pbd(dict(inst=records, light=lights_ps2), dict(inst=len(instances), light=len(lights)))
-    order = xb.light_order(pbd)
-    added = bytearray(xb.convert_instances(pbd, order=order))
-    apply_lights(added, pbd, order)
     states = nc_ltg.read_states(ltg)
     for i, row in enumerate(original):
         if i in hidden:
@@ -212,8 +232,26 @@ def build(root, work, x, ltg, names, revision, hidden, edits, instances, splines
             row[76:100] = bytes(24)
         elif i in edits:
             move(row, edits[i])
+        if overrides and i not in hidden and (mid := u32(row, 64)) in overrides:
+            matrix = np.frombuffer(row, "<f4", 16).reshape(4, 4)
+            lo, hi = nc_instances.world_box(matrix, overrides[mid][3])
+            struct.pack_into("<6f", row, 76, *lo, *hi)
         if not revision:
             struct.pack_into("<ii", row, 124, -1, -1)
+    # The desktop converter derives the ambient baseline across the entire
+    # course, including the original placements. A revision's new lamps must
+    # also be able to illuminate surviving scenery.
+    source = read(root, "ReferenceLighting", []) if revision else []
+    native, indices = reference_records(source, original, names)
+    lights_ps2 = b"".join(raw for _, raw in lights)
+    pbd = nc_course.mini_pbd(dict(inst=native+records, light=lights_ps2),
+                             dict(inst=len(indices)+len(instances), light=len(lights)))
+    order = xb.light_order(pbd)
+    ambient = None if revision else nc_course.GARI_BASE_AMBIENT
+    converted = bytearray(xb.convert_instances(pbd, order=order, base_ambient=ambient))
+    apply_lights(converted, pbd, order)
+    copy_lighting(original, indices, converted)
+    added = converted[144*len(indices):]
     data["inst"] = b"".join(original)+added
     data["light"] = xb.convert_lights(pbd, fix_params=True, order=order)
     counts["inst"] += len(instances)

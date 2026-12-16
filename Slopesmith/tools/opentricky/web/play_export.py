@@ -13,6 +13,8 @@ import netsort
 from geometry import read
 from xbox import pack
 import course_logic
+import practice
+from play_reference import replacements
 import web_banks
 import world
 
@@ -53,18 +55,30 @@ def compile_map(root, disc, work, report=print):
     instances = read(root, "Instances")["Instances"]
     splines = read(root, "Splines", {"Splines": []})["Splines"]
     report("Linking course objects, collisions and effects")
-    parts = {".xsf": course_logic.build(root, source(".xsf"), revision, names, hidden, instances, splines),
+    models_doc = read(root, "ReferenceModels", {}) if revision else {}
+    overrides, pages, shapes = replacements(x, names, hidden, models_doc)
+    if overrides:
+        report(f"Restoring {len(overrides)} remodeled props from the reference course")
+    parts = {".xsf": course_logic.build(root, source(".xsf"), revision, names, hidden, instances, splines, shapes),
              ".adl": sounds(x, source(".adl"), instances, hidden), ".map": source(".map"),
              "_sky.map": build_course.sky_map("custom")}
     for name in ("AIP", "SOP"):
         path = read(root, name)
         ext = "."+name.lower()
         parts[ext] = nc_paths.write(path) if path else source(ext)
+    start = read(root, "PracticeStart")
+    if start is not None:
+        if len(start) != practice.SLOTS:
+            raise ValueError("Expected one practice path per rider")
+        lanes = nc_paths.write({"StartPosList": list(range(practice.SLOTS)), "AIPaths": start})
+        parts[".aip"] = practice.extend(parts[".aip"], lanes)
     report("Sharing authored geometry")
-    built = world.build(root, work, x, source(".ltg"), names, revision, hidden, edits, instances, splines, report)
+    built = world.build(root, work, x, source(".ltg"), names, revision, hidden, edits, instances, splines,
+                        overrides, pages, report)
     xbd, parts[".ltg"], pairs, patches, models, terrain, slots = built
-    pages, detail = web_banks.banks(root, source, sky_source, xbd, pairs, patches, models, terrain, slots, report)
-    parts.update(pages)
+    modes = {page["path"]: page["mode"] for page in pages.values()}
+    banks, detail = web_banks.banks(root, source, sky_source, xbd, pairs, patches, models, terrain, slots, modes, report)
+    parts.update(banks)
     report("Packing the Xbox course")
     big = pack(parts)
     report("Finishing HD detail")

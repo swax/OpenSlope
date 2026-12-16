@@ -7,6 +7,7 @@ import nc_ssfgen
 from ssfconv import convert_ssf, sanitize_collision, sanitize_object_properties
 from geometry import read, child
 from xbox import share_collision_shapes
+from play_effects import export_nodes
 
 PROPS = struct.Struct("<ffHHihhhh")
 CHANNELS = ("persistent", "collision", "slot3", "slot4", "trigger", "slot6", "slot7")
@@ -50,10 +51,8 @@ def effects(doc, logic, revision, names, additions, hidden, spline_count):
         return appended[key]
 
     def nodes(group):
-        for node in group.get("nodes", []):
+        for node in export_nodes(group):
             mt = node["mainType"]
-            if mt == 12:  # PS2 HUD text indices have no corresponding custom string table
-                continue
             data = nc_ssfgen._strip(node["payload"])
             data["MainType"] = mt
             refs = {k: v for k, v in (node.get("references") or {}).items() if v is not None}
@@ -99,7 +98,7 @@ def effects(doc, logic, revision, names, additions, hidden, spline_count):
     return wiring
 
 
-def build(root, retail, revision, names, hidden, instances, splines):
+def build(root, retail, revision, names, hidden, instances, splines, shapes):
     logic = nc_ssf.SSF(retail)
     if len(logic.states) != len(names):
         raise ValueError("Disc instance and collision tables disagree")
@@ -120,7 +119,7 @@ def build(root, retail, revision, names, hidden, instances, splines):
             logic.props.append(data)
         return props[data]
 
-    for i in hidden | (set(wiring) & set(range(len(names)))):
+    for i in hidden | set(shapes) | (set(wiring) & set(range(len(names)))):
         row = list(PROPS.unpack(logic.props[logic.states[i]]))
         if i in hidden:
             row[3] &= ~(1 | 32 | 128)
@@ -129,6 +128,9 @@ def build(root, retail, revision, names, hidden, instances, splines):
             row[7], scroll = wiring[i]
             if scroll:
                 row[3] |= 8192
+        if i in shapes and row[5] == 1:
+            row[6] = len(logic.collision)
+            logic.collision.append(shapes[i])
         logic.states[i] = intern(row)
 
     for i, inst in enumerate(instances, len(names)):

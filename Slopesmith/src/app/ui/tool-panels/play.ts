@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { clientFetch } from '../../net/client';
 import { note, tip } from '../components/gui';
 import { segmented } from '../components/controls';
@@ -320,8 +321,14 @@ export function buildPlayTools(ctx: ToolsContext) {
         .add(
           {
             openTricky: () => {
+              const marker = play.currentPlaySpawn();
+              const start = play.defaultPlaySpawn()?.pos;
+              const custom =
+                marker && (!start || marker.some((x, i) => Math.abs(x - start[i]) > 0.01))
+                  ? viewport.stage.worldRoot.worldToLocal(new Vector3(...marker)).toArray()
+                  : undefined;
               void import('../../export/open-tricky').then(({ playInOpenTricky }) =>
-                playInOpenTricky(store.mdoc, active => viewport.setExternalPlayback(active)),
+                playInOpenTricky(store.mdoc, active => viewport.setExternalPlayback(active), custom),
               );
             },
           },
@@ -331,7 +338,7 @@ export function buildPlayTools(ctx: ToolsContext) {
       tip(
         launch,
         'Race this mountain in OpenTricky.',
-        'Choose your US Xbox disc image. The HD map is built in this tab.',
+        'Choose your US Xbox disc image. For practice, set a custom start in Test before opening this dialog.',
       );
     }
     const watch = gui.add({ watch: () => play.startWatch() }, 'watch').name('👁 Watch the AI');

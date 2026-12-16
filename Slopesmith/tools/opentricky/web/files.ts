@@ -1,13 +1,18 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** Only accept a complete private build. An interrupted preparation must
+// Client builds never expose a generated game binary. Keep this allowlist
+// independent from the prepared manifest even for locally built packages.
+export const clientBuildFiles = JSON.parse(
+  readFileSync(new URL('./builder.json', import.meta.url), 'utf8'),
+) as string[];
+
+/** Only accept a complete build. An interrupted preparation must
  * leave the normal editor and the desktop ZIP endpoint usable. */
 export function webFiles(directory: string): Set<string> {
   const path = join(directory, 'manifest.json');
   if (!existsSync(path)) return new Set();
   const required = [
-    'opentricky.wasm',
     'opentricky.mjs',
     'xiso.mjs',
     'course.mjs',
@@ -25,8 +30,17 @@ export function webFiles(directory: string): Set<string> {
     'pyodide-lock.json',
   ];
   try {
-    const { protocol, files, executable } = JSON.parse(readFileSync(path, 'utf8'));
-    if (protocol !== 1 || !/^[a-f0-9]{64}$/.test(executable) || !Array.isArray(files)) return new Set();
+    const { protocol, files, executable, assets, translation } = JSON.parse(readFileSync(path, 'utf8'));
+    const sha = (s: unknown) => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
+    if (!sha(executable) || !Array.isArray(files)) return new Set();
+    if (protocol === 2) {
+      if (!sha(translation) || files.includes('opentricky.wasm')) return new Set();
+      const tools = [...clientBuildFiles, 'opentricky.mjs'];
+      if (!tools.every(n => sha(assets?.[n])) || Object.keys(assets).length !== tools.length) return new Set();
+      required.push(...clientBuildFiles);
+    } else if (protocol === 1) {
+      required.push('opentricky.wasm');
+    } else return new Set();
     const allowed = new Set(required);
     for (const pkg of ['numpy', 'pillow']) {
       const wheel = files.find(

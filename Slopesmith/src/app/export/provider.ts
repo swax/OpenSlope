@@ -58,7 +58,9 @@ export interface BrowserExportOptions {
   request?: (url: string) => Promise<Response>;
 }
 
-export function browserExportProvider(opts: BrowserExportOptions): ExportProvider {
+export function browserExportProvider(opts: BrowserExportOptions): ExportProvider & {
+  referenceProps(level: string): Promise<PropsPayload>;
+} {
   const fetchJson = opts.request
     ? async <T>(url: string): Promise<T> => {
         const response = await opts.request!(url);
@@ -126,6 +128,10 @@ export function browserExportProvider(opts: BrowserExportOptions): ExportProvide
   };
 
   return {
+    // A browser play session can also request the source placements and
+    // replacement models. Reuse the geometry pass's promise for this level.
+    referenceProps: levelProps,
+
     async groupDefs(levels) {
       const payloads = await Promise.all(
         levels.map(level => fetchJson<GroupsPayload>(`/api/groups?level=${encodeURIComponent(level)}`)),

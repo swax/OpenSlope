@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
+import { compareCourse, observeCourse } from './parity.mjs';
 
-const [address, image] = process.argv.slice(2);
+const [address, image, desktopZip] = process.argv.slice(2);
 if (!address || !image) throw new Error('Pass a local /editor/ URL and the path to your USA Xbox ISO.');
 const url = new URL(address);
 if (
@@ -23,10 +24,19 @@ try {
   const page = await browser.newPage({ viewport: { width: 1360, height: 850 }, serviceWorkers: 'block' });
   const unexpected = [];
   const errors = [];
+  const requested = [];
+  const builds = [];
+  page.on('response', res => {
+    if (new URL(res.url()).pathname.startsWith('/__opentricky/web/') && !res.ok()) {
+      unexpected.push([res.status(), new URL(res.url()).pathname]);
+    }
+  });
   await page.context().route('**/*', route => {
     const request = route.request();
     const target = new URL(request.url());
+    if (target.pathname.startsWith('/__opentricky/web/')) requested.push(target.pathname.split('/').at(-1));
     if (
+      target.pathname.endsWith('/opentricky.wasm') ||
       (/^https?:$/.test(target.protocol) && target.origin !== url.origin) ||
       (target.pathname.startsWith('/__opentricky/') && request.method() !== 'GET')
     ) {
@@ -38,6 +48,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
     if (message.text().startsWith('HD:')) console.log(message.text());
+    if (message.text().startsWith('OpenTricky local build ')) builds.push(message.text().split(' ')[3]);
   });
   await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 120000 });
   assert.ok(
@@ -75,18 +86,38 @@ try {
   assert.match(await error.innerText(), /Xbox/);
   await file.setInputFiles(resolve(image));
   await panel.getByRole('button', { name: 'Try again' }).click();
-  await panel.getByText('Preparing the mountain', { exact: true }).waitFor({ timeout: 90000 });
+  await panel.getByText('Building OpenTricky on this device', { exact: true }).or(error).waitFor({ timeout: 90000 });
+  if (await error.isVisible()) throw new Error(await error.innerText());
   await panel.getByRole('button', { name: 'Cancel' }).click();
   await verifyClosed();
 
+  const clear = panel.getByRole('button', { name: 'Clear build' });
+  const waitForRace = async timeout => {
+    await running.or(error).waitFor({ timeout });
+    if (await error.isVisible()) throw new Error(await error.innerText());
+  };
   for (const width of ['960', '1280']) {
     await play.click();
     assert.ok(await start.isEnabled(), 'The accepted ISO should remain available in this tab');
+    if (width === '1280') {
+      await clear.waitFor({ state: 'visible' });
+      if (desktopZip) await observeCourse(page);
+    }
     await panel.locator('select').selectOption(width);
+    requested.length = 0;
     const began = Date.now();
     await start.click();
-    await running.or(error).waitFor({ timeout: 600000 });
-    if (await error.isVisible()) throw new Error(await error.innerText());
+    await waitForRace(1500000);
+    const first = width === '960';
+    assert.equal(builds.at(-1), first ? 'built' : 'hit');
+    for (const asset of ['clang.wasm.pack', 'lld.wasm.pack', 'host.pack', 'tools.zip']) {
+      assert.equal(requested.includes(asset), first, asset);
+    }
+    assert.equal(
+      requested.filter(asset => asset === 'decoder.wasm').length,
+      first ? 1 : 0,
+      'Use the integrity-checked decoder once per cold build',
+    );
     const canvas = running.locator('canvas');
     assert.equal(await canvas.getAttribute('width'), width);
     console.log('Race', width, 'started in', Math.round((Date.now() - began) / 1000), 'seconds');
@@ -97,16 +128,29 @@ try {
     await page.keyboard.press('Enter', { delay: 250 });
     await page.waitForTimeout(1200);
     assert.match(await running.locator('.sp-ot-fps').innerText(), /^[1-9]\d* fps$/);
-    if (width === '960') await page.keyboard.press('Escape');
-    else await panel.getByRole('button', { name: 'Exit to editor' }).click();
+    if (first) {
+      requested.length = 0;
+      const restart = Date.now();
+      await panel.getByRole('button', { name: 'Restart race' }).click();
+      await running.waitFor({ state: 'detached' });
+      await waitForRace(150000);
+      for (const asset of ['setup.worker.mjs', 'convert.worker.mjs', 'converter.zip', 'clang.wasm.pack']) {
+        assert.ok(!requested.includes(asset), 'Restart should reuse the course and game');
+      }
+      console.log('Restarted in', Math.round((Date.now() - restart) / 1000), 'seconds');
+      await page.keyboard.press('Escape');
+    } else await panel.getByRole('button', { name: 'Exit to editor' }).click();
     await verifyClosed();
   }
+  if (desktopZip) await compareCourse(page, resolve(desktopZip));
   await play.click();
+  await clear.click();
+  await clear.waitFor({ state: 'hidden' });
   await panel.getByRole('button', { name: 'Forget' }).click();
   assert.ok(await start.isDisabled());
   await page.keyboard.press('Escape');
   await verifyClosed();
-  console.log('PASS: invalid disc, cancellation, repeated races, return to editor and local runtime requests');
+  console.log('PASS: invalid disc, cancellation, cold build, cache hit, restart, local requests and cleanup');
 } finally {
   await browser.close();
 }
