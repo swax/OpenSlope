@@ -91,6 +91,10 @@ export interface ExportFolderOptions {
   lighting?: boolean;
   /** Add seeded lateral variation to the six gate-anchored race routes (default false). */
   aiPaths?: boolean;
+  /** In-memory Xbox conversion needs local packed meshes only. Standard exports keep all OBJ files. */
+  packedMeshes?: boolean;
+  signal?: AbortSignal;
+  onProgress?: (message: string) => void;
 }
 
 /** The folder name a document exports under: its own name in the extracted-data alphabet, upper-cased. */
@@ -118,6 +122,11 @@ export async function buildExportFolder(
   provider: ExportProvider,
   opts?: ExportFolderOptions,
 ): Promise<ExportFolder> {
+  const progress = (message: string) => {
+    opts?.signal?.throwIfAborted();
+    opts?.onProgress?.(message);
+  };
+  progress('Reading models and materials');
   const name = exportFolderName(doc);
   const revision = revisionPlacements(doc);
   const revisionSlot = revision?.slot;
@@ -275,6 +284,7 @@ export async function buildExportFolder(
     for (const rail of rails) needTable(railTubeTexture(rail, nativeArt.railSkins));
     if (doc.gems?.length && nativeArt.gemLevel) materialLevels.add(nativeArt.gemLevel);
   }
+  progress('Preparing shadows');
   const tables = await provider.materialTables([...materialLevels]);
   const shadowImages = new Map<string, Promise<Rgba | undefined>>();
   const readShadowImage = (ref: string): Promise<Rgba | undefined> => {
@@ -341,6 +351,7 @@ export async function buildExportFolder(
           },
           readShadowImage,
         );
+  progress('Baking terrain and lighting');
   const blockers = opts?.lighting === false ? [] : placedPropOccluders(shadowProps, shadowGeometry, maskOf);
   const files = buildLevelFiles(exportDoc, lights, {
     lighting: opts?.lighting,
@@ -349,6 +360,7 @@ export async function buildExportFolder(
     propLightPoint: localLightPoint,
     propOccluders: blockers,
   });
+  progress('Baking prop placements');
   const propGroups: BakedPropGroup[] = [];
 
   if (opts?.lighting === false)
@@ -462,7 +474,7 @@ export async function buildExportFolder(
         : [pp];
     });
     const { obj: startObj, v, vt } = objCounts();
-    const bake = bakePlacedProps(expanded, geometryOf, combiner, v, vt, scrollIndexOf);
+    const bake = bakePlacedProps(expanded, geometryOf, combiner, v, vt, scrollIndexOf, !opts?.packedMeshes);
     Object.assign(propClips, bake.propClips);
     if (bake.obj) {
       files.text['Props.obj'] = startObj + bake.obj;
@@ -493,7 +505,15 @@ export async function buildExportFolder(
   if (importedPlacements.length) {
     const { obj: startObj, v, vt } = objCounts();
     const importedCat = await importedCatalogue();
-    const bake = bakeImportedProps(importedPlacements, importedCat, v, vt, combiner, scrollIndexOf);
+    const bake = bakeImportedProps(
+      importedPlacements,
+      importedCat,
+      v,
+      vt,
+      combiner,
+      scrollIndexOf,
+      !opts?.packedMeshes,
+    );
     if (bake.obj) {
       files.text['Props.obj'] = startObj + bake.obj;
       propGroups.push(...bake.groups);
@@ -986,20 +1006,25 @@ export async function buildExportFolder(
   // renumber a level's existing instances (Props.obj tags groups `inst<n>` positionally).
   propGroups.push(...files.anchorGroups);
 
-  const canonical = buildCanonicalProps(propGroups, {
-    bakedGroups,
-    propClips,
-    propPoses,
-    collisionSounds,
-    collisionSoundClips,
-    ambientSounds,
-    propBounce,
-    propSurfaces,
-    propModePresence,
-    nativeCollisions,
-    propLighting,
-    effects: exportDoc.effects,
-  });
+  const canonical = buildCanonicalProps(
+    propGroups,
+    {
+      bakedGroups,
+      propClips,
+      propPoses,
+      collisionSounds,
+      collisionSoundClips,
+      ambientSounds,
+      propBounce,
+      propSurfaces,
+      propModePresence,
+      nativeCollisions,
+      propLighting,
+      effects: exportDoc.effects,
+    },
+    opts?.packedMeshes ? (path, bytes) => out.push({ path, bytes }) : undefined,
+  );
+  if (opts?.packedMeshes) delete files.text['Props.obj'];
   // These directories are complete snapshots of the structured prop bake. Clearing them is what makes a
   // re-export deterministic when a model loses a material submesh or a collision profile is disabled.
   remove.push('Meshes', 'Collision');
@@ -1017,13 +1042,16 @@ export async function buildExportFolder(
     logLines.push(`wrote ${fname} (${content.length.toLocaleString()} bytes)`);
   }
   // Every file that lands under Textures/, which is what the manifest's `staged` names have to agree with.
+  progress('Encoding textures, lightmaps and sky');
   const staged = new Set<string>();
   for (const [tname, rgba] of Object.entries(files.textures)) {
+    opts?.signal?.throwIfAborted();
     out.push({ path: `Textures/${tname}`, bytes: await provider.encodePng(rgba) });
     staged.add(tname);
     logLines.push(`wrote Textures/${tname}`);
   }
   for (const [lname, rgba] of Object.entries(files.lightmaps)) {
+    opts?.signal?.throwIfAborted();
     out.push({ path: `Lightmaps/${lname}`, bytes: await provider.encodePng(rgba) });
     logLines.push(`wrote Lightmaps/${lname}`);
   }
@@ -1071,6 +1099,7 @@ export async function buildExportFolder(
   // against the target's own bank, and Unity keeps the stored detail either way.
   let copied = 0;
   for (const [dest, src] of Object.entries(files.copyTextures)) {
+    opts?.signal?.throwIfAborted();
     let bytes: Uint8Array;
     try {
       bytes = await provider.referenceTexture(src.level, src.name);
@@ -1171,6 +1200,7 @@ export async function buildExportFolder(
       `public distribution: ${provenance.publicDistribution})`,
   );
 
+  progress('Preparing course audio');
   const disc = discRecipeFiles(name, { ...(await provider.discRecipePaths(revisionSlot)), revisionSlot });
   out.push(...disc.files);
   logLines.push(...disc.log);
@@ -1248,6 +1278,7 @@ export async function buildExportFolder(
   // Scene ▸ Sound selects an author-owned source by filename. Normalize it here, before the bake, so the
   // folder is self-contained and carries the exact Music/track.wav contract `repack` consumes
   // (Snowknife/CustomMusicInject.cs).
+  opts?.signal?.throwIfAborted();
   const raceMusic = await provider.stageRaceMusic(doc.raceMusic, doc.raceMusicArrangement);
   remove.push(...raceMusic.remove);
   out.push(...raceMusic.files);

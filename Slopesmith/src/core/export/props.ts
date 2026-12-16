@@ -247,7 +247,7 @@ function posedRawPoint(pose: Mat4, x: number, y: number, z: number): [number, nu
  * transform and the index bookkeeping in one place means a fix to either cannot land in just one of them.
  */
 function emitPosedSubs<S extends GeomSub>(
-  lines: string[],
+  lines: string[] | null,
   group: BakedPropGroup,
   subs: readonly S[],
   pose: Mat4,
@@ -268,19 +268,21 @@ function emitPosedSubs<S extends GeomSub>(
     const material =
       `${slot >= 0 ? `mat_${slot}${scr !== null ? `_scr${scr}` : ''}` : 'mat_untextured'}` +
       (obj !== null ? `_obj${obj}` : '');
-    lines.push(`usemtl ${material}`);
+    lines?.push(`usemtl ${material}`);
     const positions: number[] = [];
     for (let k = 0; k < sub.positions.length; k += 3) {
       const [rx, ry, rz] = posedRawPoint(pose, sub.positions[k], sub.positions[k + 1], sub.positions[k + 2]);
       positions.push(rx, ry, rz);
-      lines.push(`v ${rx.toFixed(3)} ${ry.toFixed(3)} ${rz.toFixed(3)}`);
+      lines?.push(`v ${rx.toFixed(3)} ${ry.toFixed(3)} ${rz.toFixed(3)}`);
     }
-    for (let k = 0; k < sub.uvs.length; k += 2) lines.push(`vt ${sub.uvs[k].toFixed(6)} ${sub.uvs[k + 1].toFixed(6)}`);
+    if (lines)
+      for (let k = 0; k < sub.uvs.length; k += 2)
+        lines.push(`vt ${sub.uvs[k].toFixed(6)} ${sub.uvs[k + 1].toFixed(6)}`);
     for (let k = 0; k < sub.indices.length; k += 3) {
       const a = sub.indices[k],
         b = sub.indices[k + 1],
         c = sub.indices[k + 2];
-      lines.push(
+      lines?.push(
         `f ${vBase + a + 1}/${vtBase + a + 1} ${vBase + b + 1}/${vtBase + b + 1} ${vBase + c + 1}/${vtBase + c + 1}`,
       );
     }
@@ -524,6 +526,7 @@ export function bakePlacedProps(
   vertexOffset = 0,
   uvOffset = 0,
   scrollIndexOf?: (prop: PlacedProp) => number | null,
+  preview = true,
 ): { obj: string; bakedGroups: BakedGroups; groups: BakedPropGroup[]; propClips: BakedPropClips } {
   const bakedGroups: BakedGroups = {};
   const groups: BakedPropGroup[] = [];
@@ -586,7 +589,7 @@ export function bakePlacedProps(
     const motion = animation ? bakedPropClip(animation, placementMatrix(p)) : null;
     if (motion && p.id) propClips[p.id] = motion.clip;
     ({ vBase, vtBase } = emitPosedSubs(
-      lines,
+      preview ? lines : null,
       group,
       mg.subs,
       placementMatrix(p),
@@ -826,6 +829,7 @@ export function bakeImportedProps(
   uvOffset: number,
   combiner: MaterialCombiner,
   scrollIndexOf?: (prop: PlacedProp) => number | null,
+  preview = true,
 ): {
   obj: string;
   baked: number;
@@ -878,7 +882,7 @@ export function bakeImportedProps(
     const motion = model.animation ? bakedPropClip(model.animation, pose) : null;
     if (motion && pp.id) propClips[pp.id] = motion.clip;
     ({ vBase, vtBase } = emitPosedSubs(
-      lines,
+      preview ? lines : null,
       group,
       model.subs,
       pose,

@@ -28,15 +28,18 @@ function createWorkspaceAssets(cacheScope?: string) {
       mapSourceRequest(input).version ? fetchVersionedAsset(input, init) : rawWorkspaceFetch(input, init),
     key: referenceAssetCacheKey,
     validate: validateReferenceAssetResponse,
-    cache: browserAssetCache(async () => {
-      if (cacheScope) return cacheScope;
-      const account = await currentAccount();
-      return 'user' in account
-        ? `member:${account.user.id}`
-        : account.accounts === 'open' && !account.offline
-          ? 'open-server'
-          : 'device';
-    }),
+    cache: browserAssetCache(
+      async () => {
+        if (cacheScope) return cacheScope;
+        const account = await currentAccount();
+        return 'user' in account
+          ? `member:${account.user.id}`
+          : account.accounts === 'open' && !account.offline
+            ? 'open-server'
+            : 'device';
+      },
+      { backgroundWrites: true },
+    ),
   });
 }
 let assets = createWorkspaceAssets();

@@ -1,6 +1,7 @@
 /** Local development server only. Never accept client paths, command-line options or game data. */
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
+import { webFiles } from './web/files';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,17 +35,80 @@ async function compile(source: string, output: string) {
   });
 }
 
+const webDir = fileURLToPath(new URL('../../../temp/opentricky-web/site/', import.meta.url));
+const mime: Record<string, string> = {
+  mjs: 'text/javascript',
+  js: 'text/javascript',
+  wasm: 'application/wasm',
+  json: 'application/json',
+  zip: 'application/zip',
+  whl: 'application/octet-stream',
+};
+
 export function openTrickyPlugin(apiHost: string): Plugin {
+  const enabled = local.has(apiHost) && !requiresAccounts() && !behindProxy();
+  const files = enabled ? webFiles(webDir) : new Set<string>();
   let busy = false;
   return {
     name: 'slopesmith-local-opentricky',
     apply: 'serve',
     config() {
       return {
-        define: { 'import.meta.env.LOCAL_OPENTRICKY': local.has(apiHost) && !requiresAccounts() && !behindProxy() },
+        define: {
+          'import.meta.env.LOCAL_OPENTRICKY': enabled,
+          'import.meta.env.OPENTRICKY_WEB': !!files.size,
+        },
+        ...(files.size && {
+          server: {
+            headers: {
+              'Cross-Origin-Opener-Policy': 'same-origin',
+              'Cross-Origin-Embedder-Policy': 'require-corp',
+            },
+          },
+        }),
       };
     },
+    configResolved(config) {
+      // Never expose build artifacts through Vite's general filesystem handler.
+      config.server.fs.deny.push('**/temp/opentricky-web/**');
+    },
     configureServer(server) {
+      // Strictly read-only. No request bodies, disc data or project identifiers
+      // are needed by the private browser runtime.
+      server.middlewares.use('/__opentricky/web', async (req, res) => {
+        const name = req.url?.slice(1) ?? '';
+        const site = req.headers['sec-fetch-site'];
+        if (
+          !files.has(name) ||
+          !local.has(req.socket.remoteAddress ?? '') ||
+          req.method !== 'GET' ||
+          (site && site !== 'same-origin' && site !== 'none') ||
+          !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '') ||
+          requiresAccounts() ||
+          behindProxy()
+        ) {
+          res.writeHead(404).end();
+          return;
+        }
+        try {
+          const path = join(webDir, name);
+          const size = (await stat(path)).size;
+          res.writeHead(200, {
+            'Content-Type': mime[name.split('.').pop() ?? ''],
+            'Content-Length': size,
+            // Vite's own header middleware runs later. Module workers also require
+            // the isolation headers when their owner uses shared WebAssembly memory.
+            'Cross-Origin-Embedder-Policy': 'require-corp',
+            'Cross-Origin-Resource-Policy': 'same-origin',
+            'Cache-Control': 'private, no-cache',
+            'X-Content-Type-Options': 'nosniff',
+          });
+          await pipeline(createReadStream(path), res);
+        } catch {
+          if (!res.headersSent) res.writeHead(404).end();
+          else res.destroy();
+        }
+      });
       server.middlewares.use('/__opentricky', async (req, res) => {
         const host = req.headers.host ?? '';
         if (

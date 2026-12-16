@@ -389,7 +389,12 @@ function packClip(clip: BakedPropClip, frame: NativeFrame | null): PackedClip | 
 
 const fixed = (value: number, places: number): string => (Number.isFinite(value) ? value : 0).toFixed(places);
 
-function renderMesh(sub: BakedPropSubmesh, frame: NativeFrame | null, rest: RestFrame | null): string {
+function renderMesh(
+  sub: BakedPropSubmesh,
+  frame: NativeFrame | null,
+  rest: RestFrame | null,
+  packed: boolean,
+): string | Uint8Array {
   const point = (index: number): number[] =>
     objectPoint(
       localPoint([sub.positions[index * 3], sub.positions[index * 3 + 1], sub.positions[index * 3 + 2]], frame),
@@ -416,6 +421,29 @@ function renderMesh(sub: BakedPropSubmesh, frame: NativeFrame | null, rest: Rest
       );
     }
   }
+  const hasUvs = sub.uvs.length >= (sub.positions.length / 3) * 2;
+  const normalOf = (id: number) => {
+    const normal = normals.get(id) ?? [0, 0, 1];
+    const n = length3(normal);
+    return n > 1e-9 ? normal.map(value => value / n) : [0, 0, 1];
+  };
+  if (packed) {
+    // OTM1. Twelve-byte header, float32 position / normal / UV, then uint32
+    // triangle indices. Keep the OBJ precision so the same models still share.
+    const data = new ArrayBuffer(12 + used.length * 32 + sub.indices.length * 4);
+    new Uint32Array(data, 0, 3).set([0x314d544f, used.length, sub.indices.length]);
+    const v = new Float32Array(data, 12, used.length * 8);
+    let at = 0;
+    for (const id of used) {
+      for (const p of point(id)) v[at++] = +fixed(p, 3);
+      for (const n of normalOf(id)) v[at++] = +fixed(n, 4);
+      v[at++] = hasUvs ? +fixed(sub.uvs[2 * id], 6) : 0.5;
+      v[at++] = hasUvs ? +fixed(sub.uvs[2 * id + 1], 6) : 0.5;
+    }
+    const idx = new Uint32Array(data, 12 + used.length * 32);
+    for (let i = 0; i < idx.length; i++) idx[i] = localIndex.get(sub.indices[i])! - 1;
+    return new Uint8Array(data);
+  }
   const lines = ['# SlopeSmith canonical prop mesh'];
   for (const id of used)
     lines.push(
@@ -423,13 +451,10 @@ function renderMesh(sub: BakedPropSubmesh, frame: NativeFrame | null, rest: Rest
         .map(value => fixed(value, 3))
         .join(' ')}`,
     );
-  const hasUvs = sub.uvs.length >= (sub.positions.length / 3) * 2;
   for (const id of used)
     lines.push(hasUvs ? `vt ${fixed(sub.uvs[id * 2], 6)} ${fixed(sub.uvs[id * 2 + 1], 6)}` : 'vt 0.500000 0.500000');
   for (const id of used) {
-    let normal = normals.get(id) ?? [0, 0, 1];
-    const n = length3(normal);
-    normal = n > 1e-9 ? normal.map(value => value / n) : [0, 0, 1];
+    const normal = normalOf(id);
     lines.push(`vn ${normal.map(value => fixed(value, 4)).join(' ')}`);
   }
   for (let k = 0; k + 2 < sub.indices.length; k += 3) {
@@ -518,6 +543,7 @@ const wantsCollision = (name: string): boolean =>
 export function buildCanonicalProps(
   sourceGroups: readonly BakedPropGroup[],
   metadata: CanonicalPropMetadata,
+  binaryMesh?: (path: string, bytes: Uint8Array) => void,
 ): CanonicalPropFiles {
   const groups = sourceGroups
     .filter(group => group.subs.some(sub => sub.indices.length >= 3))
@@ -587,8 +613,10 @@ export function buildCanonicalProps(
     const objects = packed?.objects ?? [newModelObject(0, -1)];
     group.subs.forEach((sub, subIndex) => {
       const owner = packed && sub.object >= 0 && sub.object < packed.packedOf.length ? packed.packedOf[sub.object] : 0;
-      const meshName = `prop_${String(groupIndex).padStart(4, '0')}_${String(subIndex).padStart(2, '0')}.obj`;
-      files[`Meshes/${meshName}`] = renderMesh(sub, frame, packed?.rest[owner] ?? null);
+      const meshName = `prop_${String(groupIndex).padStart(4, '0')}_${String(subIndex).padStart(2, '0')}.${binaryMesh ? 'otm' : 'obj'}`;
+      const mesh = renderMesh(sub, frame, packed?.rest[owner] ?? null, !!binaryMesh);
+      if (typeof mesh === 'string') files[`Meshes/${meshName}`] = mesh;
+      else binaryMesh!(`Meshes/${meshName}`, mesh);
       objects[owner].MeshData.push({ MeshPath: meshName, MaterialID: sub.slot });
       meshes++;
     });
@@ -718,7 +746,7 @@ export function buildCanonicalProps(
 
   files['Models.json'] = JSON.stringify({ Models: models }, null, 2) + '\n';
   files['Instances.json'] = JSON.stringify({ Instances: instances }, null, 2) + '\n';
-  files['Props.obj'] = renderWorldProps(groups);
+  if (!binaryMesh) files['Props.obj'] = renderWorldProps(groups);
   files['PropsCollision.obj'] = collisionWorld.join('\n') + '\n';
   return {
     text: files,

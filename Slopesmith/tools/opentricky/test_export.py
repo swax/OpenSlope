@@ -13,7 +13,7 @@ import atlas
 
 from build import source_folder, write_package
 from detail import Detail, HEADER, IMAGE, MESH, key, mipchain
-from geometry import child, equivalent, group_models
+from geometry import child, equivalent, geometry, group_models
 
 
 class MapTests(unittest.TestCase):
@@ -38,6 +38,24 @@ class MapTests(unittest.TestCase):
         self.assertEqual(len(poses), 4)
         self.assertEqual([r["ModelID"] for r in rows], [0, 0, 1, 2])
         self.assertEqual([r["EffectSlotIndex"] for r in rows], list(range(4)))
+
+    def test_web_mesh_matches_canonical_obj(self):
+        # Same position, normal, UV and index conventions as the editor.
+        vertices = np.array([[0, 0, 0, 0, 0, 1, 0, 0],
+                             [1, 0, 0, 0, 0, 1, 1, 0],
+                             [0, 1, 0, 0, 0, 1, 0, 1]], dtype="<f4")
+        raw = struct.pack("<4sII", b"OTM1", 3, 3) + vertices.tobytes() + struct.pack("<3I", 0, 1, 2)
+        path = self.root / "Meshes/a.otm"
+        path.write_bytes(raw)
+        mesh = dict(self.mesh, MeshPath=path.name)
+        expected = geometry(self.root, self.mesh)
+        for actual, wanted in zip(geometry(self.root, mesh), expected, strict=True):
+            np.testing.assert_array_equal(actual, wanted)
+        for damaged in (b"", b"BAD!" + raw[4:], raw[:-1], raw[:-4] + struct.pack("<I", 3),
+                        raw[:12] + struct.pack("<f", float("nan")) + raw[16:]):
+            path.write_bytes(damaged)
+            with self.assertRaisesRegex(ValueError, "Invalid packed geometry"):
+                geometry(self.root, mesh)
 
     def test_basis(self):
         v = np.column_stack((np.eye(3), np.eye(3)))

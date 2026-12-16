@@ -69,12 +69,17 @@ export async function validateReferenceAssetResponse(input: RequestInfo | URL, r
 }
 
 /** Browser storage is optional. Account/policy scopes keep private cache entries out of public playback. */
-export function browserAssetCache(scope: () => Promise<string>): AssetCache {
+export function browserAssetCache(
+  scope: () => Promise<string>,
+  options: { backgroundWrites?: boolean } = {},
+): AssetCache {
+  let queuedBytes = 0,
+    queuedCount = 0;
   let writing: Promise<void> = Promise.resolve();
   const stores = new Map<string, Promise<{ cache: Cache; sizes?: Map<string, number>; total: number }>>();
-  async function open() {
+  async function open(account?: Promise<string>) {
     if (typeof caches === 'undefined') return undefined;
-    const name = `slopesmith.reference-assets.v1.${encodeURIComponent(await scope())}`;
+    const name = `slopesmith.reference-assets.v1.${encodeURIComponent(await (account ?? scope()))}`;
     let store = stores.get(name);
     if (!store) {
       store = caches.open(name).then(cache => ({ cache, total: 0 }));
@@ -88,8 +93,16 @@ export function browserAssetCache(scope: () => Promise<string>): AssetCache {
       return (await open())?.cache.match(key);
     },
     put(key, response, bytes) {
+      // Optional disk persistence must not hold hundreds of ready textures behind one Cache.put.
+      // Bound outstanding response bodies by the same limits as the persisted cache.
+      if (options.backgroundWrites && (queuedBytes + bytes > 128 * 1024 * 1024 || queuedCount >= 4096))
+        return Promise.resolve();
+      // Capture the scope now. A queued write can finish after sign-out.
+      const account = scope();
+      // Observe an early rejection until the serialized write handles it.
+      void account.catch(() => {});
       const work = writing.then(async () => {
-        const store = await open();
+        const store = await open(account);
         const limit = 128 * 1024 * 1024;
         if (!store || bytes > limit) return;
         const { cache } = store;
@@ -121,7 +134,14 @@ export function browserAssetCache(scope: () => Promise<string>): AssetCache {
         store.total = total;
       });
       writing = work.catch(() => stores.clear());
-      return work;
+      if (!options.backgroundWrites) return work;
+      queuedBytes += bytes;
+      queuedCount++;
+      void writing.then(() => {
+        queuedBytes -= bytes;
+        queuedCount--;
+      });
+      return Promise.resolve();
     },
   };
 }

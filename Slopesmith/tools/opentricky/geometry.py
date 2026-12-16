@@ -28,6 +28,26 @@ def read(root, name, default=None):
 def geometry(root, mesh):
     """Slopesmith writes matched position/normal/UV indices and triangles in local centimetres."""
     path = child(root / "Meshes", mesh["MeshPath"])
+    if path.suffix == ".otm":
+        # Packed browser export of the same local, matched-index OBJ data.
+        data = path.read_bytes()
+        if len(data) < 12:
+            raise ValueError(f"Invalid packed geometry in {path.name}")
+        magic, n, count = struct.unpack_from("<4sII", data)
+        if magic != b"OTM1" or not n or not count or count % 3 or len(data) != 12 + 32*n + 4*count:
+            raise ValueError(f"Invalid packed geometry in {path.name}")
+        vertices = np.frombuffer(data, "<f4", 8*n, 12).reshape(-1, 8).copy()
+        normal = vertices[:, 3:6]
+        lengths = np.linalg.norm(normal, axis=1, keepdims=True)
+        np.divide(normal, lengths, out=normal, where=lengths > 0)
+        vertices[:, 7] = 1 - vertices[:, 7]
+        idx = np.frombuffer(data, "<u4", count, 12 + 32*n).reshape(-1, 3)
+        if idx.max() >= n:
+            raise ValueError(f"Invalid packed geometry in {path.name}")
+        idx = idx[(idx[:, 0] != idx[:, 1]) & (idx[:, 1] != idx[:, 2]) & (idx[:, 2] != idx[:, 0])]
+        if not len(idx) or not np.isfinite(vertices).all():
+            raise ValueError(f"Invalid packed geometry in {path.name}")
+        return vertices, idx.ravel()
     lines = path.read_bytes().splitlines()
 
     def array(prefix, width, dtype="<f4"):

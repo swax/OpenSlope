@@ -1,6 +1,6 @@
 import { readLevelGroups } from '../routes/groups';
 import { listLevelOrigins } from '../routes/levels';
-import { serverMapAssetVersion, serverMapAssetManifest } from '../asset-versions';
+import { serverMapAssetVersion, serverMapAssetManifest, verifiedPropBank } from '../asset-versions';
 import {
   cloneImportedProp,
   deleteImportedProp,
@@ -193,6 +193,11 @@ export const propRoutes: Record<string, ApiHandler> = {
         await responseCache.jsonBytes(req, res, `props:${level}`, async () => {
           const asset = parseAssetVersion(url.searchParams.get('assetVersion') ?? '');
           if (asset?.kind === 'prop' || asset?.kind === 'body') {
+            const bank = verifiedPropBank(level, asset.id);
+            if (bank) {
+              res.setHeader('x-slopesmith-persistent-cache', 'hit');
+              return Buffer.from(JSON.stringify(propAssetPayload(bank, asset)));
+            }
             const generated = await readLevelPropsWithCacheInfo(level);
             res.setHeader('x-slopesmith-persistent-cache', generated.cache);
             return Buffer.from(JSON.stringify(propAssetPayload(generated.payload, asset)));

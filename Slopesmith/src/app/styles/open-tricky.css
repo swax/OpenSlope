@@ -1,0 +1,152 @@
+.sp-ot::backdrop {
+  background: #020812cb;
+}
+.sp-modal.sp-export-modal.sp-ot {
+  width: min(490px, 94vw);
+  padding: 20px;
+  max-height: 96vh;
+}
+.sp-ot [hidden] {
+  display: none !important;
+}
+.sp-ot .sp-ot-head,
+.sp-ot-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.sp-ot-head h3 {
+  margin: 0;
+  flex-shrink: 0;
+}
+.sp-ot-course {
+  color: #8ed4ff;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sp-ot-setup,
+.sp-ot-progress {
+  background: #0b1622;
+  padding: 14px 16px;
+  border: 1px solid #293f52;
+  border-radius: 6px;
+  margin-top: 15px;
+}
+.sp-ot-info {
+  margin: 0 0 14px;
+  color: #bcd0df;
+}
+.sp-ot-field {
+  display: block;
+  font-weight: 600;
+}
+.sp-ot-field + .sp-ot-field {
+  margin-top: 10px;
+}
+.sp-ot-picker {
+  display: flex;
+  align-items: center;
+  margin-top: 7px;
+  gap: 9px;
+}
+.sp-ot-picker button {
+  flex: none;
+}
+.sp-ot-picker .sp-ot-disc {
+  flex: 1;
+  min-width: 0;
+}
+.sp-ot-field select {
+  margin-bottom: 0;
+}
+.sp-ot-disc {
+  font-weight: normal;
+  color: #8ed4ff;
+  overflow-wrap: anywhere;
+}
+.sp-ot-line {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sp-ot-message {
+  color: #bcd0df;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 15vh;
+  overflow: auto;
+}
+.sp-ot-progress progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  accent-color: #62c8fa;
+  margin: 12px 0;
+}
+.sp-ot-progress.error {
+  border-color: #945958;
+}
+.sp-ot-progress.error .sp-ot-phase {
+  color: #ffa594;
+}
+.sp-ot-progress.error progress {
+  display: none;
+}
+.sp-ot-keys {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 9px;
+  margin: 15px 0 9px;
+  color: #a9bfd1;
+  font-size: 11px;
+}
+.sp-ot-keys kbd {
+  display: inline-block;
+  color: #e5f3fe;
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid #405975;
+  font: 600 11px system-ui;
+}
+.sp-ot .sp-modal-actions {
+  align-items: center;
+}
+.sp-ot-fps {
+  margin-right: auto;
+  color: #85a8c0;
+  font-variant-numeric: tabular-nums;
+}
+.sp-modal.sp-export-modal.sp-ot.running {
+  width: min(98vw, 1490px, calc((100dvh - 146px) * 4 / 3 + 26px));
+  padding: 12px;
+  max-width: 98vw;
+  max-height: 100dvh;
+}
+.sp-ot.running .sp-ot-head {
+  margin-bottom: 10px;
+}
+.sp-ot-screen {
+  background: black;
+}
+.sp-ot-screen canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4/3;
+  outline: none;
+}
+.sp-ot.running .sp-ot-keys {
+  margin: 10px 0 0;
+}
+@media (max-height: 580px) {
+  .sp-ot.running .sp-ot-keys,
+  .sp-ot.running .sp-ot-head {
+    display: none;
+  }
+  .sp-modal.sp-export-modal.sp-ot.running {
+    width: min(98vw, calc((100dvh - 70px) * 4 / 3 + 26px));
+  }
+}

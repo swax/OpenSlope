@@ -17,6 +17,7 @@ import {
   listCheckpoints,
   listProjects,
   openProject,
+  projectManifest,
   ProjectPermissionError,
   readCheckpoint,
   type ProjectSnapshot,
@@ -62,7 +63,7 @@ export function currentProjectAssetScope(): string {
   return `project:${context().projectId}:`;
 }
 
-export function withProjectAssets<T>(snapshot: ProjectSnapshot, run: () => T): T {
+export function withProjectAssets<T>(snapshot: Pick<ProjectSnapshot, 'project'>, run: () => T): T {
   return contexts.run({ projectId: snapshot.project.id, root: join(snapshot.project.folder, 'assets') }, run);
 }
 
@@ -118,6 +119,20 @@ export async function withRequestProjectAssets<T>(
   run: () => T | Promise<T>,
   enforceEdit = false,
 ): Promise<T> {
+  // A browser export can request hundreds of assets. Once the project's library is complete,
+  // reads only need its directory. Parsing and reconciling a large document per texture serializes
+  // those requests behind the project lock. Writes and unfinished migrations still take the full path.
+  if (req.method === 'GET' && !enforceEdit) {
+    const id = new URL(req.url ?? '/', 'http://localhost').searchParams.get('project')?.trim();
+    if (id) {
+      const project = await projectManifest(id).catch(() => {
+        throw new NoOpenProjectError(`This server has no mountain ${id}.`);
+      });
+      if (await migrationComplete(join(project.folder, 'assets', MIGRATION_FILE))) {
+        return await withProjectAssets({ project }, run);
+      }
+    }
+  }
   const snapshot = await requestProjectSnapshot(req);
   if (enforceEdit) {
     const identity = (req as IncomingMessage & { identity?: Identity }).identity;
@@ -136,6 +151,11 @@ export async function withRequestProjectAssets<T>(
 // ---- one-way migration out of Maps/Custom -----------------------------------------------------------
 
 const MIGRATION_FILE = '.legacy-library-migrated-v1.json';
+
+async function migrationComplete(marker: string): Promise<boolean> {
+  const prior = await readJsonOr<{ missing?: string[] } | null>(marker, null);
+  return !!prior && !prior.missing?.length;
+}
 
 /**
  * A portable import is born with a project-owned asset library; it is not an old mountain waiting to be
@@ -251,10 +271,9 @@ async function copyOptional(source: string, destination: string, copied: string[
 export async function migrateLegacyProjectAssets(snapshot: ProjectSnapshot): Promise<void> {
   const root = join(snapshot.project.folder, 'assets');
   const marker = join(root, MIGRATION_FILE);
-  const prior = await readJsonOr<{ missing?: string[] } | null>(marker, null);
   // A complete migration is final. An earlier pass with missing dependencies is retried so restoring a
   // legacy file after Slopesmith first noticed the hole does not require marker surgery.
-  if (prior && !prior.missing?.length) return;
+  if (await migrationComplete(marker)) return;
 
   const wanted = wantedAssets();
   collectDocumentAssets(snapshot.document, wanted);

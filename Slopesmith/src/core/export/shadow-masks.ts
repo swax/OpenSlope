@@ -39,7 +39,10 @@ export async function preparePropShadowMasks(
       }
       if (policy.mode === 'opaque' || (!policy.mode && !policy.alphaPass && !policy.priority && !policy.pixelAlpha))
         continue;
-      const tile = resolvePropTex(prop.level, material.frames[0] ?? material.tex);
+      // Imported flipbook frames are bare filenames. Their bank is carried
+      // by the parent material (e.g. Custom), not the @import model id.
+      const base = resolvePropTex(prop.level, material.tex);
+      const tile = material.frames[0] ? resolvePropTex(base.level, material.frames[0]) : base;
       if (!tile.name) continue;
       const ref = makeTexRef(tile.level, tile.name);
       let image = images.get(ref);

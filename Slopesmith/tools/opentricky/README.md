@@ -1,5 +1,53 @@
 # OpenTricky map export
 
+## Play in the browser
+
+The optional **Test (7) → Play in OpenTricky** button starts a single-player Xbox race on the current edited mountain. It is available in the local, single-user development editor when the private browser runtime is installed. Select your authored mountain in Test mode, choose your own **SSX Tricky (USA) Xbox** ISO or XISO, and press **Start race**. Camera, avatar, start markers and game modes in Slopesmith's own simulator are separate from OpenTricky.
+
+The editor takes an in-memory snapshot including unsaved edits. It reads any needed project assets normally. A browser worker checks the disc, builds the Xbox course with HD geometry and textures, and hands the result directly to the game worker. The worker reads files from the selected ISO on demand. The disc, compiled course and HD payload stay on the client. There is no ZIP installation, server conversion job, native game window or change to a save file. **Forget** clears the disc selection in this tab. The next race always rebuilds from the current mountain.
+
+| Action | Keyboard |
+| --- | --- |
+| Steer and lean | W A S D |
+| Spins, flips, menus | Arrow keys |
+| Jump or confirm | Space |
+| Boost or tweak | Shift |
+| Grabs | Q E Z X |
+| Circle and triangle | C and V |
+| Pause | Enter |
+| Return to the editor | Esc or **Exit to editor** |
+
+A standard browser gamepad also works through the Xbox pad adapter. The game uses OpenTricky's default four-shoulder layout. If the map has a decodable custom race track, it loops separately from the game effects. Otherwise the game retains the disc soundtrack. The custom track uses the authored loop points. Adaptive track changes are outside this browser target.
+
+### One-time local setup
+
+Use the OpenTricky checkout containing `port/web`, a generated game from your own disc, and a matching Custom-Maps-Converter checkout (tested at `f840c43`). See `port/web/README.md` there for the browser build. Use the normal Slopesmith dependencies and Python 3.12. Example commands from the Slopesmith folder follow. Adjust the three paths for your machine.
+
+```powershell
+$web = 'C:/git/OpenTricky-web'
+$sdk = 'C:/git/emsdk'
+$generated = 'C:/git/OpenTricky'
+python -B "$web/port/web/build.py" --sdk $sdk --source $generated --jobs 4
+python -B tools/opentricky/web/prepare.py --opentricky $web
+npm run dev
+```
+
+`--source` can name the same checkout as `$web` when that checkout has a generated game. Add `--tools C:/git/OpenTricky-Tools/Custom-Maps-Converter` to preparation to override the default converter location. The initial preparation downloads pinned Pyodide, NumPy and Pillow packages, verifies their checksums and keeps them in the ignored repository `temp/opentricky-web` folder. Rebuild after changing the C host and rerun preparation after changing either worker or converter. Restart the local development server when installing or removing the runtime. The browser path uses the Xbox disc directly and does not require a second PS2 ISO or a Snowknife repack.
+
+**Keep the generated runtime private.** It contains code generated from the game. The dev server serves only the runtime manifest and listed dependencies through a read-only loopback route. It uses cross-origin isolation to support shared WebAssembly memory. The feature is disabled in hosted, proxied and account-protected instances. No game data or generated code belongs in source control or a public deployment.
+
+Use a recent 64-bit desktop Chromium browser with hardware acceleration, WebGL 2, S3TC, OffscreenCanvas and WebAssembly threads, SIMD and tail calls. A large mountain can take a minute or more to build and uses substantial memory. Render resolution controls the 4:3 canvas independently of HD asset quality. This experimental target uses the first Single Event slot and the original race start. It does not run multiplayer, persistent saves or launcher settings. Some effects can differ from desktop OpenTricky. Use the regular ZIP export below for desktop play.
+
+### Optional local race check
+
+From Slopesmith, run the following with a private editor URL and a local Xbox disc. This check uses the installed Playwright Chromium binary or the path in `OPENTRICKY_CHROME`. It rejects non-loopback URLs, blocks external HTTP requests, exercises a bad disc and cancellation, launches two races, and checks that all OpenTricky workers shut down. It creates no game fixtures or recordings.
+
+```powershell
+node tools/opentricky/web/smoke.mjs "http://localhost:5179/editor/MY_LEVEL?project=MY_PROJECT_ID" "C:/path/to/my-disc.iso"
+```
+
+## Desktop map export
+
 Run the local, single-user Slopesmith editor with `npm run dev`. Open a mountain in the server workspace and choose **File → Export → OpenTricky — custom map + HD detail**. The editor flushes pending saves, checks the project revision, bakes lighting and AI paths, then downloads a ZIP. Expect a few minutes for a large mountain. The local build can finish in the background if the download is cancelled.
 
 Extract the ZIP into `mods/maps` beside the OpenTricky executable. The resulting path should look like `mods/maps/MY_LEVEL/custom.big`. On **Select Venue**, press **R3**, pick your map, and start a race. The venue supplies music and ambient sound. Automatic venue selection and course-specific music overrides are separate features.

@@ -463,6 +463,13 @@ export class Viewport {
   // camera navigation (fly/orbit/twist/zoom/projection/view) + the upper-right nav gizmo live in
   // CameraController (this.cameraCtl); the shell keeps the render loop, the router the pointer dispatch that drives it.
   private timer = new THREE.Timer();
+
+  // A second WebGL context owns the screen during an external race. Keep the
+  // clock up to date without rendering thousands of hidden mountain objects.
+  private externalPlayback = false;
+  setExternalPlayback(active: boolean) {
+    this.externalPlayback = active;
+  }
   /** The camera's WORLD eye, resolved once a frame. Identical to `camera.position` for every editor view; a VR
    *  ride parents the camera to its headset rig, where the local position is the wearer's own head offset. */
   private eyeWorld = new THREE.Vector3();
@@ -1741,7 +1748,12 @@ export class Viewport {
       const dt = this.timer.getDelta();
       // makeXRCompatible can invalidate handles before Chrome delivers webglcontextlost. Keep simulation's
       // clock current, but submit no rendering (including the navigation gizmo) during that transition.
-      if (this.stage.xrContextPreparing || this.renderer.getContext().isContextLost()) return;
+      if (
+        (this.externalPlayback && !frame) ||
+        this.stage.xrContextPreparing ||
+        this.renderer.getContext().isContextLost()
+      )
+        return;
       // The headset reads first: on foot it IS the frame's simulation, and riding it is the controller input and
       // the gaze the physics below is about to steer on.
       let phaseStarted = performance.now();

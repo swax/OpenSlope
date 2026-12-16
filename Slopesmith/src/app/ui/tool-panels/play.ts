@@ -315,6 +315,25 @@ export function buildPlayTools(ctx: ToolsContext) {
       addScreenLaunch(); // desktop/phone: preserve the ordinary flat-Play-first flow
       addVrLaunch();
     }
+    if (import.meta.env?.OPENTRICKY_WEB && store.playTarget !== 'reference') {
+      const launch = gui
+        .add(
+          {
+            openTricky: () => {
+              void import('../../export/open-tricky').then(({ playInOpenTricky }) =>
+                playInOpenTricky(store.mdoc, active => viewport.setExternalPlayback(active)),
+              );
+            },
+          },
+          'openTricky',
+        )
+        .name('▶ Play in OpenTricky');
+      tip(
+        launch,
+        'Race this mountain in OpenTricky.',
+        'Choose your US Xbox disc image. The HD map is built in this tab.',
+      );
+    }
     const watch = gui.add({ watch: () => play.startWatch() }, 'watch').name('👁 Watch the AI');
     if (store.playAiMax === 0) watch.disable();
     if (store.playAiMax === 0) {

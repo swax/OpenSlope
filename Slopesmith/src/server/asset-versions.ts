@@ -21,6 +21,23 @@ import { readLevelProps } from './routes/props';
 const manifests = new Map<string, Promise<AssetManifest>>();
 const manifestReads = new Map<string, Promise<AssetManifest>>();
 
+// A pinned course can request hundreds of individual props and physics bodies from the same
+// source bank. Keep one decoded bank, bounded regardless of how many courses are opened.
+// Only verified immutable identities may reuse it. Mutable /api/props reads bypass this.
+let activeBank:
+  | {
+      level: string;
+      root: string;
+      ids: Set<string>;
+      payload: Awaited<ReturnType<typeof readLevelProps>>;
+    }
+  | undefined;
+
+export function verifiedPropBank(level: string, id: string) {
+  const bank = activeBank;
+  return bank && bank.root === mapsRoot() && bank.level === level && bank.ids.has(id) ? bank.payload : undefined;
+}
+
 export async function serverMapAssetManifest(name: string): Promise<AssetManifest> {
   const level = await resolveServerMapName(name);
   if (!level || safeDataName(level) !== level) throw new Error('Invalid asset map name.');
@@ -49,7 +66,13 @@ async function readServerManifest(level: string): Promise<AssetManifest> {
     // Retain only the current snapshot of this bank.
     for (const previous of manifests.keys())
       if (previous.startsWith(`${mapsRoot()}/${level}/`)) manifests.delete(previous);
-    value = readAssetManifest(referenceMapData(), level, () => readLevelProps(level)).then(manifest => {
+    let decoded: Awaited<ReturnType<typeof readLevelProps>> | undefined;
+    const root = mapsRoot();
+    value = readAssetManifest(referenceMapData(), level, async () => {
+      decoded = await readLevelProps(level);
+      return decoded;
+    }).then(manifest => {
+      if (decoded) activeBank = { root, level, payload: decoded, ids: new Set(manifest.assets.map(a => a.id)) };
       for (const asset of manifest.assets) registerServerAssetVersion(asset.id, level);
       return manifest;
     });
