@@ -1,10 +1,12 @@
 // tier: fast
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { clientSnapshot } from '../tools/opentricky/web/snapshot';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { clientBuildFiles, webFiles } from '../tools/opentricky/web/files';
 
 const root = mkdtempSync(join(tmpdir(), 'slopesmith-test-runtime-'));
@@ -70,18 +72,24 @@ try {
   assert.equal(probe({ files: allowed.map(n => (n.startsWith('numpy-') ? 'numpy-../x.whl' : n)) }).size, 0);
   const sha = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
   const lock = readFileSync(new URL('../tools/opentricky/web/versions.json', import.meta.url), 'utf8');
-  for (const pin of [JSON.parse(lock).player, JSON.parse(lock).converter]) {
-    assert.match(pin.commit, /^[a-f0-9]{40}$/);
-    assert.match(pin.repository, /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\.git$/);
-  }
-  const sourceLock = sha(lock.replaceAll('\r\n', '\n'));
+  const pins = JSON.parse(lock);
+  assert.deepEqual(Object.keys(pins).sort(), ['converter', 'emsdk']);
+  assert.match(pins.converter.commit, /^[a-f0-9]{40}$/);
+  assert.match(pins.converter.repository, /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\.git$/);
+  const revision = execFileSync('git', ['rev-parse', '--verify', ':Slopesmith/OpenTricky'], {
+    cwd: fileURLToPath(new URL('../../', import.meta.url)),
+    encoding: 'utf8',
+  }).trim();
+  assert.match(revision, /^[a-f0-9]{40}$/);
+  const sourceLock = sha(revision + '\n' + lock.replaceAll('\r\n', '\n'));
   const integrity = Object.fromEntries(allowed.map(name => [name, sha(readFileSync(join(root, name)))]));
   const assets = Object.fromEntries(toolNames.map(name => [name, integrity[name]]));
   const client = { ...builder, files: allowed, assets, integrity };
   writeFileSync(manifest, JSON.stringify(client));
   assert.ok(webFiles(root).size, 'explicit development builds are available locally');
   await assert.rejects(clientSnapshot(root), /Unpinned/);
-  writeFileSync(manifest, JSON.stringify({ ...client, sourceLock: '0'.repeat(64) }));
+  const oldPlayer = sha('0'.repeat(40) + '\n' + lock.replaceAll('\r\n', '\n'));
+  writeFileSync(manifest, JSON.stringify({ ...client, sourceLock: oldPlayer }));
   assert.equal(webFiles(root).size, 0, 'a stale pin is hidden on the dev server too');
   await assert.rejects(clientSnapshot(root), /outdated/);
   writeFileSync(manifest, JSON.stringify({ ...client, sourceLock }));

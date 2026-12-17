@@ -75,10 +75,6 @@ export function openTrickyPlugin(apiHost: string): Plugin {
         }),
       };
     },
-    configResolved(config) {
-      // Never expose build artifacts through Vite's general filesystem handler.
-      config.server.fs.deny.push('**/temp/opentricky-web/**');
-    },
     configureServer(server) {
       // Strictly read-only. No request bodies, disc data or project identifiers
       // are needed by the private browser runtime.

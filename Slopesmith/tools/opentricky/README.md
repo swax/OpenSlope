@@ -44,22 +44,23 @@ When playing a revision, the converter uses lighting from matching source placem
 
 ### Build the pinned browser player
 
-From `Slopesmith`, install the normal editor dependencies and activate the emsdk version in [web/versions.json](web/versions.json). Use Python 3.12, Node 24, Git and a credential with read access to the private player repository. No disc is needed to build the site.
+From `Slopesmith`, install the editor dependencies and activate the emsdk version in [web/versions.json](web/versions.json). Use Python 3.12, Node 24 and Git. The [public player](https://github.com/swax/OpenTricky) is a submodule at `Slopesmith/OpenTricky`. No private repository credentials or game disc are needed to build the site.
 
 ```powershell
+git submodule update --init -- OpenTricky
 . C:/git/emsdk/emsdk_env.ps1
 npm run build:opentricky
 ```
 
-The command fetches the two full Git commit IDs, exports fresh source trees and runs the player tests and platform link check. It assembles the client in `../temp/opentricky-web/client`, then builds a separate private site and prints its output path. Git objects, checksum-verified compiler downloads and Python packages are cached under `../temp/opentricky-web`. A Git credential is only needed when fetching a missing commit. Keep credentials in Git's credential provider or the build host's secret store.
+OpenSlope pins the player through the submodule commit in its Git index. The build initializes a missing checkout and exports that exact commit to a temporary directory. Local edits, generated files and a different checked-out branch stay out of the build. The converter commit and SDK version come from `web/versions.json`.
 
-Public CI checks out submodules recursively. The private fork stays outside that list. A normal `npm run build` and the public verification commands need no private Git access. The browser never contacts either Git repository.
+The command runs the web player tests and compares the browser and native platform interfaces. It writes the client to `../temp/opentricky-web/client` and prints the path of a separate static site under `../temp/opentricky-web/`. The same directory holds the converter cache, compiler downloads and Python packages. The ordinary `npm run build` leaves the player out.
 
-To upgrade, test and push the player commit to the private fork, update its full commit ID in `versions.json` and rerun `npm run build:opentricky` and the race check below. Follow the same process for a converter update. Commit the lockfile with any editor changes it requires. To roll back, restore the previous pins and rebuild. A branch advancing does not change a pinned build.
+To upgrade the player, publish the tested commit to the public fork. From `Slopesmith`, check out that revision in `OpenTricky` and run `git add OpenTricky` in the parent repository. For converter or SDK updates, edit `web/versions.json`. Run `npm run build:opentricky` and the race check below before committing the updated pins in OpenSlope. A newer commit on the fork's main branch has no effect until you update the submodule pin.
 
 ### Local development
 
-To use the pins without producing a static site, run `python -B tools/opentricky/web/prepare.py --locked`, then `npm run dev`. Restart the local, single-user development server after enabling or disabling the player. If a branch change updates the lockfile, the dev server hides the outdated player on startup. Prepare the new pins and restart the server.
+To prepare the pinned client without building a static site, run `python -B tools/opentricky/web/prepare.py --locked`, then `npm run dev`. On startup the dev server hides a pinned client if the submodule revision or `versions.json` changed. Run the preparation command again and restart the server after a pin change.
 
 To test uncommitted changes in a separate player or converter checkout, use the explicit development path. The static packager rejects these unpinned tools. Rebuild the pinned client before deployment.
 
@@ -105,7 +106,7 @@ Use `npm run build:opentricky` for deployment. To rebuild the editor against an 
 node --import tsx tools/opentricky/web/static.ts
 ```
 
-The command verifies the lockfile fingerprint, tool manifest, allowlist and hashes, then prints the new `../temp/opentricky-web/static-…` directory. It leaves the normal `dist` and its offline cache unchanged. It excludes generated game code and the native desktop ZIP endpoint. It does include the fork's platform source, converter, translator and compiled third-party toolchain. Keep it private pending source and license review.
+The command verifies the submodule and tool version fingerprint, manifest, allowlist and hashes, then prints the new `../temp/opentricky-web/static-…` directory. It leaves the normal `dist` and its offline cache unchanged. It excludes generated game code and the native desktop ZIP endpoint. It does include the fork's platform source, converter, translator and compiled third-party toolchain. Keep it private pending source and license review.
 
 For a local preview with a workspace project, keep `npm run dev` running. In a second shell, use the **API** port from its output in place of the example port below.
 

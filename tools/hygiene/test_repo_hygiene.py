@@ -317,6 +317,7 @@ class RepoHygieneTests(unittest.TestCase):
             ".gitmodules",
             ".gitignore",
             "Snowknife/SSX-Library",
+            "Slopesmith/OpenTricky",
             "Slopesmith/.nvmrc",
             "Native/.clang-format",
             ".git-blame-ignore-revs",

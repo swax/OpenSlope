@@ -25,6 +25,9 @@ To enable **Build PS2 ISO** in a local build, install Python and the .NET SDK fr
 `npm run build:snowknife` in `Slopesmith`. This stages Snowknife and the browser .NET runtime in
 `public/snowknife`, which Vite serves in development and copies when building the client.
 
+For optional **Play in OpenTricky** support, follow the [web player build guide](tools/opentricky/README.md#build-the-pinned-browser-player).
+The player source lives in the public [OpenTricky submodule](https://github.com/swax/OpenTricky).
+
 ## Make your first course
 
 1. In the library, choose **New map**, name your mountain, and choose **Generated course** to start with terrain.
@@ -62,4 +65,4 @@ No game assets are included. Keep disc-derived maps and assets local/private; se
 
 Slopesmith is independent and unofficial. It is licensed under [Apache-2.0](LICENSE);
 see [NOTICE](NOTICE). The optional [QuadWild patches](tools/retopology/quadwild-patches/README.md)
-have their own scoped licensing terms.
+have their own scoped licensing terms. The OpenTricky submodule retains its upstream licenses.

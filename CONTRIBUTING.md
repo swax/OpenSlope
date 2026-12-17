@@ -80,7 +80,7 @@ The gate requires Rust 1.99+ (Cargo), the .NET 10 SDK, Node 24, Python 3 (CI use
 and a C++20 compiler. On Windows the native runner also discovers Visual Studio 2022 C++
 Build Tools and its bundled CMake without requiring them on `PATH`.
 
-Initialize the format-library submodule and install Slopesmith's locked dependencies once.
+Initialize the SSX-Library and OpenTricky submodules and install Slopesmith's locked dependencies once.
 The required hygiene checks use only Python's standard library:
 
 ```text

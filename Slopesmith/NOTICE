@@ -19,7 +19,10 @@ the boundary: the editor and API service under src/, the checks under scripts/, 
 tooling under tools/, the Blender bridge under blender/, the prop models under
 tools/prop-recipes/props/, and the accompanying prose in README.md and docs/.
 
-One scoped exception: tools/retopology/quadwild-patches/ holds modifications to QuadWild-BiMDF,
+The optional OpenTricky/ submodule has its own license. See OpenTricky/LICENSE and
+OpenTricky/README.md for GPL-3.0-only and the terms of individual components.
+
+tools/retopology/quadwild-patches/ holds modifications to QuadWild-BiMDF,
 quadretopology, and QuadriFlow. Those patch files are derivative works conveyed under their
 respective upstream licenses; see tools/retopology/quadwild-patches/README.md and the license files beside it.
 Nothing else in this repository is affected — Slopesmith invokes the resulting binaries as separate

@@ -2,6 +2,7 @@
 **/*.generated.ts
 
 # Build output and local user data, including ignored folders nested under tools/.
+OpenTricky/
 node_modules/
 dist/
 dist-server/

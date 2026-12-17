@@ -28,10 +28,14 @@ THE PROJECTS
       that means for a build of Snowknife itself.
 
   Slopesmith/             Apache-2.0      LICENSE · NOTICE
-      The course-authoring editor and its API service. One scoped exception:
+      The course-authoring editor and its API service.
       tools/retopology/quadwild-patches/ holds modifications to third-party
       retopology programs and is conveyed under their upstream licences (GPL-3.0,
       MIT and BSD-style); see that folder's own README and LICENSE files.
+
+  Slopesmith/OpenTricky/   upstream        LICENSE · README.md
+      The optional OpenTricky player is a separate Git submodule. Its code
+      retains GPL-3.0-only and the file-specific terms listed in its README.
 
   Contracts/               Apache-2.0      LICENSE · NOTICE
       Shared runtime facts and cross-platform verification fixtures.

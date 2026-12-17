@@ -2,3 +2,6 @@
 	path = Snowknife/SSX-Library
 	url = https://github.com/swax/SSX-Library
 	branch = main
+[submodule "OpenTricky"]
+	path = Slopesmith/OpenTricky
+	url = https://github.com/swax/OpenTricky.git

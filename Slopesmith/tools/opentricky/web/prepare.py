@@ -39,7 +39,7 @@ def dependency(name, digest):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     source = cli.add_mutually_exclusive_group(required=True)
-    source.add_argument("--locked", action="store_true", help="Fetch, build and verify the revisions in versions.json")
+    source.add_argument("--locked", action="store_true", help="Build the pinned OpenTricky submodule with the converter and SDK in versions.json")
     source.add_argument("--opentricky", type=Path, help="Local development checkout after port/web/builder/pack.py")
     cli.add_argument("--sdk", type=Path, default=os.environ.get("EMSDK"))
     cli.add_argument("--jobs", type=int, default=4)

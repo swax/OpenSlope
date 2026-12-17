@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { defineConfig, loadEnv, resolveConfig, type Plugin } from 'vite';
 import { dependencyNoticesPlugin } from './tools/dependency-notices.mjs';
 import { offlinePlugin } from './tools/offline.mjs';
 
@@ -74,7 +74,10 @@ function requestLogEndpoint(): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(async ({ mode, command }) => {
+  // Vite replaces its default deny list and compiles it before configResolved.
+  // Keep those defaults and serve the player only through the manifest allowlist.
+  const defaults = command === 'serve' ? await resolveConfig({ configFile: false, envDir: false }, 'serve') : null;
   const testing = !!process.env.SLOPESMITH_TEST_VITE_CACHE_DIR;
   const env = loadEnv(mode, process.cwd(), 'SLOPESMITH_');
   const allowedHosts = (process.env.SLOPESMITH_ALLOWED_HOSTS ?? env.SLOPESMITH_ALLOWED_HOSTS ?? '')
@@ -97,6 +100,9 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5179,
       allowedHosts,
+      fs: defaults
+        ? { deny: [...defaults.server.fs.deny, '**/Slopesmith/OpenTricky/**', '**/temp/opentricky-web/**'] }
+        : undefined,
       // Browser checks exercise stable fixtures, not HMR. Generated reports/data must not trigger dev reloads.
       watch: testing
         ? null
@@ -107,6 +113,7 @@ export default defineConfig(({ mode }) => {
               '**/.coverage-tmp/**',
               '**/dist-server/**',
               '**/workspace/**',
+              '**/Slopesmith/OpenTricky/**',
               '**/.slopesmith/**',
               '**/Maps/**',
               '**/courses/**',

@@ -15,6 +15,7 @@ export default defineConfig(
   globalIgnores([
     'src/core/session/*.generated.js',
     'node_modules/**',
+    'OpenTricky/**',
     'dist/**',
     'dist-server/**',
     'coverage/**',

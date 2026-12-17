@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // Client builds never expose a generated game binary. Keep this allowlist
 // independent from the prepared manifest even for locally built packages.
@@ -8,11 +10,19 @@ export const clientBuildFiles = JSON.parse(
   readFileSync(new URL('./builder.json', import.meta.url), 'utf8'),
 ) as string[];
 
-/** Python reads the lock as UTF-8 with universal newlines. A checkout
- * switching between CRLF and LF must not invalidate an otherwise identical pin. */
+/** Match locked.py's gitlink + LF-normalized versions.json. The checkout
+ * may be absent or have local edits, neither of which changes the pin. */
 export function sourceLockDigest(): string {
+  const entry = execFileSync('git', ['ls-files', '--stage', '--', 'OpenTricky'], {
+    cwd: fileURLToPath(new URL('../../../', import.meta.url)),
+    windowsHide: true,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const pin = /^160000 ([0-9a-f]{40}) 0\tOpenTricky$/.exec(entry.trimEnd());
+  if (!pin) throw new Error('Expected the Slopesmith/OpenTricky submodule in the OpenSlope index');
   const lock = readFileSync(new URL('./versions.json', import.meta.url), 'utf8');
-  return createHash('sha256').update(lock.replaceAll('\r\n', '\n')).digest('hex');
+  return createHash('sha256').update(pin[1] + '\n' + lock.replaceAll('\r\n', '\n')).digest('hex');
 }
 
 /** Only accept a complete build. An interrupted preparation must

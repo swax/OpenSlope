@@ -148,6 +148,8 @@ Send private vulnerability reports through [SECURITY.md](SECURITY.md).
 
 OpenSlope builds on years of work by the SSX modding and preservation community, especially:
 
+- [OpenTricky](https://github.com/GiZcesi/OpenTricky) and [SlawSimulation’s custom map support](https://github.com/SlawSimulation/OpenTricky/tree/custom-map-support).
+  Slopesmith uses [a fork with HD maps and a browser player](https://github.com/swax/OpenTricky).
 - [SSX-Library](https://github.com/GlitcherOG/SSX-Library) — GlitcherOG, Erickson400, and jaime0907.
   Snowknife builds against [a fork](https://github.com/swax/SSX-Library) that carries decoding fixes not
   yet upstream; its README lists them.
@@ -169,8 +171,8 @@ Corrections to these credits are welcome.
 
 The repository is not licensed as one unit. [`LICENSE`](LICENSE) maps every component to its license:
 Snowknife is GPL-3.0-only, its portable schemas are Apache-2.0, other repository-authored components
-are Apache-2.0, and the `SSX-Library` submodule retains its upstream license. See each component's
-`NOTICE` for its detailed scope and third-party attributions.
+are Apache-2.0, and the `SSX-Library` and `OpenTricky` submodules retain their upstream licenses.
+See each component's `NOTICE` for its detailed scope and third-party attributions.
 
 SSX and SSX Tricky are trademarks of Electronic Arts Inc. Rights in the music and voice performances
 on a retail disc are held by their publishers, labels, and performers and are licensed to Electronic
