@@ -1,4 +1,5 @@
 import './home.css';
+import { discAccessError, discPlatform } from '../disc-platform';
 import { localRevButton, serverRevButton } from './rev-button';
 import type { PublicCourse } from '../../core/session/public-courses';
 import { referenceRoom } from '../../core/session/public-courses';
@@ -615,7 +616,9 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
     if (options)
       sourceNote.textContent = disc
         ? `${disc.saved ? 'Saved on this device' : 'Available this visit'} · ${disc.file.name} · ${ISO_GAMES.find(game => game.id === selectedGame)!.support}`
-        : 'No game file selected. Load an ISO, BIN, GCM, RVZ or GBA file to see its courses.';
+        : selectedGame === 'tricky'
+          ? 'Load the SSX Tricky PS2 disc to enable Load local. The Xbox disc is for Play in OpenTricky.'
+          : `Load the ${gameName} ${game.system} ${game.system === 'GBA' ? 'ROM' : 'disc'} to enable Load local.`;
     const missing = required.filter(slot => !discContainsCourse(cached, slot));
     loadRequired.hidden = !required.length;
     loadRequired.style.visibility = missing.length ? 'visible' : 'hidden';
@@ -836,6 +839,13 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
             ? 'Loaded'
             : 'Not loaded';
       if (badge.textContent !== badgeText) badge.textContent = badgeText;
+      const sourceGame = ISO_GAMES.find(g => g.id === isoGameForCourse(slot));
+      const needsDisc = !loaded && !pending && !sourceFor(slot) && !serverOnly;
+      const reason = sourceGame && discs.has(sourceGame.id)
+        ? `This image does not contain ${name}. Choose a ${sourceGame.system} image that includes it.`
+        : sourceGame
+          ? `Load the ${sourceGame.name} ${sourceGame.system} ${sourceGame.system === 'GBA' ? 'ROM' : 'disc'} first.`
+          : 'Choose this game’s disc first.';
       const feedback =
         upload?.message ??
         referenceMessages.get(slot) ??
@@ -850,8 +860,8 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
             : sourceFor(slot)
               ? 'Load this map to Play or Inspect.'
               : installed
-                ? 'Reference saved on the server. Load a local copy to Play or Inspect.'
-                : 'Choose this game’s disc to load this map.');
+                ? `Reference saved on the server. ${reason}`
+                : reason);
       if (message.textContent !== feedback) {
         message.textContent = feedback;
         message.title = feedback;
@@ -860,6 +870,7 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
       if (button.textContent !== action) button.textContent = action;
       button.setAttribute('aria-label', `${pending ? 'Cancel loading' : loaded ? 'Unload' : 'Load local'} ${name}`);
       button.disabled = busy || (loaded ? loads.busy || referencePending : !pending && !sourceFor(slot));
+      button.title = needsDisc ? reason : '';
       button.hidden = serverOnly;
       if (rows.children[index] !== row) rows.insertBefore(row, rows.children[index] ?? null);
     }
@@ -877,7 +888,7 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
       await run(abort.signal);
       status.textContent = success();
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : String(error);
+      status.textContent = discAccessError(error);
     } finally {
       cached = await cachedIsoCourses().catch(() => cached);
       busy = false;
@@ -896,18 +907,22 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
     }
   }
   async function readImage(selectedFile: File, signal: AbortSignal): Promise<string> {
+    if (await discPlatform(selectedFile) === 'Xbox')
+      throw new Error('Xbox disc detected. Load SSX Tricky maps here with the PS2 disc. Use the Xbox disc in Play in OpenTricky.');
+    signal.throwIfAborted();
     const courses = await scanIso(selectedFile, signal);
     const game = isoGameForCourse(courses[0]);
     const names = importedDiscCourseNames(courses);
     const layouts = importedCourseLayouts(courses);
     const disc = { game, file: selectedFile, courses, names, layouts, saved: false };
-    let result = `${selectedFile.name} · ${courses.length} map${courses.length === 1 ? '' : 's'} found`;
+    const detected = ISO_GAMES.find(entry => entry.id === game)!;
+    let result = `${detected.name} · ${detected.system} · ${selectedFile.name} · ${courses.length} map${courses.length === 1 ? '' : 's'} found`;
     try {
       await saveIsoDisc({ game, file: selectedFile, courses, names, layouts }, signal);
       disc.saved = true;
     } catch (error) {
       signal.throwIfAborted();
-      result += ` · Could not keep this image in browser storage: ${error instanceof Error ? error.message : String(error)}. Choose it again after leaving this page.`;
+      result += ` · This image was not saved. ${discAccessError(error)} Choose it again after leaving this page.`;
     }
     discs.set(game, disc);
     selectGame(game);
@@ -985,7 +1000,7 @@ export async function showIsoPage(options?: IsoLibraryOptions) {
     try {
       const confirmed = await confirmAction({
         title: 'Unload all ISO maps?',
-        body: 'This removes every saved disc and loaded ISO map from this browser. Choose your disc images again to reload maps. Your original ISO and BIN files are kept.',
+        body: 'This removes every saved map source and loaded ISO map from this library. Choose your disc images again to reload maps. Your original ISO and BIN files are kept.',
         confirmLabel: 'Unload all maps',
         danger: true,
       });

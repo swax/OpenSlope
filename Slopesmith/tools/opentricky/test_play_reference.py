@@ -1,9 +1,10 @@
 """Synthetic static reference meshes. No game assets or converter required."""
 import base64
 import unittest
+from types import SimpleNamespace
 
 import numpy as np
-from web.play_reference import collision, replacements, surface
+from web.play_reference import collision, disc_targets, replacements, surface
 
 
 def encode(values, dtype="<f4"):
@@ -23,6 +24,22 @@ class ReferenceModels(unittest.TestCase):
         self.assertEqual(n[0], [0, 0, 1])
         self.assertEqual(faces, [[(0, 0, 0), (1, 1, 1), (2, 2, 2)]])
         self.assertEqual(replacements(None, [], set(), {}), ({}, {}, {}))
+
+    def test_unedited_disc_effects_follow_unique_names_only(self):
+        data = bytearray(3 * 144)
+        data[144+64] = 119
+        x = SimpleNamespace(d=data, off={"inst": 0})
+        names = ["proxy", "sign", "proxy"]
+        ps2 = dict(index=0, model=116, name="sign")
+        keys = dict(screen=ps2, unresolved=dict(ps2, name="missing"), ambiguous=dict(ps2, name="proxy"))
+        rev = {"effectTargets": keys, "instances": []}
+        targets = disc_targets(rev, x, names)["effectTargets"]
+        self.assertEqual(targets["screen"], dict(index=1, model=119, name="sign"))
+        self.assertEqual(keys["screen"]["index"], 0)
+        for key in ("unresolved", "ambiguous"):
+            self.assertIs(targets[key], keys[key])
+        edited = dict(rev, instances=[dict(ps2, hide=True)])
+        self.assertIs(disc_targets(edited, x, names), edited)
 
     def test_collision_filters_degenerate_triangles(self):
         faces, points, normals = collision(dict(self.mesh, idx=encode([0, 0, 1, 0, 1, 2], "<u4")))

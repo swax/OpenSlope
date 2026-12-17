@@ -20,6 +20,9 @@ export function surfaceSamplesAt(doc: QuadMeshDoc, points: readonly SampleColumn
   if (!points.length) return best;
   const mesh = buildQuadMesh(doc.vertices, doc.quads, doc.freeEdges);
   const handles = meshEdgeHandles(mesh, doc.edgeHandles);
+  // Restrict each triangle to the columns inside its patch bounds. A
+  // batch along a course's rails may contain thousands of distant points.
+  const candidates: number[] = [];
   const test = (a: V3, b: V3, c: V3, quad: number) => {
     const d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
     if (Math.abs(d) < 1e-12) return;
@@ -27,7 +30,7 @@ export function surfaceSamplesAt(doc: QuadMeshDoc, points: readonly SampleColumn
       maxX = Math.max(a[0], b[0], c[0]);
     const minZ = Math.min(a[2], b[2], c[2]),
       maxZ = Math.max(a[2], b[2], c[2]);
-    for (let i = 0; i < points.length; i++) {
+    for (const i of candidates) {
       const [x, z] = points[i];
       // A generous pre-filter only: the barycentric test below is the real (unchanged) inclusion rule.
       if (x < minX - 1e-3 || x > maxX + 1e-3 || z < minZ - 1e-3 || z > maxZ + 1e-3) continue;
@@ -57,8 +60,12 @@ export function surfaceSamplesAt(doc: QuadMeshDoc, points: readonly SampleColumn
       if (p[2] < minZ) minZ = p[2];
       if (p[2] > maxZ) maxZ = p[2];
     }
-    if (!points.some(([x, z]) => x >= minX - 1e-3 && x <= maxX + 1e-3 && z >= minZ - 1e-3 && z <= maxZ + 1e-3))
-      continue;
+    candidates.length = 0;
+    for (let i = 0; i < points.length; i++) {
+      const [x, z] = points[i];
+      if (x >= minX - 1e-3 && x <= maxX + 1e-3 && z >= minZ - 1e-3 && z <= maxZ + 1e-3) candidates.push(i);
+    }
+    if (!candidates.length) continue;
     for (let u = 0; u <= RES; u++)
       for (let v = 0; v <= RES; v++) grid[u * (RES + 1) + v] = patchPoint(cp, u / RES, v / RES);
     for (let u = 0; u < RES; u++)

@@ -92,10 +92,14 @@ export interface ExportFolderOptions {
   lighting?: boolean;
   /** Direct disc play can preserve the preview's lighting without staging a foreign lightmap bank. */
   sourceLightmaps?: import('../lighting/lightmap').LightmapSet;
-  /** Imported cutout terrain rendered by the native prop pass during direct play. */
+  /** Imported 0..256 ambient and optional packed vertex colours by stable placement ID. */
+  sourcePropLights?: Record<string, { rgb: number[]; vertex?: string }>;
+  /** Imported cutouts and solid scenery rendered by the native prop pass during direct play. */
   sourceCutouts?: ReadonlyMap<string, import('../reference/terrain').RawPatch[]>;
   /** Add seeded lateral variation to the six gate-anchored race routes (default false). */
   aiPaths?: boolean;
+  /** Follow the bank under each generated gate on an imported downhill course. */
+  seatGates?: boolean;
   /** In-memory Xbox conversion needs local packed meshes only. Standard exports keep all OBJ files. */
   packedMeshes?: boolean;
   /** A live game supplies its own environment bank and particle sprites. Keep
@@ -365,6 +369,7 @@ export async function buildExportFolder(
     lighting: opts?.lighting,
     sourceLightmaps: opts?.sourceLightmaps,
     aiPaths: opts?.aiPaths,
+    seatGates: opts?.seatGates,
     propBaseOffset: placedBaseOffset,
     propLightPoint: localLightPoint,
     propOccluders: blockers,
@@ -483,7 +488,16 @@ export async function buildExportFolder(
         : [pp];
     });
     const { obj: startObj, v, vt } = objCounts();
-    const bake = bakePlacedProps(expanded, geometryOf, combiner, v, vt, scrollIndexOf, !opts?.packedMeshes);
+    const bake = bakePlacedProps(
+      expanded,
+      geometryOf,
+      combiner,
+      v,
+      vt,
+      scrollIndexOf,
+      !opts?.packedMeshes,
+      opts?.sourcePropLights,
+    );
     Object.assign(propClips, bake.propClips);
     if (bake.obj) {
       files.text['Props.obj'] = startObj + bake.obj;
@@ -817,6 +831,8 @@ export async function buildExportFolder(
   const propLighting: Record<string, { amb: number[]; key: number[]; dir: number[] }> = {};
   for (const [id, l] of Object.entries(files.propLights ?? {}))
     propLighting[id] = { amb: l.amb, key: l.key, dir: l.dir };
+  for (const [id, { rgb: amb }] of Object.entries(opts?.sourcePropLights ?? {}))
+    propLighting[id] = { amb, key: [0, 0, 0], dir: [0, 0, 0] };
   const lightingCount = Object.keys(propLighting).length;
   const ambientCount = Object.keys(ambientSounds).length;
   // Props.obj is a world-space bake, while attached graph payloads remain model-local. Keep the origin-only
@@ -982,7 +998,15 @@ export async function buildExportFolder(
       );
     }
   }
-  if (opts?.sourceCutouts) propGroups.push(...bakeTerrainCutouts(opts.sourceCutouts, combiner));
+  if (opts?.sourceCutouts) {
+    for (const group of bakeTerrainCutouts(opts.sourceCutouts, combiner)) {
+      propGroups.push(group);
+      if (group.ambient) {
+        bakedGroups[group.name] = [group.name];
+        propLighting[group.name] = { amb: group.ambient, key: [0, 0, 0], dir: [0, 0, 0] };
+      }
+    }
+  }
   // the gem tier crystals as their own GemModels.obj — separate from Props.obj so they DON'T merge into the
   // static props node; snowknife bakes them into per-tier gems.glb nodes the importer instantiates per gem
   if (doc.gems?.length && nativeArt) {

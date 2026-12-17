@@ -87,6 +87,25 @@ for (const [name, data] of meshes) {
   assert.deepEqual(Array.from(new Uint32Array(data.buffer, 12 + 4 * 32)), indices);
 }
 
+// The same source model can have distinct vertex lights on every placement.
+// Use both a non-identity light index and a reordered triangle with an unused vertex.
+const litGeometry = () => ({
+  subs: [{ ...geometry().subs[0], light: [3, 1, 0, 2], indices: [2, 0, 3] }],
+});
+const lit = bakePlacedProps([prop], litGeometry, buildMaterialCombiner(new Map()), 0, 0, undefined, false, {
+  sign: { vertex: btoa(String.fromCharCode(31, 0, 224, 131, 0, 252, 16, 194)) },
+});
+const colored: Uint8Array[] = [];
+buildCanonicalProps(lit.groups, meta, (_, data) => colored.push(data));
+assert.equal(colored.length, 1);
+const binary = colored[0];
+assert.deepEqual(Array.from(new Uint32Array(binary.buffer, 0, 3)), [0x324d544f, 3, 3]);
+assert.deepEqual(Array.from(binary.slice(-12)), [248, 0, 0, 0, 128, 128, 128, 255, 0, 0, 248, 255]);
+const short = bakePlacedProps([prop], litGeometry, buildMaterialCombiner(new Map()), 0, 0, undefined, false, {
+  sign: { vertex: 'AAA=' },
+});
+assert.equal(short.groups[0].subs[0].colors, undefined);
+
 const refs: string[] = [];
 await preparePropShadowMasks(
   [{ ...prop, level: '@import' }],

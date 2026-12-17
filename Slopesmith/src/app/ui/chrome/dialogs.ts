@@ -1179,11 +1179,17 @@ export function createDialogs(deps: DialogDeps) {
     title.textContent = `Export — ${d.name}`;
     const label = document.createElement('label');
     label.textContent = 'Export for';
+    const importedHdOnly = !!d.referenceRevision && !d.referenceRevision.slot;
     const purpose = document.createElement('select');
     purpose.setAttribute('aria-label', 'Export for');
     purpose.add(new Option('Another Slopesmith instance', 'slopesmith'));
     if (import.meta.env?.LOCAL_OPENTRICKY && !isLocalWorkspace() && currentProject() && isWritable()) {
-      purpose.add(new Option('OpenTricky — custom map + HD detail', 'opentricky'));
+      purpose.add(
+        new Option(
+          importedHdOnly ? 'OpenTricky — HD detail required' : 'OpenTricky — custom map + HD detail',
+          'opentricky',
+        ),
+      );
     }
     purpose.add(new Option('Build PS2 ISO', 'ps2-iso'));
     purpose.add(new Option('Snowknife — Custom ISO', 'snowknife-iso'));
@@ -1205,7 +1211,7 @@ export function createDialogs(deps: DialogDeps) {
         purpose.disabled = go.disabled = true;
         go.textContent = 'Building map…';
         description.textContent =
-          'Saving, baking lighting and building both detail levels. This can take several minutes. Closing stops the download.';
+          'Saving, baking lighting and building the OpenTricky map and HD detail. This can take several minutes. Closing stops the download.';
         try {
           await deps.saveForExport();
           const project = currentProject();
@@ -1223,7 +1229,13 @@ export function createDialogs(deps: DialogDeps) {
           if (download.signal.aborted) return;
           downloadBlob(blob, exportFolderName(d) + '.opentricky.zip');
           close();
-          toast('Extract the ZIP into OpenTricky’s mods/maps folder, then open R3 on Select Venue.', 'ok', 9000);
+          toast(
+            importedHdOnly
+              ? 'Extract into OpenTricky’s mods/maps folder. This imported map needs an OpenTricky build with HD detail support.'
+              : 'Extract the ZIP into OpenTricky’s mods/maps folder, then open R3 on Select Venue.',
+            'ok',
+            9000,
+          );
         } catch (e) {
           if (download.signal.aborted) return;
           purpose.disabled = false;
@@ -1270,8 +1282,9 @@ export function createDialogs(deps: DialogDeps) {
       if (ps2) void iso.loadSaved();
       go.disabled = ps2 && !iso.ready();
       if (purpose.value === 'opentricky') {
-        description.textContent =
-          'Save and build a playable map with optional HD scenery. Extract into mods/maps and press R3 on Select Venue. Music comes from the selected venue.';
+        description.textContent = importedHdOnly
+          ? 'This imported map needs MapDetail.bin for its original scenery and lighting. The ZIP includes it. Extract into mods/maps and use an OpenTricky build with HD detail support. Music comes from the selected venue.'
+          : 'Save a playable map with HD detail. Extract into mods/maps and press R3 on Select Venue. Music comes from the selected venue.';
         go.textContent = 'Download .opentricky.zip';
         return;
       }

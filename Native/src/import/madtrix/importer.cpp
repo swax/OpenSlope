@@ -155,6 +155,15 @@ Image texture(const Pak& pak, const std::string& name, const ImportCancel& cance
 // source game's friction/interaction table.
 int surface(std::string name) {
     name = upper(name);
+    // Scenery can contain the same letter sequence as a riding surface.
+    // Keep latticework, police vehicles/barriers and snow machines solid.
+    const auto split = name.rfind('_');
+    const auto object = split == std::string::npos ? name : name.substr(split + 1);
+    if (object == "LATTICE" || object == "POLICECAR" || object == "POLICEBARRIER" || object == "SNOWMAKER")
+        return 9;
+    // Red and blue arrows are painted directly on the curved snow.
+    if (name == "SH_JUMPS" || name == "SH_JUMPS_BIG" || name == "SH_TURNS" || name == "SH_TURNS_BIG")
+        return 1;
     if (name.find("ICE") != std::string::npos)
         return 5;
     if (name.find("SNOW") != std::string::npos || name.find("SNW") != std::string::npos)

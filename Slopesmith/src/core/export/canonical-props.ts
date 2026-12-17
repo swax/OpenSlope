@@ -428,10 +428,11 @@ function renderMesh(
     return n > 1e-9 ? normal.map(value => value / n) : [0, 0, 1];
   };
   if (packed) {
-    // OTM1. Twelve-byte header, float32 position / normal / UV, then uint32
-    // triangle indices. Keep the OBJ precision so the same models still share.
-    const data = new ArrayBuffer(12 + used.length * 32 + sub.indices.length * 4);
-    new Uint32Array(data, 0, 3).set([0x314d544f, used.length, sub.indices.length]);
+    // OTM1 stores matched float32 position/normal/UV and uint32 indices.
+    // OTM2 appends RGBA8 in that same compacted vertex order.
+    const colors = sub.colors?.length === sub.positions.length / 3 ? sub.colors : undefined;
+    const data = new ArrayBuffer(12 + used.length * (colors ? 36 : 32) + sub.indices.length * 4);
+    new Uint32Array(data, 0, 3).set([colors ? 0x324d544f : 0x314d544f, used.length, sub.indices.length]);
     const v = new Float32Array(data, 12, used.length * 8);
     let at = 0;
     for (const id of used) {
@@ -440,8 +441,12 @@ function renderMesh(
       v[at++] = hasUvs ? +fixed(sub.uvs[2 * id], 6) : 0.5;
       v[at++] = hasUvs ? +fixed(sub.uvs[2 * id + 1], 6) : 0.5;
     }
-    const idx = new Uint32Array(data, 12 + used.length * 32);
+    const idx = new Uint32Array(data, 12 + used.length * 32, sub.indices.length);
     for (let i = 0; i < idx.length; i++) idx[i] = localIndex.get(sub.indices[i])! - 1;
+    if (colors) {
+      const rgba = new Uint32Array(data, idx.byteOffset + idx.byteLength);
+      for (let i = 0; i < used.length; i++) rgba[i] = colors[used[i]];
+    }
     return new Uint8Array(data);
   }
   const lines = ['# SlopeSmith canonical prop mesh'];

@@ -444,6 +444,11 @@ function halfwords(bytes: Uint8Array): Uint16Array {
   return out;
 }
 
+/** One ABGR1555 value per vertex, in the source model's lighting order. */
+export function decodeVertexLights(encoded: string): Uint16Array {
+  return halfwords(b64ToBytes(encoded));
+}
+
 /**
  * What a MODEL declares for itself rather than getting from a level's effect graphs (docs/032): scrolling
  * materials and particle emitters carried in an imported GLB's own glTF `extras`.
@@ -601,7 +606,7 @@ export function decodeProps(payload: PropsPayload): LevelProps {
           },
         }
       : {}),
-    ...(i.vl ? { vertexLight: halfwords(b64ToBytes(i.vl)) } : {}),
+    ...(i.vl ? { vertexLight: decodeVertexLights(i.vl) } : {}),
   }));
   const materials = new Map<number, PropMaterial>(
     payload.materials.map(x => {

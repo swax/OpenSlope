@@ -26,6 +26,7 @@ import {
   courseCenters,
   courseShowoffCheckpoints,
   finishFrame,
+  seatGateOnTerrain,
   startFrame,
   startGateLines,
   DEFAULT_AI_SEED,
@@ -125,6 +126,8 @@ export interface LevelFileOpts {
   /** Add seeded lateral variation to the six gate-anchored race routes (default false). Race mode always
    *  requires exactly six AIP `StartPosList` entries, so off ships six non-wandering center routes. */
   aiPaths?: boolean;
+  /** Follow the bank under each generated gate on an imported downhill course. */
+  seatGates?: boolean;
   /** Override the SurfaceType base tiles with authored art (an ice-cream set, say). Called with a
    *  procedural name (`snow.png`, …); return null to keep `generateTexture`'s noise for that one. Core
    *  owns no filesystem, so the server injects the loader — the same discipline `copyTextures` follows.
@@ -676,33 +679,25 @@ export function buildMountainLevel(doc: QuadMeshDoc, signLights: PlacedLight[] =
     doc.autoAiPaths !== false &&
     doc.aiSeed === undefined;
   if (!inheritPaths) {
+    const network = authoredAiNetwork(
+      main,
+      doc.aiSeed ?? DEFAULT_AI_SEED,
+      doc.aiPaths,
+      opts?.aiPaths === true,
+      doc.autoAiPaths !== false,
+    );
+    const gates = startGateLines(main);
+    const recorded = doc.aiPaths?.length || doc.autoAiPaths === false;
+    if (opts?.seatGates && !recorded) {
+      const seats = gates.map(line => line[0]);
+      seatGateOnTerrain(doc, startFrame(main).pos, seats);
+      // AIP and SOP share all six positions and retain their complete paths.
+      network.paths.forEach((path, i) => (path.points[0] = seats[i]));
+    }
     text['AIP.json'] = JSON.stringify(
-      aipJson(
-        AIP_PATH_NAME,
-        centers,
-        authoredAiNetwork(
-          main,
-          doc.aiSeed ?? DEFAULT_AI_SEED,
-          doc.aiPaths,
-          opts?.aiPaths === true,
-          doc.autoAiPaths !== false,
-        ),
-        finishPos,
-        checkpoints,
-        doc.autoAiPaths !== false,
-      ),
+      aipJson(AIP_PATH_NAME, centers, network, finishPos, checkpoints, doc.autoAiPaths !== false),
     );
-    text['SOP.json'] = JSON.stringify(
-      sopJson(
-        startGateLines(main),
-        centers,
-        finishPos,
-        checkpoints,
-        doc.aiPaths?.length || doc.autoAiPaths === false
-          ? authoredAiNetwork(main, doc.aiSeed, doc.aiPaths, opts?.aiPaths === true, doc.autoAiPaths !== false)
-          : undefined,
-      ),
-    );
+    text['SOP.json'] = JSON.stringify(sopJson(gates, centers, finishPos, checkpoints, recorded ? network : undefined));
   }
   // Native course splines: grind rails plus invisible Effects motion routes (only when a path actually
   // carries a segment, so a single-node scratch doesn't ship an empty Splines.json).

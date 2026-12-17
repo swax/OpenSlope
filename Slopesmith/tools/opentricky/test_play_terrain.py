@@ -4,10 +4,40 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
-from web.play_terrain import memoize
+from types import SimpleNamespace
+from web.play_terrain import memoize, native_terrain, same_terrain
 
 
 class TerrainCacheTests(unittest.TestCase):
+    def test_restore_shared_retail_tile_and_its_directions_only_on_matching_geometry(self):
+        def course():
+            return SimpleNamespace(n={"patch": 1, "pal": 1}, off={"patch": 0, "pal": 720}, d=bytearray(732))
+        x, native = course(), course()
+        x.d[380] = 44
+        for start in (0, 450, 452, 705, 727):
+            native.d[start] = 13
+        self.assertTrue(same_terrain(x, native))
+        output = native_terrain(x, native, x.d)
+        self.assertEqual([output[k] for k in (0, 450, 452, 705, 727, 380)], [13]*5+[44])
+        self.assertEqual(x.d[450], 0)
+        for start in (16, 80, 360, 448):
+            changed = course()
+            changed.d[start:start+4] = bytes([1, 0, 32, 64])
+            self.assertFalse(same_terrain(changed, native))
+
+    def test_layout_tolerance_is_measured_on_control_points(self):
+        def course():
+            return SimpleNamespace(n={"patch": 1}, off={"patch": 0}, d=bytearray(720))
+        x, native = course(), course()
+        power = np.frombuffer(x.d, "<f4", 64, 80).reshape(16, 4)[::-1]
+        # Move only the control point (2, 2) by 1.25 mm.
+        power[[10, 11, 14, 15], 0] = [1.125, -1.125, -1.125, 1.125]
+        self.assertTrue(same_terrain(x, native))
+        power[0, 1] = 0.3
+        self.assertFalse(same_terrain(x, native))
+        power[0, 1] = np.nan
+        self.assertFalse(same_terrain(x, native))
+
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)

@@ -101,6 +101,17 @@ export async function readLevelPatches(
       : {}),
     ...(p.LightColorPoints !== undefined ? { LightColorPoints: p.LightColorPoints as number[][] } : {}),
   }));
+  // Older Mad Trix extractions use substring matching for ice and snow.
+  // "police" and "lattice" end in "ice". Keep these fixtures and snow
+  // machines solid for both riding and exporting previously loaded maps.
+  if (/^MADTRIX_/i.test(safe) || source?.Game === 'jonny-moseley-mad-trix') {
+    for (const patch of patches) {
+      if (/(?:^|_)(?:policecar|policebarrier|lattice|snowmaker)\.png$/i.test(patch.TexturePath ?? ''))
+        patch.SurfaceType = 9;
+      // A painted ramp is still snow and needs its curved riding surface.
+      if (/^sh_(?:jumps|turns)(?:_big)?\.png$/i.test(patch.TexturePath ?? '')) patch.SurfaceType = 1;
+    }
+  }
   // Earlier GBA caches retained mixed source-triangle winding. Native terrain implicitly
   // faces it skyward, whereas the browser respects the analytic patch's one-sided frame.
   // Transposing controls and their corner attributes preserves the surface and texture mapping.

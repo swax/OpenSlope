@@ -15,7 +15,7 @@ import nc_splines
 import nc_texslots
 import nc_xbd
 import lightslots
-from play_lighting import reference_records, copy_lighting
+from play_lighting import reference_records, copy_lighting, baked_colours
 import xbdwriter as xb
 
 import atlas
@@ -104,8 +104,10 @@ def model_table(blobs, vertices):
     return dict(mptr=table.tobytes(), model=b"".join(blobs), secB=vb)
 
 
-def materials_and_models(root, x, data, counts, patches, instances, keep, overrides, pages, report):
-    models, poses, points = group_models(root, read(root, "Models")["Models"], instances)
+def materials_and_models(root, x, data, counts, patches, instances, keep, overrides, pages, report,
+                         *, vertex_lighting=False):
+    models, poses, points = group_models(root, read(root, "Models")["Models"], instances,
+                                          vertex_lighting=vertex_lighting)
     materials = read(root, "Materials")["Materials"]
     untextured = any(m["MaterialID"] < 0 for a in models for o in a["ModelObjects"] for m in o["MeshData"])
     lookup, slots, counts["tex"] = nc_texslots.assign(x, patches, materials, untextured)
@@ -210,7 +212,8 @@ def apply_lights(out, pbd, order):
         picks = [remap[i] for i in selected] + [-1, -1]
         struct.pack_into("<ii", out, offset+124, *picks[:2])
 
-def build(root, work, x, ltg, names, revision, hidden, edits, instances, splines, overrides, pages, report):
+def build(root, work, x, ltg, names, revision, hidden, edits, instances, splines, overrides, pages, report,
+          *, vertex_lighting=False):
     data = sections(x)
     counts = dict(x.n)
     pairs = atlas.pair_pages(root, work)
@@ -218,7 +221,7 @@ def build(root, work, x, ltg, names, revision, hidden, edits, instances, splines
     original = [bytearray(x.d[x.off["inst"]+144*i:x.off["inst"]+144*(i+1)]) for i in range(len(names))]
     keep = {u32(r, 64) for i, r in enumerate(original) if i not in hidden}
     models, poses, points, lookup, slots = materials_and_models(
-        root, x, data, counts, patches, instances, keep, overrides, pages, report)
+        root, x, data, counts, patches, instances, keep, overrides, pages, report, vertex_lighting=vertex_lighting)
     report("Lighting the course")
     lights = lights_for_course(x, root, revision)
     if len(lights) < 2:
@@ -241,7 +244,8 @@ def build(root, work, x, ltg, names, revision, hidden, edits, instances, splines
     # The desktop converter derives the ambient baseline across the entire
     # course, including the original placements. A revision's new lamps must
     # also be able to illuminate surviving scenery.
-    source = read(root, "ReferenceLighting", []) if revision else []
+    direct = read(root, "PlayLighting", {}).get("source")
+    source = read(root, "ReferenceLighting", []) if revision and not direct else []
     native, indices = reference_records(source, original, names)
     lights_ps2 = b"".join(raw for _, raw in lights)
     pbd = nc_course.mini_pbd(dict(inst=native+records, light=lights_ps2),
@@ -252,8 +256,15 @@ def build(root, work, x, ltg, names, revision, hidden, edits, instances, splines
     apply_lights(converted, pbd, order)
     copy_lighting(original, indices, converted)
     added = converted[144*len(indices):]
+    if direct:
+        baked_colours(added, instances)
     data["inst"] = b"".join(original)+added
-    data["light"] = xb.convert_lights(pbd, fix_params=True, order=order)
+    # An unedited Tricky reference already has the Xbox light table.
+    # The converter fills missing PS2 parameters, including deliberate
+    # zeroes on Snowdream and Garibaldi. Preserve the original bytes here.
+    if not (direct and revision and not revision.get("sunChanged")
+            and order == list(range(x.n["light"]))):
+        data["light"] = xb.convert_lights(pbd, fix_params=True, order=order)
     counts["inst"] += len(instances)
     counts["light"] = len(lights)
     data["hash"] = nc_hash.build(x, instances, [{"Hash": lights[i][0]} for i in order], len(names))

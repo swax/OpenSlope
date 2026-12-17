@@ -71,6 +71,23 @@ try {
   map.setMapType('project');
   assert(!menu.hidden);
 
+  const { accessDisc } = await import('../src/app/export/open-tricky-disc');
+  const stub = {
+    kind: 'file',
+    name: 'disc.iso',
+    getFile: async () => {
+      throw new Error('moved');
+    },
+  };
+  const denied = {
+    ...stub,
+    requestPermission: async (options: { mode: 'read' }) => {
+      assert.equal(options.mode, 'read');
+      return 'denied' as const;
+    },
+  };
+  await assert.rejects(accessDisc(denied), /Allow read access/);
+  await assert.rejects(accessDisc(stub), /saved Xbox disc is unavailable/);
   const { playInOpenTricky } = await import('../src/app/export/open-tricky');
   const { defaultMountain } = await import('../src/core/doc/mountain');
   const playback: boolean[] = [];

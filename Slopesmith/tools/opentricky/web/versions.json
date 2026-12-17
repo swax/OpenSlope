@@ -1,7 +1,7 @@
 {
   "player": {
     "repository": "https://github.com/swax/OpenTricky-Web.git",
-    "commit": "6ecacae6bf0fbe4f21ba3771707be84cb51cccff"
+    "commit": "b5ec8e040ec45740b9fde29a23a5a1a54ae7d5b6"
   },
   "converter": {
     "repository": "https://github.com/SlawSimulation/OpenTricky-Tools.git",

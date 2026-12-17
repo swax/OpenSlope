@@ -24,14 +24,17 @@ if (process.env.OPENTRICKY_SCREENSHOTS) {
   output = await mkdtemp(join(dir, 'races-'));
   console.log('Local captures', output);
 }
-const browser = await chromium.launch({
+// Several whole discs can exhaust an incognito context's in-memory blob
+// storage. Use a disposable disk-backed profile, removed on close.
+const context = await chromium.launchPersistentContext('', {
+  viewport: { width: 1360, height: 850 },
+  serviceWorkers: 'block',
   executablePath: process.env.OPENTRICKY_CHROME || chromium.executablePath(),
   headless: true,
   args: ['--enable-gpu', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])],
 });
 const failed = [];
 try {
-  const context = await browser.newContext({ viewport: { width: 1360, height: 850 }, serviceWorkers: 'block' });
   const blocked = [];
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -68,7 +71,11 @@ try {
         await page
           .locator(selector + ':is([data-state="loaded"],[data-state="error"])')
           .waitFor({ state: 'attached', timeout: 300000 });
-        assert.equal(await card.getAttribute('data-state'), 'loaded', await card.textContent());
+        assert.equal(
+          await card.getAttribute('data-state'),
+          'loaded',
+          await card.locator('.public-iso-load-status').textContent(),
+        );
       }
       const href = await card.locator('a.public-iso-open').getAttribute('href');
       assert(href, 'Missing Play link');
@@ -90,12 +97,14 @@ try {
           count = await parts.locator('option').count();
           await parts.selectOption({ index: i });
         }
+        if (id === 'MADTRIX_LV_LAS_VEGAS') assert.equal(count, 1, 'Las Vegas fits as a single course');
         console.log('Starting', id, i + 1, 'of', count);
         await panel.locator('input[type=file]').setInputFiles(resolve(xbox));
         await button('Start race').click();
         await page.locator('.sp-ot.running, .sp-ot-progress.error').waitFor({ timeout: 900000 });
         if (await page.locator('.sp-ot-progress.error').count()) throw new Error(await panel.innerText());
         await button('Exit to map').waitFor();
+        if (id === 'MADTRIX_LV_LAS_VEGAS') await button('Mute music').waitFor();
         await page.keyboard.down('w');
         await page.waitForTimeout(11500);
         await page.keyboard.up('w');
@@ -125,5 +134,5 @@ try {
   assert.deepEqual(blocked, [], 'Unexpected external, prebuilt game or project request');
   assert.deepEqual(failed, []);
 } finally {
-  await browser.close();
+  await context.close();
 }

@@ -1,6 +1,8 @@
 import { buildExportFolder, exportFolderName } from '../../core/export/folder';
 import { CourseCache, CourseInputs, fingerprint, type CourseKey, type PreparedCourse } from './open-tricky-cache';
 import { assetWorkspaceGeneration } from '../net/workspace';
+import { discPlatform } from '../disc-platform';
+import { accessDisc, pickXboxDisc, savedXboxDisc, type DiscHandle } from './open-tricky-disc';
 import { displaySettings } from './open-tricky-display';
 import { practiceStart } from './open-tricky-start';
 import { circuitDescent, downhillSections } from './open-tricky-route';
@@ -11,11 +13,12 @@ import {
   discRaceLightmaps,
   discRaceMusic,
   referenceFiles,
+  trackSun,
   type DiscReference,
 } from './open-tricky-reference';
 import type { V3 } from '../../core/doc/types';
 import type { EditDoc } from '../../core/doc/doc-edit';
-import type { ExportFile } from '../../core/export/files';
+import { textFile, type ExportFile } from '../../core/export/files';
 import { normalizeRaceMusicArrangement } from '../../core/music/arrangement';
 import { clientProjectId } from '../net/client';
 import { browserExportProvider } from './provider';
@@ -24,8 +27,9 @@ import '../styles/open-tricky.css';
 
 const base = '/__opentricky/web/';
 const courses = new CourseCache();
-// A File is a read-only browser reference. Never persist a disc or its pathname.
+// Reuse the verified File within this tab so the in-memory course cache stays valid.
 let recentDisc: File | undefined;
+let recentHandle: DiscHandle | undefined;
 const clientBuild = import.meta.env?.OPENTRICKY_SETUP === true;
 
 type Reply =
@@ -92,7 +96,7 @@ export function playInOpenTricky(
     'sp-ot-info',
     clientBuild
       ? 'The first run builds OpenTricky from your disc and saves the build in this browser. Allow several minutes. Your ISO stays on this device.'
-      : 'Start a single-player race on this mountain with HD scenery. Your Xbox ISO stays in this tab. Large courses can take a few minutes to prepare.',
+      : 'Start a single-player race on this mountain with HD scenery. Your Xbox ISO stays on this device. Large courses can take a few minutes to prepare.',
   );
   setup.append(info);
   const downhill = 'downhill' in source && source.downhill;
@@ -109,7 +113,7 @@ export function playInOpenTricky(
             ? 'This map is too large for one race. Choose a section of the temporary downhill route. A custom start selects its section automatically.'
             : downhill
               ? 'This map has a start gate but no race line. OpenTricky will use a temporary downhill route. No project is created.'
-              : 'Your map is already loaded. Choose the Xbox disc to run it with Tricky rules. No project is created.',
+              : 'Your map is already loaded. The Xbox disc supplies the game. No project is created.',
       ),
     );
   if (map?.missingSources.length) {
@@ -126,18 +130,32 @@ export function playInOpenTricky(
   const selected = element('span', 'sp-ot-disc');
   file.hidden = true;
   selected.setAttribute('role', 'status');
-  const choose = button('Choose ISO', () => file.click());
+  const choose = button('Choose ISO', () => void chooseDisc());
   const forget = button('Forget', () => {
+    changed = true;
     courses.clear();
     file.value = '';
     disc = recentDisc = undefined;
+    handle = recentHandle = undefined;
+    stat.hidden = true;
     update();
     choose.focus();
+    void savedXboxDisc('forget').catch(() => {
+      if (!handle && !disc) selected.textContent = 'Could not remove the saved disc. Check browser storage.';
+    });
   });
-  forget.title = 'Remove the disc selection from this tab';
+  forget.title = 'Remove the Xbox disc reference from this browser';
   const picker = element('div', 'sp-ot-picker');
   picker.append(choose, selected, forget);
   label.append(file, picker);
+  if ('showOpenFilePicker' in window)
+    label.append(
+      element(
+        'span',
+        'sp-ot-hint',
+        'This browser remembers the file location after verification. The ISO stays on your device.',
+      ),
+    );
   const display = displaySettings();
   const saved = element('div', 'sp-ot-picker sp-ot-saved');
   saved.hidden = true;
@@ -212,6 +230,9 @@ export function playInOpenTricky(
   line.append(phase, elapsed);
   stat.append(line, progress, detail);
   stat.hidden = true;
+  // A modal dialog cannot itself request fullscreen. Keep the canvas and
+  // its race controls together inside a fullscreen-capable child.
+  const player = element('div', 'sp-ot-player');
   const panel = element('div', 'sp-ot-screen');
   let canvas = element('canvas');
   panel.hidden = true;
@@ -257,10 +278,42 @@ export function playInOpenTricky(
     item.append(element('kbd', '', key), ' ' + name);
     keys.append(item);
   }
-  actions.append(fps, fx, audio, restart, quit, go);
-  dialog.append(header, setup, stat, panel, keys, actions);
+  const fullscreen = button('Fullscreen', toggleFullscreen);
+  fullscreen.hidden = true;
+  fullscreen.title = 'Toggle fullscreen (Alt+Enter)';
+  fullscreen.setAttribute('aria-keyshortcuts', 'Alt+Enter');
+  actions.append(fps, fx, audio, fullscreen, restart, quit, go);
+  player.append(panel, keys, actions);
+  dialog.append(header, setup, stat, player);
   document.body.append(dialog);
   const listeners = new AbortController();
+  let hideControls = 0;
+  function showControls() {
+    if (document.fullscreenElement !== player) return;
+    player.classList.add('show-controls');
+    clearTimeout(hideControls);
+    hideControls = window.setTimeout(() => player.classList.remove('show-controls'), 2200);
+  }
+  function toggleFullscreen() {
+    if (fullscreen.hidden) return;
+    const change = document.fullscreenElement === player ? document.exitFullscreen() : player.requestFullscreen();
+    void change.catch(() => {
+      fullscreen.textContent = 'Fullscreen unavailable';
+      canvas.focus();
+    });
+  }
+  player.addEventListener('pointermove', showControls);
+  player.addEventListener('pointerdown', showControls);
+  panel.addEventListener('dblclick', toggleFullscreen);
+  document.addEventListener(
+    'fullscreenchange',
+    () => {
+      fullscreen.textContent = document.fullscreenElement === player ? 'Exit fullscreen' : 'Fullscreen';
+      if (!panel.hidden) canvas.focus();
+      showControls();
+    },
+    { signal: listeners.signal },
+  );
   let session: AbortController | undefined;
   let worker: Worker | undefined;
   let nestedWorkers = false;
@@ -275,18 +328,46 @@ export function playInOpenTricky(
   let music: AudioBuffer | null | undefined;
   let interval = 0;
   let disc = recentDisc;
+  let handle = recentHandle;
+  let changed = false;
   const update = () => {
-    selected.textContent = disc?.name || 'Select a local ISO or XISO';
-    choose.textContent = disc ? 'Change ISO' : 'Choose ISO';
-    forget.hidden = !disc;
-    go.disabled = !disc;
+    const ready = !!(disc || handle);
+    selected.textContent =
+      disc?.name || (handle ? handle.name + (changed ? '' : ' · Saved') : 'Select an Xbox ISO or XISO');
+    choose.textContent = ready ? 'Change ISO' : 'Choose ISO';
+    forget.hidden = !ready;
+    go.disabled = !ready;
   };
-  file.onchange = () => {
+  function selectDisc(next: File | undefined, picked?: DiscHandle) {
+    if ((!next && !picked) || listeners.signal.aborted || setup.hidden) return;
+    changed = true;
     courses.clear();
-    disc = file.files?.[0];
+    disc = next;
+    handle = picked;
     if (stat.classList.contains('error')) stat.hidden = true;
     update();
-  };
+  }
+  async function chooseDisc() {
+    try {
+      const result = pickXboxDisc();
+      if (result) {
+        selectDisc(undefined, (await result)[0]);
+        return;
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+    }
+    file.click(); // Embedded or older browsers can still play using this tab.
+  }
+  file.onchange = () => selectDisc(file.files?.[0]);
+  if (!disc && !handle)
+    void savedXboxDisc('load')
+      .then(saved => {
+        if (!saved || changed || listeners.signal.aborted) return;
+        handle = saved;
+        update();
+      })
+      .catch(() => {});
   function stop(restarting = false) {
     if (!restarting) {
       setPlayback(false);
@@ -298,7 +379,9 @@ export function playInOpenTricky(
     }
     fps.textContent = '';
     delete fps.dataset.resolution;
-    audio.hidden = restart.hidden = true;
+    clearTimeout(hideControls);
+    if (document.fullscreenElement === player) void document.exitFullscreen().catch(() => {});
+    audio.hidden = restart.hidden = fullscreen.hidden = true;
     panel.hidden = true;
     dialog.classList.remove('running');
     session?.abort();
@@ -417,7 +500,13 @@ export function playInOpenTricky(
             beginCourse(signal, msg.courseVersion);
             break;
           case 'disc':
-            recentDisc = disc;
+            if (disc && recentDisc !== disc) {
+              recentDisc = disc;
+              recentHandle = handle;
+              void savedXboxDisc(handle ?? 'forget').catch(() => {
+                // Private sessions and unsupported browsers still have the per-tab File.
+              });
+            }
             if (!clientBuild) beginCourse(signal);
             break;
           case 'course':
@@ -437,6 +526,7 @@ export function playInOpenTricky(
             }
             dialog.classList.add('running');
             restart.hidden = false;
+            fullscreen.hidden = !document.fullscreenEnabled;
             panel.hidden = false;
             stat.hidden = true;
             quit.textContent = map ? 'Exit to map' : 'Exit to editor';
@@ -476,9 +566,18 @@ export function playInOpenTricky(
       doc: snapshot,
       patches,
       cutouts,
+      propLights,
+      fitLight,
       read,
     } = 'quads' in source
-      ? { doc: structuredClone(source), patches: undefined, cutouts: undefined, read: undefined }
+      ? {
+          doc: structuredClone(source),
+          patches: undefined,
+          cutouts: undefined,
+          read: undefined,
+          propLights: undefined,
+          fitLight: false,
+        }
       : await discRaceDocument(
           source,
           signal,
@@ -487,7 +586,7 @@ export function playInOpenTricky(
         );
     const projectId = doc ? clientProjectId() : undefined;
     const scope = version && JSON.stringify([version, assetWorkspaceGeneration(), projectId]);
-    const key = scope && (await fingerprint([scope, startAt, snapshot, cutouts && [...cutouts]]));
+    const key = scope && (await fingerprint([scope, startAt, snapshot, cutouts && [...cutouts], propLights, fitLight]));
     const grids = courses.grids(disc, scope);
     signal.throwIfAborted();
     const previous = await courses.lookup(disc, key, signal);
@@ -524,12 +623,15 @@ export function playInOpenTricky(
     }
     const localFile = read && ((path: string) => (key ? sources.observe(() => read(path)) : read(path)));
     const sourceLightmaps = patches && localFile ? await discRaceLightmaps(patches, localFile, signal) : undefined;
+    if (patches && sourceLightmaps && fitLight) snapshot.sun = trackSun(patches, sourceLightmaps) ?? snapshot.sun;
     const folder = await buildExportFolder(snapshot, provider, {
       projectId,
       sourceLightmaps,
       sourceCutouts: cutouts,
+      sourcePropLights: propLights,
       lighting: true,
       aiPaths: true,
+      seatGates: 'downhill' in source && !!source.downhill,
       packedMeshes: true,
       stageSharedMedia: false,
       signal,
@@ -556,6 +658,7 @@ export function playInOpenTricky(
     detail.textContent = 'Preparing HD models and textures';
     const files = playFiles(folder.files);
     if (gates) files.push(gates);
+    if (patches && sourceLightmaps) files.push(textFile('PlayLighting.json', JSON.stringify({ source: true })));
     if (snapshot.referenceRevision && files.some(f => f.path === 'ReferenceRevision.json')) {
       // Optional for older workspaces and revisions without a local source.
       // Keep the disc's own brightness if that reference is unavailable.
@@ -608,8 +711,8 @@ export function playInOpenTricky(
     audio.textContent = mutedMusic ? 'Play music' : 'Mute music';
     audio.hidden = false;
   }
-  function start(restarting = false) {
-    if (!disc || (restarting && !prepared)) return;
+  async function start(restarting = false) {
+    if ((!disc && !handle) || (restarting && !prepared)) return;
     if (restarting) stop(true);
     if (doc && !doc.quads.length) {
       fail(map ? 'This map has no terrain to race on.' : 'Add terrain before starting a race.');
@@ -624,6 +727,7 @@ export function playInOpenTricky(
       return;
     }
     session = new AbortController();
+    const { signal } = session;
     if (!restarting) setPlayback(true);
     stat.classList.remove('error');
     setup.hidden = go.hidden = true;
@@ -646,15 +750,27 @@ export function playInOpenTricky(
           console.warn('Game sound unavailable', e);
         }
       }
-      if (restarting && prepared) launchCourse(prepared, session.signal);
-      else runWorker(clientBuild ? 'setup' : 'convert', session.signal).postMessage({ type: 'init', iso: disc });
+      if (restarting && prepared) return launchCourse(prepared, signal);
+      const image = disc ?? (await accessDisc(handle!));
+      if (signal.aborted) return;
+      if (image !== recentDisc && (await discPlatform(image)) === 'PlayStation')
+        throw new Error(
+          'This is a PlayStation disc. Use it in Library to load maps. To run OpenTricky, choose SSX Tricky (USA) for Xbox.',
+        );
+      if (signal.aborted) return;
+      disc = image;
+      runWorker(clientBuild ? 'setup' : 'convert', signal).postMessage({ type: 'init', iso: disc });
     } catch (e) {
-      fail(String(e));
+      if (!signal.aborted) fail(e instanceof Error ? e.message : String(e));
     }
+  }
+  function escape() {
+    if (document.fullscreenElement === player) toggleFullscreen();
+    else close();
   }
   dialog.oncancel = e => {
     e.preventDefault();
-    close();
+    escape();
   };
   window.addEventListener('pagehide', close, { signal: listeners.signal });
   window.addEventListener(
@@ -663,7 +779,11 @@ export function playInOpenTricky(
       if (e.code === 'Escape') {
         e.preventDefault();
         e.stopImmediatePropagation();
-        close();
+        if (!e.repeat) escape();
+      } else if (!fullscreen.hidden && e.key === 'Enter' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) toggleFullscreen();
       }
     },
     { capture: true, signal: listeners.signal },

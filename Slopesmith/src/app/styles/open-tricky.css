@@ -81,6 +81,13 @@
   flex: 1;
   min-width: 0;
 }
+.sp-ot-hint {
+  display: block;
+  margin-top: 6px;
+  color: #9db6c5;
+  font-size: 12px;
+  font-weight: normal;
+}
 .sp-ot-display {
   margin-top: 14px;
 }
@@ -200,6 +207,32 @@
 }
 .sp-ot-screen {
   background: black;
+}
+.sp-ot-player:fullscreen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: black;
+}
+.sp-ot-player:fullscreen .sp-ot-screen {
+  width: min(100%, calc(100dvh * var(--ot-ratio)));
+}
+.sp-ot-player:fullscreen .sp-ot-keys {
+  display: none;
+}
+.sp-ot-player:fullscreen .sp-modal-actions {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 24px 16px 12px;
+  background: linear-gradient(transparent, #020812ee);
+  transition: opacity 150ms;
+}
+.sp-ot-player:fullscreen:not(.show-controls) {
+  cursor: none;
+}
+.sp-ot-player:fullscreen:not(.show-controls) .sp-modal-actions:not(:focus-within) {
+  opacity: 0;
+  pointer-events: none;
 }
 .sp-ot-screen canvas {
   display: block;

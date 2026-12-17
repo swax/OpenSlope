@@ -44,12 +44,14 @@ nc_ltg._squares = world.light_touches_cell
 import numpy as np
 # Degenerate collision faces are filtered by nc_ssfgen.repair after parsing.
 with np.errstate(invalid='ignore'):
-    archive, hd = play_export.compile_map(Path('/map'),Path('/disc'),Path('/work'),browser_io.report)
+    archive, hd = play_export.compile_map(Path('/map'), Path('/disc'), Path('/work'), browser_io.report,
+                                          vertex_lighting=bool(browser_io.vertexLighting))
 `;
 
 async function startCompiler(iso) {
   const files = await openDisc(iso);
-  await verifyDisc(files, await (await resource('manifest.json')).json());
+  const manifest = await (await resource('manifest.json')).json();
+  await verifyDisc(files, manifest);
   globalThis.postMessage({ type: 'disc' });
   const [py, zip] = await Promise.all([
     loadPyodide({ indexURL: new URL('./', import.meta.url).href, packages: ['numpy', 'pillow'] }),
@@ -57,6 +59,7 @@ async function startCompiler(iso) {
   ]);
   py.unpackArchive(zip, 'zip', { extractDir: '/converter' });
   py.registerJsModule('browser_io', {
+    vertexLighting: manifest.vertexLighting === true,
     unpack: onBytes(decompress),
     pack: onBytes(compress),
     key: onBytes(detailKey),

@@ -57,6 +57,38 @@ class MapTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Invalid packed geometry"):
                 geometry(self.root, mesh)
 
+    def test_baked_light_capability(self):
+        v, idx = geometry(self.root, self.mesh)
+        raw = struct.pack("<4sII", b"OTM2", 3, 3) + v.tobytes() + idx.tobytes()
+        strip = struct.pack("<3H", 0, 1, 2)
+        course = type("Course", (), {"off": {"secB": 0}, "d": bytes(44)})
+        variants = []
+        detail, fallback = Detail(vertex_lighting=True), Detail()
+        for i in (0, 1, 0):
+            mesh = dict(self.mesh, MeshPath=f"light{i}.otm")
+            path = self.root / "Meshes" / mesh["MeshPath"]
+            light = bytes([i, 32, 128, 255]) * 3
+            path.write_bytes(raw + light)
+            variants.append({"ModelName": "sign", "ModelObjects": [{"MeshData": [mesh]}]})
+            self.assertEqual(geometry(self.root, mesh, with_light=True)[2], light)
+            fallback.mesh(self.root, course, 7, mesh, strip, "opaque")
+            if i == 0:
+                detail.mesh(self.root, course, 7, mesh, strip, "opaque")
+            else:
+                with self.assertRaisesRegex(ValueError, "different HD meshes"):
+                    detail.mesh(self.root, course, 7, mesh, strip, "opaque")
+        self.assertEqual(fallback.meshes[strip][7], 7 << 16)
+        self.assertEqual(detail.meshes[strip][7], (7 << 16) | 8)
+        off = detail.meshes[strip][4] + 32*len(v)
+        self.assertEqual(detail.payload[off:off+12], light)
+        self.assertEqual(len(group_models(self.root, variants, [])[0]), 1)
+        rows = [{"ModelID": i} for i in range(3)]
+        self.assertEqual(len(group_models(self.root, variants, rows, vertex_lighting=True)[0]), 2)
+        self.assertEqual([row["ModelID"] for row in rows], [0, 1, 0])
+        path.write_bytes(raw + light[:-1])
+        with self.assertRaisesRegex(ValueError, "Invalid packed geometry"):
+            geometry(self.root, mesh)
+
     def test_basis(self):
         v = np.column_stack((np.eye(3), np.eye(3)))
         scaled = v.copy()

@@ -25,7 +25,7 @@ def read(root, name, default=None):
     return json.loads(path.read_bytes()) if path.exists() else default
 
 
-def geometry(root, mesh):
+def geometry(root, mesh, *, with_light=False):
     """Slopesmith writes matched position/normal/UV indices and triangles in local centimetres."""
     path = child(root / "Meshes", mesh["MeshPath"])
     if path.suffix == ".otm":
@@ -34,7 +34,9 @@ def geometry(root, mesh):
         if len(data) < 12:
             raise ValueError(f"Invalid packed geometry in {path.name}")
         magic, n, count = struct.unpack_from("<4sII", data)
-        if magic != b"OTM1" or not n or not count or count % 3 or len(data) != 12 + 32*n + 4*count:
+        lit = magic == b"OTM2"
+        size = 12 + (36 if lit else 32)*n + 4*count
+        if (not lit and magic != b"OTM1") or not n or not count or count % 3 or len(data) != size:
             raise ValueError(f"Invalid packed geometry in {path.name}")
         vertices = np.frombuffer(data, "<f4", 8*n, 12).reshape(-1, 8).copy()
         normal = vertices[:, 3:6]
@@ -47,6 +49,8 @@ def geometry(root, mesh):
         idx = idx[(idx[:, 0] != idx[:, 1]) & (idx[:, 1] != idx[:, 2]) & (idx[:, 2] != idx[:, 0])]
         if not len(idx) or not np.isfinite(vertices).all():
             raise ValueError(f"Invalid packed geometry in {path.name}")
+        if with_light:
+            return vertices, idx.ravel(), data[-4*n:] if lit else b""
         return vertices, idx.ravel()
     lines = path.read_bytes().splitlines()
 
@@ -68,7 +72,8 @@ def geometry(root, mesh):
                       & (indices[:, 2] != indices[:, 0])]
     if not len(indices) or not np.isfinite(vertices).all():
         raise ValueError(f"Invalid geometry in {path.name}")
-    return vertices, indices.astype("<u4").flatten()
+    result = vertices, indices.astype("<u4").flatten()
+    return (*result, b"") if with_light else result
 
 
 def parts(model):
@@ -95,7 +100,7 @@ def equivalent(a, b, rigid):
     return basis
 
 
-def group_models(root, models, instances):
+def group_models(root, models, instances, *, vertex_lighting=False):
     unique, lookup, candidates, points = [], [], defaultdict(list), []
     for model in models:
         # Names are labels, not evidence that two models have the same shape.
@@ -107,7 +112,11 @@ def group_models(root, models, instances):
         rigid = not any(o.get("IncludeMatrix") or o.get("Animation") for o in model["ModelObjects"])
         rows = []
         for mesh in parts(model):
-            v, f = geometry(root, mesh)
+            v, f, light = geometry(root, mesh, with_light=True)
+            if vertex_lighting:
+                # Placements can have identical geometry but different baked shadows.
+                digest.update(struct.pack("<I", len(light)))
+                digest.update(light)
             digest.update(struct.pack("<II", len(v), len(f)))
             digest.update(f.tobytes())
             digest.update(v[:, 6:].tobytes())

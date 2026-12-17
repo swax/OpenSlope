@@ -32,7 +32,7 @@ const ascii = (bytes: Uint8Array, at: number) =>
  * at all: a browser hands anything it can play to WebAudio instead, and this is the path a headless export
  * takes, so it decodes the containers Node itself can read rather than pretending to be a codec library.
  */
-export function decodeWav(bytes: Uint8Array): AudioSamples {
+function wavChunks(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.length < 12 || ascii(bytes, 0) !== 'RIFF' || ascii(bytes, 8) !== 'WAVE')
     throw new Error('not a RIFF/WAVE file');
@@ -64,6 +64,11 @@ export function decodeWav(bytes: Uint8Array): AudioSamples {
   const bytesPerSample = bits >> 3;
   if (!bytesPerSample || (format === 3 && bits !== 32 && bits !== 64))
     throw new Error(`unsupported WAV sample width ${bits}-bit`);
+  return { view, format, channelCount, sampleRate, bits, bytesPerSample, data };
+}
+
+export function decodeWav(bytes: Uint8Array): AudioSamples {
+  const { view, format, channelCount, sampleRate, bits, bytesPerSample, data } = wavChunks(bytes);
   const frames = Math.floor(data.length / (bytesPerSample * channelCount));
   const channels = Array.from({ length: channelCount }, () => new Float32Array(frames));
   const sample = (at: number): number => {
@@ -115,11 +120,7 @@ export function resampleAudio(samples: AudioSamples, sampleRate: number, channel
   });
 }
 
-/** Float channels as one PCM16 RIFF/WAVE file: the 44-byte canonical header, then interleaved frames. */
-export function encodePcm16Wav(channels: readonly Float32Array[], sampleRate: number): Uint8Array {
-  const channelCount = Math.max(1, channels.length);
-  const frames = channels[0]?.length ?? 0;
-  const dataBytes = frames * channelCount * 2;
+function pcm16File(channelCount: number, sampleRate: number, dataBytes: number) {
   const out = new Uint8Array(44 + dataBytes);
   const view = new DataView(out.buffer);
   const tag = (at: number, text: string) => {
@@ -138,6 +139,43 @@ export function encodePcm16Wav(channels: readonly Float32Array[], sampleRate: nu
   view.setUint16(34, 16, true); // bits per sample
   tag(36, 'data');
   view.setUint32(40, dataBytes, true);
+  return out;
+}
+
+/** Do not quantize, resample or insert a header between chunks of a disc recording. */
+export function joinPcm16Wav(pieces: Uint8Array[]): Uint8Array | undefined {
+  if (!pieces.length) return;
+  const parts = pieces.map(wavChunks);
+  const { channelCount, sampleRate } = parts[0];
+  if (channelCount > 2 || sampleRate > 96000) return;
+  let total = 0;
+  for (const part of parts) {
+    if (
+      part.format !== 1 ||
+      part.bits !== 16 ||
+      part.channelCount !== channelCount ||
+      part.sampleRate !== sampleRate ||
+      !part.data.length ||
+      part.data.length % (2 * channelCount)
+    )
+      return;
+    total += part.data.length;
+  }
+  const out = pcm16File(channelCount, sampleRate, total);
+  let offset = 44;
+  for (const part of parts) {
+    out.set(part.data, offset);
+    offset += part.data.length;
+  }
+  return out;
+}
+
+/** Float channels as one PCM16 RIFF/WAVE file: the 44-byte canonical header, then interleaved frames. */
+export function encodePcm16Wav(channels: readonly Float32Array[], sampleRate: number): Uint8Array {
+  const channelCount = Math.max(1, channels.length);
+  const frames = channels[0]?.length ?? 0;
+  const out = pcm16File(channelCount, sampleRate, frames * channelCount * 2);
+  const view = new DataView(out.buffer);
   let at = 44;
   for (let frame = 0; frame < frames; frame++) {
     for (let channel = 0; channel < channelCount; channel++) {

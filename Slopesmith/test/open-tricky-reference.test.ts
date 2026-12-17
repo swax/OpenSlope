@@ -1,13 +1,24 @@
 // tier: fast
 import assert from 'node:assert/strict';
 import type { V3 } from '../src/core/doc/types';
-import { circuitDescent, downhillRoute, downhillSection, downhillSections } from '../src/app/export/open-tricky-route';
+import { decodeWav, encodePcm16Wav } from '../src/core/export/wav';
+import { discAccessError, discPlatform } from '../src/app/disc-platform';
+import {
+  circuitDescent,
+  downhillPatchCount,
+  downhillRoute,
+  downhillSection,
+  downhillSections,
+} from '../src/app/export/open-tricky-route';
+import { isSceneryPatch } from '../src/core/export/terrain-scenery';
+import { readLevelPatches } from '../src/shared/map-levels';
 import type { PropsPayload } from '../src/core/reference/props';
 import {
   discRaceDocument,
   discRaceLightmaps,
   discRaceMusic,
   splitDiscCutouts,
+  trackSun,
   referenceFiles,
 } from '../src/app/export/open-tricky-reference';
 import { bakeTerrainCutouts } from '../src/core/export/terrain-cutouts';
@@ -117,6 +128,9 @@ assert.equal(
 const rgb = new Uint8Array(128 * 128 * 4);
 for (let i = 0; i < rgb.length; i += 4) rgb.set([25, 80, 160, 255], i);
 const sourceLightmaps = new Map([[37, decodeReferenceLightmap(rgb, 'rgb-multiply')]]);
+const rig = trackSun([patch], sourceLightmaps);
+assert(rig && rig.ambient > 0 && rig.sun > 1 && rig.skyTint.endsWith('ff'), 'fit the light over the snow');
+assert.equal(trackSun([{ ...patch, SurfaceType: 9 }], sourceLightmaps), undefined);
 const exportFiles = buildLevelFiles(doc, [], { sourceLightmaps });
 const baked = exportFiles.lightmaps['0000.png'];
 const [red, green, blue] = decodeLightmapTexel(baked.data[0], baked.data[1], baked.data[2], baked.data[3]);
@@ -202,7 +216,14 @@ const masked = bakeTerrainCutouts(separated.pages, combo);
 assert.equal(masked.length, 1);
 assert.match(masked[0].name, /^ImportSolid_/);
 assert.equal(masked[0].subs[0].indices.length, 48);
-assert.deepEqual(masked[0].subs[0].uvs.slice(0, 2), fence.UVPoints[0]);
+assert.equal(masked[0].collision?.indices.length, 48, 'curved trail cutouts retain their contact surface');
+// A vertically stacked sign atlas must still select its original row
+// after geometry.py reads the bottom-origin model UVs back into Xbox V.
+const uv = masked[0].subs[0].uvs;
+for (const [i, corner] of [0, 2, 1, 3].entries()) {
+  const offset = [0, 2, 6, 8][i] * 2;
+  assert.deepEqual([uv[offset], 1 - uv[offset + 1]], fence.UVPoints[corner]);
+}
 assert.deepEqual(masked[0].subs[0].positions.slice(0, 3), fence.Points[0]);
 assert.equal(combo.texCopies[0].level, 'local:MADTRIX_TEST');
 assert.equal(combo.alphaOverrides[combo.texCopies[0].dest], 'cutout');
@@ -309,6 +330,14 @@ const around = downhillRoute([snow, crossing(2)], start)!;
 const nearBeam = around.filter(([, , z]) => z < -100 && z > -124);
 assert(nearBeam.length && nearBeam.every(([x]) => Math.abs(x) > 3), 'pass beside the low beam');
 assert.deepEqual(downhillRoute([snow, crossing(12)], start), downhillRoute([snow], start));
+// No control point is within five metres of the trail. The span still
+// runs straight through the snow, like the arch supports in Las Vegas.
+const support = {
+  ...crossing(2),
+  Points: crossing(2).Points.map(([x], i) => [x, 11200, -3600 + Math.floor(i / 4) * 1600]),
+};
+const nearSupport = downhillRoute([snow, support], start)!.filter(([, , z]) => Math.abs(z + 112) < 8);
+assert(nearSupport.length && nearSupport.every(([x]) => Math.abs(x) > 3), 'clear a tall support');
 const auto = await discRaceDocument(
   {
     ...tour,
@@ -329,8 +358,99 @@ assert.deepEqual(
   auto.doc.course.knots.map(k => k.pos),
   lineOnSnow,
 );
+assert(
+  auto.doc.course.knots.every(k => k.width === 9),
+  'keep the AI within the generated downhill corridor',
+);
 assert.equal(downhillSections(100), 1);
 const tiles = Array.from({ length: 10000 }, (_, i) => (i < 5000 ? slope(0, 30, 0, 7.5) : slope(270, 300, -67.5, 7.5)));
+const paintedWall = {
+  ...patch,
+  Points: patch.Points.map(([x, y, z]) => [x, z, y]),
+  LightColorPoints: patch.Points.map(() => [0.25, 0.5, 0.75]),
+};
+assert(isSceneryPatch(paintedWall), 'a snow-covered vertical building can use an HD mesh');
+assert(!isSceneryPatch({ ...paintedWall, Points: patch.Points }));
+assert(!isSceneryPatch({ ...paintedWall, SurfaceType: 9, TexturePath: 'lv_ski_path2.png' }));
+const hotel = { ...paintedWall, SurfaceType: 9, TexturePath: 'hotel.png' };
+const city = [patch, ...Array.from({ length: 20000 }, (_, i) => (i % 2 ? hotel : paintedWall))];
+assert.equal(downhillPatchCount(city), 1);
+const bankedTrail = [patch, paintedWall, ...Array<typeof hotel>(8000).fill(hotel)];
+assert.equal(downhillPatchCount(bankedTrail), 2, 'retain snow banks when only buildings must move');
+const kept = await splitDiscCutouts(bankedTrail, 'local:MADTRIX_TEST', async () => null, signal);
+assert.deepEqual(kept.terrain, [patch, paintedWall]);
+const distant = { ...paintedWall, Points: paintedWall.Points.map(([x, y, z]) => [x + 12000, y, z]) };
+const mixed = [patch, paintedWall, ...Array<typeof distant>(8000).fill(distant)];
+assert.equal(downhillPatchCount(mixed), 2, 'prefer the bank continuous with the trail over distant walls');
+// A full Sled Storm circuit can exceed the Xbox terrain budget even for a
+// short sprint. Keep the trail and its bank, with the cliffs in solid meshes.
+const berg = {
+  ...tour,
+  id: 'SLEDSTORM_TRACK03',
+  source: {
+    ...local,
+    async readJsonOr<T>(path: string, fallback: T) {
+      if (path.endsWith('/Patches.json')) return { Patches: mixed } as T;
+      return local.readJsonOr(path, fallback);
+    },
+  },
+};
+for (const route of [undefined, sprint.points]) {
+  const race = await discRaceDocument(berg, signal, 0, route);
+  assert.deepEqual(
+    race.patches.map(p => p.Points),
+    [patch.Points, paintedWall.Points],
+  );
+  assert.equal(race.doc.course.knots.length, route?.length ?? 4);
+  const cliffs = [...race.cutouts!.values()].flat();
+  assert.equal(cliffs.length + race.patches.length, mixed.length);
+  assert(cliffs.every(p => p.Points === distant.Points && p.LightColorPoints === distant.LightColorPoints));
+}
+const trim = { ...paintedWall, TexturePath: 'stone_snow.png' };
+const combined = [patch, paintedWall, trim, ...mixed.slice(2)];
+assert.equal(downhillPatchCount(combined), 3, 'use spare slots for a bank across a material seam');
+const scattered = [
+  ...Array(7500).fill(patch),
+  ...Array.from({ length: 500 }, (_, n) => ({ ...hotel, TexturePath: n + '.png' })),
+];
+assert.equal(downhillPatchCount(scattered), scattered.length, 'many small scenery draws also consume course memory');
+const fixtures = {
+  ...local,
+  async readJsonOr<T>(path: string, fallback: T): Promise<T> {
+    if (!path.endsWith('/Patches.json')) return fallback;
+    return {
+      Patches: [
+        'dc_policecar.png',
+        'lv_lattice.png',
+        'sh_snowmaker.png',
+        'mk_ice.png',
+        'sh_jumps.png',
+        'sh_turns_big.png',
+      ].map(TexturePath => ({
+        ...patch,
+        TexturePath,
+        SurfaceType: 5,
+      })),
+    } as T;
+  },
+};
+assert.deepEqual(
+  (await readLevelPatches(fixtures, 'MADTRIX_TEST')).patches.map(p => p.SurfaceType),
+  [9, 9, 9, 5, 1, 1],
+);
+assert.deepEqual(
+  (await readLevelPatches(fixtures, 'SSX3_TEST')).patches.map(p => p.SurfaceType),
+  [5, 5, 5, 5, 5, 5],
+);
+assert.deepEqual(downhillSection(city, lineOnSnow, 0).points, lineOnSnow);
+const buildings = await splitDiscCutouts(city, 'local:MADTRIX_TEST', async () => null, signal);
+assert.deepEqual(buildings.terrain, [patch]);
+const [building] = bakeTerrainCutouts(new Map([['local:MADTRIX_TEST/hotel.png', [hotel]]]), combo);
+assert.equal(building.collision?.indices.length, 6);
+assert.equal(building.subs[0].indices.length, 24);
+assert.deepEqual(building.ambient?.map(Math.round), [64, 128, 192]);
+assert.equal(building.subs[0].colors?.length, 9);
+assert.equal(building.subs[0].colors![0] >>> 0, 0xff604020);
 const firstRun = downhillSection(tiles, lineOnSnow, 0);
 const lastRun = downhillSection(tiles, lineOnSnow, downhillSections(tiles.length) - 1);
 assert(firstRun.patches.length < tiles.length);
@@ -371,4 +491,48 @@ const songRead = async (path: string) => {
 };
 assert.equal(await discRaceMusic(songRead, signal), original);
 assert.equal(await discRaceMusic(async () => null, signal), undefined);
+const chunks = [encodePcm16Wav([Float32Array.of(0.25, 0.5)], 22050), encodePcm16Wav([Float32Array.of(-0.5)], 22050)];
+const stream = async (path: string) => {
+  if (path.endsWith('.wav')) return chunks[path.endsWith('a.wav') ? 0 : 1];
+  return new TextEncoder().encode(
+    JSON.stringify(
+      path.endsWith('playlist.json')
+        ? ['stream']
+        : {
+            Tracks: 1,
+            Events: 0,
+            Nodes: [
+              { Index: 0, Sample: 0, Links: [2] },
+              { Index: 1, Sample: 1, Links: [2] },
+              { Index: 2, Sample: 2, Links: [1] },
+            ],
+            Samples: ['a.wav', 'b.wav'].map(Wav => ({ Wav, Seconds: 1 })),
+          },
+    ),
+  );
+};
+const complete = decodeWav((await discRaceMusic(stream, signal))!);
+assert.equal(complete.sampleRate, 22050);
+assert.deepEqual(
+  Array.from(complete.channels[0]),
+  [1, 0].flatMap(i => Array.from(decodeWav(chunks[i]).channels[0])),
+  'join in graph order with no sample rounding',
+);
+assert.equal(
+  await discRaceMusic(path => (path.endsWith('b.wav') ? Promise.resolve(null) : stream(path)), signal),
+  undefined,
+);
+
+assert.match(discAccessError(new DOMException('', 'NotReadableError')), /Choose the disc again/);
+assert.match(discAccessError(new DOMException('', 'QuotaExceededError')), /Unload unused maps/);
+assert.equal(discAccessError(new Error('Wrong game')), 'Wrong game');
+const image = new Uint8Array(33 * 2048);
+const magic = new TextEncoder().encode('MICROSOFT*XBOX*MEDIA');
+image.set(magic, 32 * 2048);
+assert.equal(await discPlatform(new Blob([image])), undefined, 'a lone signature is insufficient');
+image.set(magic, image.length - magic.length);
+assert.equal(await discPlatform(new Blob([image])), 'Xbox');
+image.fill(0);
+image.set(new TextEncoder().encode('CD001\x01\x00PLAYSTATION'), 16 * 2048 + 1);
+assert.equal(await discPlatform(new Blob([image])), 'PlayStation');
 console.log('OpenTricky reference models, collision, direct ISO courses and native lighting OK');

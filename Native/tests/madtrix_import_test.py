@@ -538,6 +538,18 @@ def main():
         start = json.loads((output/'AIP.json').read_text())['AIPaths'][0]['PathPos']
         assert start[2] < 3000, 'Scripted metal staging must relocate to clear snow'
         subprocess.run([str(queries), str(output)], check=True, timeout=45)
+        # Surface classification sees compound ice names as well as
+        # incidental matches on solid props embedded in the quilt.
+        for name, expected in [('LV_Lattice', 9), ('dc_policecar', 9), ('dc_policebarrier', 9),
+                               ('sh_snowmaker', 9), ('va_crackedice1', 5), ('sh_jumps', 1), ('sh_turns_big', 1)]:
+            files = members(staging=True)
+            files['TerrainGroup/table.bin'] = files['TerrainGroup/table.bin'][:256] + name.encode().ljust(256, b'\0')
+            for suffix in ('ps2_texture', 'ps2_palette'):
+                files[f'TerrainGroup/{name}.{suffix}'] = files.pop(f'TerrainGroup/fixture_metal.{suffix}')
+            source.write_bytes(iso(package(files)))
+            run('extract', source, COURSE, root/name)
+            surfaces = json.loads((root/name/COURSE/'Patches.json').read_text())['Patches']
+            assert [p['SurfaceType'] for p in surfaces] == [1, expected], name
         source = root/'bad.iso'
 
         def failed(image, label, expected):

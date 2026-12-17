@@ -27,7 +27,8 @@ def effects(doc, logic, revision, names, additions, hidden, spline_count):
     for inst in doc.get("instances", []):
         pid = inst.get("extensions", {}).get("slopesmith", {}).get("placement")
         if targets.get(pid):
-            instances[inst["id"]] = targets[pid][0]
+            # A verified disc target can have a different Xbox ordinal.
+            instances.setdefault(inst["id"], targets[pid][0])
     splines = {s["id"]: s.get("originalIndex", -1) for s in doc.get("splines", [])}
     graphs = {g["id"]: g for g in doc.get("graphs", [])}
     slots = {s["id"]: s for s in doc.get("slots", [])}
@@ -98,6 +99,30 @@ def effects(doc, logic, revision, names, additions, hidden, spline_count):
     return wiring
 
 
+def compact_references(logic):
+    """Remove template properties and shapes unreachable from instance states."""
+    selected = sorted(set(logic.states))
+    if any(not 0 <= i < len(logic.props) for i in selected):
+        raise ValueError("Course state uses a missing object property")
+    props = [list(PROPS.unpack(logic.props[i])) for i in selected]
+    collisions = sorted({row[6] for row in props if row[5] == 1 and row[6] >= 0})
+    physics = sorted({row[6] for row in props if row[5] == 3 and row[6] >= 0})
+    if any(i >= len(logic.collision) for i in collisions) or any(i >= len(logic.physics) for i in physics):
+        raise ValueError("Course property uses a missing collision or physics shape")
+    collision_ids = {old: new for new, old in enumerate(collisions)}
+    physics_ids = {old: new for new, old in enumerate(physics)}
+    for row in props:
+        if row[5] == 1 and row[6] >= 0:
+            row[6] = collision_ids[row[6]]
+        elif row[5] == 3 and row[6] >= 0:
+            row[6] = physics_ids[row[6]]
+    property_ids = {old: new for new, old in enumerate(selected)}
+    logic.states = [property_ids[i] for i in logic.states]
+    logic.props = [PROPS.pack(*row) for row in props]
+    logic.collision = [logic.collision[i] for i in collisions]
+    logic.physics = [logic.physics[i] for i in physics]
+
+
 def build(root, retail, revision, names, hidden, instances, splines, shapes):
     logic = nc_ssf.SSF(retail)
     if len(logic.states) != len(names):
@@ -157,6 +182,8 @@ def build(root, retail, revision, names, hidden, instances, splines, shapes):
 
     logic.splines = [struct.pack("<hhI", s.get("U0") or 1, s.get("U1") or 1,
                                 s.get("SplineStyle", 0) & 0xffffffff) for s in splines]
+    if not revision:
+        compact_references(logic)
     data, _ = sanitize_collision(convert_ssf(logic.write(), retail[8:12]))
     data, _ = sanitize_object_properties(data)
     return share_collision_shapes(data)

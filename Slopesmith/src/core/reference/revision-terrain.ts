@@ -33,6 +33,7 @@ export interface RevisionTerrain {
     PhysicsIndex?: number;
     U0?: number;
     AmbentLightColour?: number[];
+    VertexLighting?: string;
     LightColour1?: number[];
     LightColour2?: number[];
     LightColour3?: number[];

@@ -7,6 +7,7 @@ import { effectTriggerWorldSize, isEffectTriggerProp } from '../effects/trigger-
 import { placedPropSolid } from '../props/contact';
 import { placementQuat, rotateByPlacement } from '../props/pose';
 import {
+  decodeVertexLights,
   propModelAnimationHasIdentityRoot,
   type LevelProps,
   type PropModelAnimation,
@@ -38,6 +39,7 @@ export interface GeomSub {
   positions: ArrayLike<number>;
   uvs: ArrayLike<number>;
   indices: ArrayLike<number>;
+  light?: ArrayLike<number>;
 }
 
 /** One source-level model's per-material submeshes, model-local raw cm. */
@@ -256,6 +258,7 @@ function emitPosedSubs<S extends GeomSub>(
   vBase: number,
   vtBase: number,
   objectOf?: (sub: S) => number | null,
+  vertexLight?: Uint16Array,
 ): { vBase: number; vtBase: number } {
   for (const sub of subs) {
     const slot = slotOf(sub);
@@ -291,6 +294,7 @@ function emitPosedSubs<S extends GeomSub>(
       slot,
       object: obj ?? 0,
       positions,
+      ...(vertexLight && sub.light ? { colors: submeshColors(sub, vertexLight) } : {}),
       uvs: Array.from(sub.uvs),
       indices: Array.from(sub.indices),
     });
@@ -298,6 +302,19 @@ function emitPosedSubs<S extends GeomSub>(
     vtBase += sub.uvs.length / 2;
   }
   return { vBase, vtBase };
+}
+
+/** Expand each placement's light indices in the same order as the preview.
+ * Keep RGBA8 in the console's multiplier scale (128 = neutral). */
+function submeshColors(sub: GeomSub, light: Uint16Array): number[] | undefined {
+  if (!sub.light || sub.light.length * 3 !== sub.positions.length) return;
+  const colors: number[] = [];
+  for (let i = 0; i < sub.light.length; i++) {
+    const v = light[sub.light[i]];
+    if (v === undefined) return;
+    colors.push(((v & 31) << 3) | ((v & 992) << 6) | ((v & 31744) << 9) | (v & 0x8000 ? 0xff000000 : 0));
+  }
+  return colors;
 }
 
 // ---- the bakes ----------------------------------------------------------------------------------------
@@ -316,6 +333,8 @@ export interface BakedPropSubmesh {
   positions: number[];
   uvs: number[];
   indices: number[];
+  /** Optional packed RGBA8, one word per vertex. */
+  colors?: number[];
 }
 
 /** One authored placement/model in native model order. This is the structured counterpart of an `o` block
@@ -351,6 +370,8 @@ export function appendBakedSub(group: BakedPropGroup, sub: BakedPropSubmesh): vo
     return;
   }
   const vertexBase = target.positions.length / 3;
+  if (target.colors && sub.colors) target.colors = target.colors.concat(sub.colors);
+  else delete target.colors;
   target.positions.push(...sub.positions);
   target.uvs.push(...sub.uvs);
   target.indices.push(...sub.indices.map(index => vertexBase + index));
@@ -527,6 +548,7 @@ export function bakePlacedProps(
   uvOffset = 0,
   scrollIndexOf?: (prop: PlacedProp) => number | null,
   preview = true,
+  sourceLights?: Record<string, { vertex?: string }>,
 ): { obj: string; bakedGroups: BakedGroups; groups: BakedPropGroup[]; propClips: BakedPropClips } {
   const bakedGroups: BakedGroups = {};
   const groups: BakedPropGroup[] = [];
@@ -588,6 +610,7 @@ export function bakePlacedProps(
         : undefined);
     const motion = animation ? bakedPropClip(animation, placementMatrix(p)) : null;
     if (motion && p.id) propClips[p.id] = motion.clip;
+    const vertex = p.id && sourceLights?.[p.id]?.vertex;
     ({ vBase, vtBase } = emitPosedSubs(
       preview ? lines : null,
       group,
@@ -598,6 +621,7 @@ export function bakePlacedProps(
       vBase,
       vtBase,
       motion ? sub => motion.tagOf(compact ? 0 : sub.object) : undefined,
+      vertex ? decodeVertexLights(vertex) : undefined,
     ));
     if (group.subs.length) groups.push(group);
   });

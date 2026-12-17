@@ -3,6 +3,61 @@ import { patchPoint } from '../../core/math/bezier';
 import { add, len, mul, norm, sub } from '../../core/math/vec';
 import { chamfer, rasterize } from '../../core/mesh/retopology/contour-raster';
 import { editorFromRaw, type RawPatch } from '../../core/reference/terrain';
+import { isSceneryPatch, sceneryBatches, trailConnector } from '../../core/export/terrain-scenery';
+
+/** Prefer to keep all of the snow in the terrain pass. Its curved edges
+ * share both visual samples and collision with the surrounding trail. */
+export function downhillScenery(visible: RawPatch[]): RawPatch[] {
+  if (visible.length <= SECTION_PATCHES) return [];
+  // One terrain patch costs 720 + 320 bytes in the Xbox geometry bank.
+  // A grouped mesh still needs a model, compact draw and placement (about
+  // 3/4 of a patch). Many small groups can exceed memory even on short runs.
+  function free(scenery: RawPatch[]) {
+    const terrain = visible.length - scenery.length;
+    if (!terrain || terrain > SECTION_PATCHES) return -1;
+    return SECTION_PATCHES - terrain - Math.ceil(sceneryBatches(scenery).length * 0.75);
+  }
+  const scenery = visible.filter(isSceneryPatch);
+  if (free(scenery) < 0) return [];
+  const solids = scenery.filter(p => p.SurfaceType === 9);
+  if (free(solids) >= 0) return solids;
+
+  // Match corners to 1 cm. Keep steep banks sharing the trail's snow
+  // first. A mesh hull interpolates the edge differently from the game's
+  // terrain collider and can leave a gap at the base of a curved wall.
+  const corners = (p: RawPatch) => [0, 3, 12, 15].map(i => p.Points[i].map(Math.round).join('/'));
+  const moved = new Set(scenery);
+  const trail = new Set<string>();
+  const matching = new Set<string>();
+  for (const p of visible) {
+    if (p.SurfaceType !== 1 || !p.TexturePath || p.Points.length !== 16 || moved.has(p)) continue;
+    for (const key of corners(p)) {
+      trail.add(key);
+      matching.add(p.TexturePath + ':' + key);
+    }
+  }
+  const walls = scenery.filter(
+    p => p.SurfaceType === 9 || !corners(p).some(key => matching.has(p.TexturePath + ':' + key)),
+  );
+  const room = free(walls);
+  if (room < 0) return scenery;
+  if (!room) return walls;
+  // A street may change materials at the bank. Spend remaining terrain
+  // slots on low walls joining the snow ahead of entire building facades.
+  const banks = walls.flatMap(p => {
+    if (p.SurfaceType !== 1 || !corners(p).some(key => trail.has(key))) return [];
+    const z = p.Points.map(q => q[2]);
+    return [{ p, height: Math.max(...z) - Math.min(...z) }];
+  });
+  banks.sort((a, b) => a.height - b.height);
+  const keep = new Set(banks.slice(0, room).map(b => b.p));
+  const separate = walls.filter(p => !keep.has(p));
+  return free(separate) >= 0 ? separate : walls;
+}
+
+export function downhillPatchCount(visible: RawPatch[]) {
+  return visible.length - downhillScenery(visible).length;
+}
 
 interface RouteNode {
   cell: number;
@@ -24,9 +79,8 @@ export function downhillRoute(patches: RawPatch[], gate: V3[]): V3[] | null {
   for (const patch of patches) {
     // Mad Trix's snow/ice classification leaves ski tracks and exposed rock
     // in the same hard-surface class as buildings, trees and helicopters.
-    const connector =
-      patch.SurfaceType === 9 && /(?:^|_)(?:ski_path|rock|rck)(?=[_.0-9])/i.test(patch.TexturePath ?? '');
-    if (patch.Visable === false || (patch.SurfaceType !== 1 && patch.SurfaceType !== 5 && !connector)) continue;
+    if (patch.Visable === false || (patch.SurfaceType !== 1 && patch.SurfaceType !== 5 && !trailConnector(patch)))
+      continue;
     const cp = patch.Points.map(editorFromRaw);
     if (cp.length !== 16 || cp.some(p => !p.every(Number.isFinite))) continue;
     for (const p of cp) radius = Math.max(radius, Math.abs(p[0] - start[0]), Math.abs(p[2] - start[2]));
@@ -74,16 +128,28 @@ export function downhillRoute(patches: RawPatch[], gate: V3[]): V3[] | null {
   const adjacent = [0, ...neighbors];
   for (const patch of patches) {
     if (patch.Visable === false || patch.SurfaceType === 1) continue;
-    for (const raw of patch.Points) {
-      const [x, y, z] = editorFromRaw(raw);
+    const points = patch.Points.map(editorFromRaw);
+    for (let i = 0; i < points.length; i++) {
+      const [x, y, z] = points[i];
       const col = Math.round((x - x0) / step),
         row = Math.round((z - z0) / step);
       if (col < 0 || row < 0 || col >= width || row >= field.depth) continue;
+      // An arch support can extend from below the snow to several storeys
+      // above it with no control point at rider height. Cover vertical
+      // spans in this column, without treating a high bridge as solid.
+      let low = y,
+        high = y;
+      for (const j of [i % 4 ? i - 1 : -1, i - 4]) {
+        const q = points[j];
+        if (!q || Math.hypot(q[0] - x, q[2] - z) > step / 2) continue;
+        low = Math.min(low, q[1]);
+        high = Math.max(high, q[1]);
+      }
       const at = row * width + col;
       for (const offset of adjacent)
         for (const node of cells[at + offset] ?? []) {
-          if (y - node.y < 0.6 || y - node.y > 5) continue;
-          node.obstacle = Math.max(node.obstacle, offset ? 9 : 90);
+          if (high - node.y < 0.6 || low - node.y > 5) continue;
+          node.obstacle = Math.max(node.obstacle, offset ? (high - low > 5 ? 28 : 9) : 90);
         }
     }
   }
@@ -238,7 +304,7 @@ function sectionGrid(patches: RawPatch[], line: V3[], target: number) {
  * trail. Neighbouring runs overlap so the finish is on supported snow and
  * the next start isn't blind. Keep source ordering for repeatable exports. */
 export function downhillSection(patches: RawPatch[], line: V3[], selection: number | V3) {
-  const count = downhillSections(patches.length);
+  const count = downhillSections(downhillPatchCount(patches));
   if (count === 1) return { patches, points: line };
   const span = (line.length - 1) / count;
   let index: number;

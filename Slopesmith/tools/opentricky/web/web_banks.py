@@ -12,6 +12,8 @@ from texconv import lightmap_usage
 
 import atlas
 from detail import Detail, native_mips, mipchain
+from play_terrain import same_terrain, native_terrain
+from play_lighting import source_lightmap
 from geometry import read, child
 from images import rgba, compact, bindings
 from sky import close_ring
@@ -51,11 +53,19 @@ def sky(root, source, detail):
     return close_ring(x, info, first), write_bank("custom_sky", b"G278", entries)
 
 
-def banks(root, source, sky_source, x, pairs, patches, models, terrain, slots, reference_modes, report):
-    detail = Detail()
+def banks(root, source, sky_source, x, pairs, patches, models, terrain, slots, reference_modes, report,
+          *, vertex_lighting=False):
+    detail = Detail(vertex_lighting=vertex_lighting)
     report("Linking original meshes to course draws")
     xbd, textures, modes = bindings(root, x, patches, models, detail)
     donor = nc_textures.xsh_entries(source(".xsh"))
+    direct = read(root, "PlayLighting", {}).get("source")
+    slot = read(root, "ReferenceRevision", {}).get("slot")
+    venue = nc_xbd.XBD(source(".xbd")) if direct and slot else None
+    original = venue and same_terrain(x, venue)
+    if original:
+        report("Keeping original Xbox surface lighting and bumps")
+        xbd = native_terrain(x, venue, xbd)
     entries, normal = [], {}
     other = {slot: name for name, slot in slots.items()}
     for i in range(x.n["tex"]):
@@ -80,10 +90,16 @@ def banks(root, source, sky_source, x, pairs, patches, models, terrain, slots, r
             image = atlas.pixels(root, pairs[path])
         else:
             image = rgba(root, path, mode)
-        if i in terrain:
-            bump = nc_textures.bump_entry_rgba(compact(image, mode, 8))
-            bump.update(mips=1, data=bump["data"][:160])
-            normal[i] = bump
+        if i in terrain and not original:
+            # These normals stay resident with the rider textures. Give small
+            # libraries more resolution without growing large course banks.
+            if direct:
+                size = 64 if len(terrain) <= 24 else 32 if len(terrain) <= 96 else 16
+                normal[i] = nc_textures.bump_entry_rgba(compact(image, mode, size))
+            else:
+                bump = nc_textures.bump_entry_rgba(compact(image, mode, 8))
+                bump.update(mips=1, data=bump["data"][:160])
+                normal[i] = bump
         limit = 128 if mode == "glow" else 32 if (i in terrain and path not in pairs) or native else 64
         entry = nc_textures.colour_entry(compact(image, mode, limit))
         chain = native_mips(donor[i]) if native else mipchain(image, mode)
@@ -91,15 +107,20 @@ def banks(root, source, sky_source, x, pairs, patches, models, terrain, slots, r
     report("Assembling the sky and lightmaps")
     lightmaps = sorted((root / "Lightmaps").glob("*.png"))
     light = []
-    if lightmaps:
+    if original:
+        light_bank, bumps = source("_l.xsh"), source("_b.xsh")
+    elif lightmaps:
         masks = lightmap_usage([(p["LightMapPoint"], p["LightmapID"]) for p in patches], len(lightmaps))
         for mask, path in zip(masks, lightmaps, strict=True):
             with Image.open(path) as im:
-                light.append(nc_textures.lightmap_entry_png(np.array(im.convert("RGBA")), mask))
+                encode = source_lightmap if direct else nc_textures.lightmap_entry_png
+                light.append(encode(np.array(im.convert("RGBA")), mask))
     else:
         light.append(nc_textures.lightmap_entry_png(np.full((128, 128, 4), 255, np.uint8)))
+    if not original:
+        light_bank = write_bank("custom_L", b"G278", light)
+        bumps = write_bank("custom_B", b"G295", [normal[i] for i in terrain])
     sky_mesh, sky_bank = sky(root, sky_source, detail)
     return {".xbd": xbd, ".xsh": write_bank("custom", b"G295", entries),
-            "_B.xsh": write_bank("custom_B", b"G295", [normal[i] for i in terrain]),
-            "_L.xsh": write_bank("custom_L", b"G278", light),
+            "_B.xsh": bumps, "_L.xsh": light_bank,
             "_sky.xbd": sky_mesh, "_sky.xsh": sky_bank}, detail

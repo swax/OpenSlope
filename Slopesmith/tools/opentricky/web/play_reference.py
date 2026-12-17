@@ -9,6 +9,28 @@ import struct
 import numpy as np
 
 
+def disc_targets(revision, x, names):
+    """For an unedited disc course, bind PS2 effect targets by unique name.
+    Xbox Mesablanca adds bridge triggers and collision proxies, shifting
+    both the instance and model tables. Never reinterpret a placement edit.
+    Unresolved targets still go through apply_revision's strict checks."""
+    targets = revision.get("effectTargets")
+    if not targets or revision.get("instances"):
+        return revision
+    indices = {}
+    for i, name in enumerate(names):
+        indices[name] = i if name not in indices else None
+
+    def bind(row):
+        i = indices.get(row["name"])
+        if i is None:
+            return row
+        model, = struct.unpack_from("<I", x.d, x.off["inst"]+144*i+64)
+        return dict(row, index=i, model=model)
+
+    return dict(revision, effectTargets={key: bind(row) for key, row in targets.items()})
+
+
 def array(data, width, dtype="<f4"):
     blob = base64.b64decode(data, validate=True)
     values = np.frombuffer(blob, dtype).reshape(-1, width)

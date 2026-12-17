@@ -259,6 +259,22 @@ export function aiPathLines(course: CoursePath, seed: number, wander = true): V3
   return lines;
 }
 
+/** Follow the cross-slope under each rider. Use the deck nearest the
+ * marker, leaving elevated prop starts clear of the snow below them.
+ * Only writes to the supplied temporary lane positions. */
+export function seatGateOnTerrain(doc: QuadMeshDoc, marker: V3, seats: V3[]) {
+  const [underMarker, ...ground] = surfaceSamplesAt(
+    doc,
+    [marker, ...seats].map(([x, y, z]) => [x, z, y] as const),
+  );
+  if (!underMarker || Math.abs(underMarker.height - marker[1]) > 0.5) return;
+  seats.forEach((seat, i) => {
+    const surface = ground[i];
+    const width = Math.hypot(seat[0] - marker[0], seat[2] - marker[2]);
+    if (surface && Math.abs(surface.height - marker[1]) <= width + 0.5) seat[1] = surface.height;
+  });
+}
+
 /** Below this a seat leaves a point alone, so re-seating an already-seated run writes nothing at all. */
 const SEAT_EPSILON_M = 1e-3;
 

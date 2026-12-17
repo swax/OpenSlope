@@ -105,8 +105,39 @@ try {
   const workspace = await page.locator('.library-workspace').boundingBox();
   assert(sidebar && workspace && sidebar.x + sidebar.width < workspace.x, 'games sit beside the course library');
 
+  // The player disc is easy to confuse with the PS2 source. Use the disc
+  // signature, not the filename, and keep the library usable after a mismatch.
+  const wrong = Buffer.alloc(33 * 2048);
+  const marker = 'MICROSOFT*XBOX*MEDIA';
+  wrong.write(marker, 32 * 2048);
+  wrong.write(marker, wrong.length - marker.length);
+  await page
+    .locator('#public-iso')
+    .setInputFiles({ name: 'tricky.iso', mimeType: 'application/octet-stream', buffer: wrong });
+  await page
+    .locator('.public-iso-status')
+    .filter({ hasText: /Xbox disc detected.*PS2.*OpenTricky/ })
+    .waitFor();
+  assert.equal(await games.getByText('No disc selected', { exact: true }).count(), 9);
+  // Structured cloning a read-only handle keeps a reference, not the ISO.
+  // Check that Forget wins even if verification just queued a save.
+  const saved = await page.evaluate(async modulePath => {
+    const { savedXboxDisc } = await import(modulePath);
+    const dir = await navigator.storage.getDirectory();
+    const handle = await dir.getFileHandle('game.iso', { create: true });
+    await savedXboxDisc(handle);
+    const same = await handle.isSameEntry(await savedXboxDisc('load'));
+    await Promise.all([savedXboxDisc(handle), savedXboxDisc('forget')]);
+    const forgotten = (await savedXboxDisc('load')) === undefined;
+    await dir.removeEntry('game.iso');
+    return { same, forgotten };
+  }, '/src/app/export/open-tricky-disc.ts');
+  assert.deepEqual(saved, { same: true, forgotten: true });
   await page.locator('#public-iso').setInputFiles(tricky);
-  await page.locator('.public-iso-status').filter({ hasText: '2 maps found' }).waitFor();
+  await page
+    .locator('.public-iso-status')
+    .filter({ hasText: /SSX Tricky.*PS2.*2 maps found/ })
+    .waitFor();
   assert(await trickyGame.isEnabled());
   assert(await ssxGame.isEnabled());
   assert.equal(await trickyGame.getAttribute('aria-pressed'), 'true');
@@ -333,9 +364,13 @@ try {
   await page
     .getByText('Source baked vertex colors loaded.', { exact: true })
     .waitFor({ state: 'attached', timeout: 90_000 });
-  const propsToggle = page.locator('button.sp-seg-icon[aria-label="Props"]:not([aria-pressed])');
+  const showGroup = page.locator('.sp-seg').filter({ has: page.getByRole('button', { name: 'Tricks', exact: true }) });
+  const propsToggle = showGroup.getByRole('button', { name: 'Props', exact: true });
+  const before = await propsToggle.getAttribute('aria-pressed');
   await propsToggle.click();
+  assert.notEqual(await propsToggle.getAttribute('aria-pressed'), before);
   await propsToggle.click();
+  assert.equal(await propsToggle.getAttribute('aria-pressed'), before);
   await page.locator('#load-status').waitFor({ state: 'hidden', timeout: 30_000 });
   assert.equal(await page.getByText(/no Instances\.json|Instances\.json.*missing|lighting study failed/i).count(), 0);
   assert.deepEqual(invalidLightmapRequests, [], 'Baked vertex colors must not request image lightmap -1');

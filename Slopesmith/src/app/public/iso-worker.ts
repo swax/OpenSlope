@@ -1,3 +1,4 @@
+import { discAccessError } from '../disc-platform';
 import {
   cacheTransaction,
   isoCourseCacheVersion,
@@ -227,7 +228,7 @@ async function handle({ data }: MessageEvent<{ file: File; courses: string[]; op
       stats: JSON.parse(runtime.ccall('browser_import_stats', 'string', [], [])),
     });
   } catch (error) {
-    self.postMessage({ type: 'error', message: error instanceof Error ? error.message : String(error) });
+    self.postMessage({ type: 'error', message: discAccessError(error) });
   } finally {
     db?.close();
   }

@@ -266,7 +266,8 @@
 .library-game-panel .public-iso-status,
 .library-game-panel .public-iso-status:empty {
   display: block;
-  height: 16px;
+  min-height: 16px;
+  height: auto;
   margin-top: 4px;
 }
 .map-library[data-layout='list'] :is(.public-courses, .public-iso-map-list) {

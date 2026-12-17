@@ -24,6 +24,7 @@ import { buildLevelPropsUncached, nativeArtSource } from '../../shared/map-props
 import type { EditDoc } from '../../core/doc/doc-edit';
 import { IMPORTED_PROP_LEVEL } from '../../core/props/imported';
 import { DEFAULT_CHARACTER_MODEL_ID } from '../../core/characters/builtins';
+import { downhillPatchCount } from '../export/open-tricky-route';
 import { lightPublicMountain, lightPublicReference } from './lighting';
 import { installLocalSky, installServerSky } from './sky';
 import { cachedIsoCourses } from './iso-cache';
@@ -211,7 +212,7 @@ export async function preparePublicPlayer(
       if (level.startsWith('SLEDSTORM_')) circuit = path?.points;
       if (!hasRaceLine && /^(AVALANCHE_|MADTRIX_)/i.test(level)) {
         const start = aiPaths?.find(p => p.start && p.points.length >= 2)?.points;
-        if (start) downhill = { start, patchCount: patches.patches.filter(p => p.Visable !== false).length };
+        if (start) downhill = { start, patchCount: downhillPatchCount(patches.patches.filter(p => p.Visable !== false)) };
       }
       viewport.setReferenceCourse(path?.points ?? null, path);
       viewport.setReferenceSplines(splines);

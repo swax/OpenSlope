@@ -1,7 +1,8 @@
 """Synthetic placement records for the browser converter."""
 import struct
 import unittest
-from web.play_lighting import copy_lighting, reference_records
+import numpy as np
+from web.play_lighting import baked_colours, copy_lighting, reference_records, source_lightmap
 
 
 class CourseLightTests(unittest.TestCase):
@@ -11,6 +12,20 @@ class CourseLightTests(unittest.TestCase):
         self.row = dict(i=1, m=17, n="lamp", la=[10, 11, 12], lk=list(range(1, 10)))
         self.names = ["helper", "lamp"]
         self.records = [bytearray(144), self.target]
+
+    def test_full_range_gs_residual_becomes_bgra(self):
+        image = np.array([[[96, 64, 0, 128], [0, 0, 0, 255]]], dtype=np.uint8)
+        bank = source_lightmap(image, np.array([True, False]))
+        self.assertEqual(bank["data"], bytes((128, 64, 32, 255, 0, 0, 0, 255)))
+
+    def test_streamed_ambient_and_dynamic_placement(self):
+        data = bytearray([42] * 288)
+        static = {"AmbentLightColour": [256, 128, 32, 128], "LightColour1": [0, 0, 0]}
+        dynamic = {**static, "LightColour1": [0, 2, 0]}
+        baked_colours(data, [static, dynamic])
+        self.assertEqual(struct.unpack_from("<I", data, 116)[0], 0xffff8020)
+        self.assertEqual(struct.unpack_from("<iif", data, 124), (-1, -1, 0.0))
+        self.assertEqual(data[144:], bytes([42] * 144))
 
     def test_colour_order_and_moved_box(self):
         native, indices = reference_records([self.row, self.row], self.records, self.names)

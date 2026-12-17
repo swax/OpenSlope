@@ -10,6 +10,7 @@ HEADER = struct.Struct("<4s5I2Q")
 MESH = struct.Struct("<8I32s")
 IMAGE = struct.Struct("<Q8I")
 FLAGS = {"opaque": 0, "glow": 1, "blend": 2, "cutout": 4}
+VERTEX_LIGHT = 8  # web capability: an RGBA8 light stream after the complete float buffer
 
 
 def key(blob):
@@ -110,7 +111,8 @@ def page_encodings(page):
 
 
 class Detail:
-    def __init__(self):
+    def __init__(self, *, vertex_lighting=False):
+        self.vertex_lighting = vertex_lighting
         self.meshes = {}
         self.images = {}
         self.payload = bytearray()
@@ -124,7 +126,11 @@ class Detail:
         return off
 
     def mesh(self, root, x, mid, mesh, strip, mode):
-        v, idx = geometry(root, mesh)
+        v, idx, light = geometry(root, mesh, with_light=True)
+        if not self.vertex_lighting:
+            light = b""
+        style = FLAGS[mode] | (VERTEX_LIGHT if light else 0)
+        vb = v.tobytes() + light
         if not 0 < len(v) <= 32768 or not 0 < len(idx) <= 196608 or not 6 <= len(strip) <= 131070:
             raise ValueError(f"Mesh exceeds renderer limits or is empty: {mesh['MeshPath']}")
         first = struct.unpack_from("<H", strip)[0]
@@ -132,13 +138,13 @@ class Detail:
         sample = x.d[start:start + 32]
         if strip in self.meshes:
             old = self.meshes[strip]
-            if (old[7] & 0xffff != FLAGS[mode] or
-                    self.payload[old[4]:old[4]+32*old[3]] != v.tobytes() or
+            if (old[7] & 0xffff != style or old[3] != len(v) or
+                    self.payload[old[4]:old[4]+len(vb)] != vb or
                     self.payload[old[6]:old[6]+4*old[5]] != idx.tobytes()):
                 raise ValueError(f"Two different HD meshes share a draw: {mesh['MeshPath']}")
             return
-        self.meshes[strip] = [first, len(strip)//2, self.append(strip), len(v), self.append(v.tobytes()),
-                              len(idx), self.append(idx.tobytes()), mid << 16 | FLAGS[mode], sample]
+        self.meshes[strip] = [first, len(strip)//2, self.append(strip), len(v), self.append(vb),
+                              len(idx), self.append(idx.tobytes()), mid << 16 | style, sample]
 
     def image(self, page, chain, mode, *, reencode=False):
         w, h, levels, pixels = chain
