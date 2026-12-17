@@ -175,10 +175,10 @@ export function documentReferenceSource(
     }
     return pending;
   };
+  const placements: PlacedProp[] = [];
   let props: Promise<PropsPayload> | undefined;
   async function readProps(): Promise<PropsPayload> {
     const payload: PropsPayload = { level: id, models: [], materials: [], instances: [] };
-    const placements: PlacedProp[] = [];
     const groups = new Map<string, Promise<GroupsPayload>>();
     for (const prop of doc.props ?? []) {
       if (isEffectTriggerProp(prop)) continue;
@@ -254,6 +254,7 @@ export function documentReferenceSource(
         q: rawInstanceQuat(prop),
         s: [prop.scale, prop.scale, prop.scale],
         n: prop.name || prop.id || `Prop ${payload.instances.length + 1}`,
+        ...(prop.visible === false ? { v: false } : {}),
         ...(prop.fullBright ? { la: Array(3).fill(PROP_FULL_BRIGHT_RECORD) } : {}),
         pc: prop.solid !== false,
         pb: prop.solid !== false,
@@ -299,6 +300,7 @@ export function documentReferenceSource(
   let disposed = false;
   return {
     id,
+    placements,
     async read(url) {
       if (disposed) return Response.json({ error: 'This editable reference is no longer loaded.' }, { status: 404 });
       const q = url.searchParams;

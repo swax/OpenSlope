@@ -5113,12 +5113,18 @@ export class Viewport {
   }
 
   /**
-   * The authored terrain's height under a data-space (x, z), searched from a little above `nearY` down — the
+   * Terrain height in the selected map's data space, searched from a little above `nearY` down — the
    * ground a prop line seats its members on. The same cached ride tree the effect bodies bounce on, so laying
    * out a long fence costs a few hundred tree queries, not a few hundred mountain-wide raycasts. Null off the
    * terrain.
    */
-  groundHeightAt(x: number, z: number, nearY: number): number | null {
+  groundHeightAt(x: number, z: number, nearY: number, source: 'authored' | 'reference' = 'authored'): number | null {
+    if (source === 'reference') {
+      // The clipboard uses reference-local coordinates. Only the raycast needs the comparison offset.
+      const world = this.refRoot.localToWorld(new THREE.Vector3(x, nearY, z));
+      const hit = this.effectGroundAt('reference', world);
+      return hit ? this.refRoot.worldToLocal(hit).y : null;
+    }
     return this.effectGroundAt('authored', new THREE.Vector3(x, nearY, -z))?.y ?? null;
   }
 

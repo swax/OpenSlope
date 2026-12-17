@@ -75,6 +75,7 @@ const stage = {
 };
 const editModes: string[] = [];
 const layers = {
+  refDecor: { hasPropSelection: false, clearPropSelection() {} },
   props: {
     placedPropGroup: new THREE.Group(),
     lastPlacedProps: store.mdoc.props,
@@ -120,9 +121,12 @@ createPointerRouter(
   stage as unknown as Parameters<typeof createPointerRouter>[0],
   { editPickKinds: { point: true, edge: true, patch: true, prop: false } } as Parameters<typeof createPointerRouter>[1],
   layers as unknown as Parameters<typeof createPointerRouter>[2],
-  { mode: () => store.currentMode, isMountain: () => true, courseKnots: () => knots } as unknown as Parameters<
-    typeof createPointerRouter
-  >[3],
+  {
+    mode: () => store.currentMode,
+    isMountain: () => true,
+    courseKnots: () => knots,
+    reference: () => null,
+  } as unknown as Parameters<typeof createPointerRouter>[3],
   { selectReference() {}, clearRefSelection() {} },
 );
 

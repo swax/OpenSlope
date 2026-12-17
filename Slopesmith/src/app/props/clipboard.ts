@@ -1,4 +1,5 @@
 import type { V3 } from '../../core/doc/types';
+import type { LevelProps } from '../../core/reference/props';
 import {
   copyPlacements,
   pasteGhost,
@@ -12,6 +13,7 @@ import type { EditSession } from '../edit/session';
 import type { Viewport } from '../viewport/viewport';
 import type { Mode } from '../viewport/types';
 import type { PropOps } from './operations';
+import { copyReferenceProps, type ReferenceCopy } from './reference-clipboard';
 import { toast } from '../ui/components/toast';
 
 /**
@@ -25,6 +27,7 @@ import { toast } from '../ui/components/toast';
 
 export type PropClipboardDeps = {
   store: Store;
+  propLevels: ReadonlyMap<string, LevelProps>;
   edit: Pick<EditSession, 'mixedEditSelection'>;
   setMode: (mode: Mode) => void;
   viewport: Pick<Viewport, 'setLightArmed' | 'setPropArmed' | 'propPastePlacing' | 'groundHeightAt'>;
@@ -38,6 +41,8 @@ export type PropClipboardDeps = {
     | 'ensurePropLevel'
     | 'ensureGroupDefs'
     | 'prepareReferences'
+    | 'reloadImportedProps'
+    | 'stampHeldEffects'
   >;
   deleteSelectedLight: () => void;
   /** Pasted props arrive under the move gizmo, whatever tool the last selection left it on. */
@@ -61,8 +66,10 @@ export function createPropClipboard(deps: PropClipboardDeps) {
     updateCmdSheet,
   } = deps;
   let clipboard: PropClipboard | null = null;
+  let reference: ReferenceCopy | null = null;
+  let importing = false;
   /** The clipboard on the cursor, while its ghost is out. */
-  let placingClip: PropClipboard | null = null;
+  let placingClip: { clip: PropClipboard; reference: ReferenceCopy | null } | null = null;
 
   const plural = (n: number) => `${n} prop${n === 1 ? '' : 's'}`;
   /** The placements a copy would take: the box selection, else the one selected placement. */
@@ -93,6 +100,8 @@ export function createPropClipboard(deps: PropClipboardDeps) {
     );
   }
   function canCopy(): boolean {
+    if (store.currentMode === 'props' && store.selectedRefProp)
+      return !!store.selectedRefProp.sourceIndices?.length && deps.propLevels.has(store.selectedRefProp.level);
     return (
       available() &&
       (selection().length > 0 || lightSelection().length > 0) &&
@@ -105,6 +114,7 @@ export function createPropClipboard(deps: PropClipboardDeps) {
       available() &&
       store.clipboardKind === 'props' &&
       !!clipboard &&
+      !importing &&
       !store.railDrawing &&
       !store.lineDrawing &&
       !store.gemArmed
@@ -123,16 +133,30 @@ export function createPropClipboard(deps: PropClipboardDeps) {
 
   function capture(): PropClipboard | null {
     if (!canCopy()) return null;
-    const clip = copyPlacements(
-      store.mdoc,
-      selection(),
-      (x, z, nearY) => viewport.groundHeightAt(x, z, nearY),
-      lightSelection(),
-    );
+    const ref = store.currentMode === 'props' ? store.selectedRefProp : null;
+    const source =
+      ref?.sourceIndices &&
+      copyReferenceProps(deps.propLevels.get(ref.level)!, ref.sourceIndices, (x, z, nearY) =>
+        viewport.groundHeightAt(x, z, nearY, 'reference'),
+      );
+    const clip = ref
+      ? source?.clip
+      : copyPlacements(
+          store.mdoc,
+          selection(),
+          (x, z, nearY) => viewport.groundHeightAt(x, z, nearY),
+          lightSelection(),
+        );
     if (!clip) {
-      toast('nothing copied — Effects trigger volumes are copied in Effects mode', 'warn');
+      toast(
+        ref
+          ? 'Reference props unavailable. Select them again.'
+          : 'nothing copied — Effects trigger volumes are copied in Effects mode',
+        'warn',
+      );
       return null;
     }
+    reference = source ?? null;
     clipboard = clip;
     store.clipboardKind = 'props';
     return clip;
@@ -146,6 +170,10 @@ export function createPropClipboard(deps: PropClipboardDeps) {
   }
 
   function cut() {
+    if (store.currentMode === 'props' && store.selectedRefProp) {
+      toast('Reference props are read-only. Use Ctrl+C to copy them.', 'info');
+      return;
+    }
     const clip = capture();
     if (!clip) return;
     // Only what was copied goes: a trigger volume in the set stays, since the clipboard could not take it.
@@ -169,7 +197,15 @@ export function createPropClipboard(deps: PropClipboardDeps) {
     const doc = store.mdoc;
     const mode = store.currentMode,
       mountain = store.mdoc.name;
-    const clip = await propOps.prepareReferences(original);
+    const source = reference;
+    let clip: PropClipboard;
+    try {
+      if (source) await source.ready;
+      clip = await propOps.prepareReferences(original);
+    } catch (error) {
+      toast(`Could not prepare props for paste: ${error}`, 'err');
+      return;
+    }
     if (clipboard !== original || store.mdoc !== doc || store.currentMode !== mode) return;
     const ghost = pasteGhost(store.mdoc, clip);
     const ghostLights = pasteLightGhost(clip);
@@ -216,7 +252,7 @@ export function createPropClipboard(deps: PropClipboardDeps) {
       paste: ghost,
       pasteLights: ghostLights,
     });
-    placingClip = clip;
+    placingClip = { clip, reference: source };
     rebuildTools();
     updateCmdSheet();
     toast(`${clipLabel(clip)} — click to place · Alt+scroll or ← → turns · Esc cancels`, 'info');
@@ -233,12 +269,43 @@ export function createPropClipboard(deps: PropClipboardDeps) {
 
   /** The click: drop the set where its ghost stood — the anchor at `pos`, turned and scaled as the ghost was —
    *  and select what landed. One click places one copy; Ctrl+V again holds another. */
-  function place(pos: V3, yaw: number, scale: number) {
+  async function place(pos: V3, yaw: number, scale: number) {
     if (!placing() || !placingClip) return;
-    const clip = placingClip;
+    const { reference: source, clip: held } = placingClip;
+    let clip = held;
     placingClip = null;
     viewport.setPropArmed(null);
-    const { indices, skipped, lights } = pastePlacements(store.mdoc, clip, { pos, yaw, scale });
+    const doc = store.mdoc;
+    if (source?.install) {
+      importing = true;
+      rebuildTools();
+      updateCmdSheet();
+      toast('Importing reference models and textures…', 'info');
+      const current = () => store.mdoc === doc && store.currentMode === 'props';
+      try {
+        clip = await source.install(held, doc, current);
+        if (!current()) return;
+        await propOps.reloadImportedProps();
+        if (!current()) return;
+      } catch (error) {
+        toast(`Could not import reference props: ${error}`, 'err');
+        return;
+      } finally {
+        importing = false;
+        rebuildTools();
+        updateCmdSheet();
+      }
+    }
+    const { indices, skipped, lights } = pastePlacements(doc, clip, { pos, yaw, scale });
+    if (source)
+      indices.forEach((index, i) => {
+        const prop = doc.props![index];
+        const template = source.effects[i];
+        propOps.stampHeldEffects(prop.id!, {
+          ...prop,
+          ...(template ? { effect: { kind: 'template', template } } : {}),
+        });
+      });
     resetGizmoMode();
     // A light that landed in a group is selected with its group; the rest ride in the set beside the props.
     const free = lights.filter(id => !store.mdoc.lights?.find(light => light.id === id)?.assembly);

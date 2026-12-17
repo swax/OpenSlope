@@ -33,6 +33,13 @@ const vite = await createServer({
 const source = editableReferenceFixture();
 const active = editableReferenceFixture('ACTIVE_MOUNTAIN');
 active.document.models![0].vertices[4] = 30;
+source.document.props!.push({
+  ...source.document.props![0],
+  id: 'prop:0001',
+  name: 'Second sign',
+  pos: [40, 1, 45],
+  yaw: 60,
+});
 const sourceProject = await createProject(source.document);
 const activeProject = await createProject(active.document);
 const green = encodePng({ w: 2, h: 2, data: new Uint8Array(Array.from({ length: 4 }, () => [0, 255, 0, 255]).flat()) });
@@ -47,9 +54,35 @@ for (const project of [sourceProject, activeProject]) {
 const originalFolder = join(maps, 'MAP_FOLDER');
 mkdirSync(originalFolder);
 writeFileSync(join(originalFolder, 'Patches.json'), JSON.stringify({ Patches: authoredPatches(source.document) }));
-writeFileSync(join(originalFolder, 'Instances.json'), '{"Instances":[]}');
-writeFileSync(join(originalFolder, 'Models.json'), '{"Models":[]}');
-writeFileSync(join(originalFolder, 'Materials.json'), '{"Materials":[]}');
+mkdirSync(join(originalFolder, 'Meshes'));
+mkdirSync(join(originalFolder, 'Textures'));
+writeFileSync(join(originalFolder, 'Textures', 'tile.png'), green);
+writeFileSync(join(originalFolder, 'Meshes', 'marker.obj'), 'v -600 -600 0\nv 600 -600 0\nv 0 600 0\nf 1 2 3\n');
+writeFileSync(
+  join(originalFolder, 'Instances.json'),
+  JSON.stringify({
+    Instances: [
+      [-2000, -2000, 200],
+      [-4000, -4500, 200],
+    ].map((Location, index) => ({
+      InstanceName: `Marker ${index}`,
+      ModelID: 0,
+      Location,
+      Rotation: [0, 0, 0, 1],
+      Scale: [1, 1, 1],
+      Visable: true,
+    })),
+  }),
+);
+writeFileSync(
+  join(originalFolder, 'Models.json'),
+  JSON.stringify({
+    Models: [
+      { ModelName: 'Marker', ModelObjects: [{ ParentID: -1, MeshData: [{ MeshPath: 'marker.obj', MaterialID: 0 }] }] },
+    ],
+  }),
+);
+writeFileSync(join(originalFolder, 'Materials.json'), '{"Materials":[{"TexturePath":"tile.png"}]}');
 const filesBefore = readdirSync(maps, { recursive: true });
 const localBundle = editableReferenceFixture();
 const yellow = encodePng({ w: 1, h: 1, data: new Uint8Array([255, 255, 0, 255]) });
@@ -73,6 +106,8 @@ type Observation = {
   referenceState(): { level: string; draws: number; offset: V3; props: string[] };
   moveReference(offset: V3): void;
   frameReference(): number[];
+  screenPoint(point: V3, reference: boolean): [number, number];
+  pasting(): boolean;
 };
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 let page: Awaited<ReturnType<NonNullable<typeof browser>['newPage']>> | undefined;
@@ -171,6 +206,15 @@ try {
             viewport.setReferenceOffset(offset);
             viewport.stage.cb.onMoveReference?.();
           };
+          (window as unknown as Observation).pasting = () => viewport.propPastePlacing;
+          (window as unknown as Observation).screenPoint = (pos, reference) => {
+            const root = reference ? viewport.stage.refRoot : viewport.stage.worldRoot;
+            const point = root
+              .localToWorld(viewport.stage.camera.position.clone().fromArray(pos))
+              .project(viewport.stage.camera);
+            const rect = viewport.stage.renderer.domElement.getBoundingClientRect();
+            return [rect.x + ((point.x + 1) * rect.width) / 2, rect.y + ((1 - point.y) * rect.height) / 2];
+          };
           (window as unknown as Observation).frameReference = () => {
             viewport.applyView({
               pos: [100, 240, -30],
@@ -180,14 +224,7 @@ try {
               zoom: 1,
               orthoHalfH: 140,
             });
-            viewport.stage.refRoot.updateWorldMatrix(true, true);
-            const point = viewport.stage.camera.position
-              .clone()
-              .set(30, 0, 30)
-              .applyMatrix4(viewport.stage.refRoot.matrixWorld)
-              .project(viewport.stage.camera);
-            const rect = viewport.stage.renderer.domElement.getBoundingClientRect();
-            return [rect.x + ((point.x + 1) * rect.width) / 2, rect.y + ((1 - point.y) * rect.height) / 2];
+            return (window as unknown as Observation).screenPoint([30, 0, 30], true);
           };
         },
       });
@@ -266,6 +303,25 @@ try {
     'reload restores the saved editable reference placement',
   );
   assert.deepEqual(await pixels(), [0, 255, 0, 255]);
+  // Box-select two instances of one snapshot model on the translated reference, then unload the
+  // reference. The clipboard must keep the source pixels and the placements independently of it.
+  const propsMode = page.getByRole('button', { name: 'Props', exact: true }).first();
+  await propsMode.click();
+  await page.evaluate(() => (window as unknown as Observation).frameReference());
+  const [start, end] = await page.evaluate(() => {
+    const { screenPoint } = window as unknown as Observation;
+    return [screenPoint([12, 0, 12], true), screenPoint([48, 0, 53], true)];
+  });
+  await page.mouse.move(...start);
+  await page.mouse.down();
+  await page.mouse.move(...end, { steps: 5 });
+  await page.mouse.up();
+  await page.getByText('2 reference props selected', { exact: false }).first().waitFor({ timeout: 5000 });
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  await page.waitForFunction(() => (window as unknown as Observation).pasting());
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Scene', exact: true }).first().click();
   await choose('local', localId);
   assert.deepEqual(await pixels(), [255, 255, 0, 255], 'Local references decode compatible imported terrain art');
   assert.deepEqual(
@@ -299,6 +355,52 @@ try {
     'server:MAP_FOLDER',
     'ordinary map-folder references keep loading',
   );
+  await propsMode.click();
+  await page.evaluate(() => (window as unknown as Observation).frameReference());
+  await page.keyboard.press('Control+v');
+  await page.waitForFunction(() => (window as unknown as Observation).pasting());
+  const destination = await page.evaluate(() => (window as unknown as Observation).screenPoint([30, 0, 30], false));
+  await page.mouse.click(...destination);
+  await page.waitForFunction(() => (window as unknown as Observation).slopesmith.doc().props?.length === 3);
+  const placed = await page.evaluate(() => (window as unknown as Observation).slopesmith.doc().props!.slice(1));
+  assert.equal(placed[0].level, '@import', 'saved-map artwork is owned by the destination after placement');
+  assert.equal(placed[1].level, '@import');
+  assert.equal(placed[0].model, placed[1].model, 'instances of the same art share one imported model');
+  assert.deepEqual(
+    placed[1].pos.map((n, i) => Math.round(n - placed[0].pos[i])),
+    [20, 1, 25],
+  );
+  assert(Math.abs(placed[0].pitch! - 10) < 1e-5 && Math.abs(placed[1].yaw - 60) < 1e-5);
+  assert.equal(writes.length, 0, 'copy and paste never write to the source map');
+  // The map folder uses versioned assets instead. Ctrl-click two separate instances of its one model.
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => (window as unknown as Observation).slopesmith.settled());
+  const [one, two] = await page.evaluate(() => {
+    const view = window as unknown as Observation;
+    view.moveReference([140, 3, 7]);
+    view.frameReference();
+    return [view.screenPoint([20, 2, 20], true), view.screenPoint([40, 2, 45], true)];
+  });
+  await page.evaluate(() => (window as unknown as Observation).slopesmith.settled());
+  await page.mouse.click(...one);
+  await page.locator('#dock-right').getByText('Marker 0', { exact: true }).first().waitFor({ timeout: 5000 });
+  await page.keyboard.down('Control');
+  await page.mouse.click(...two);
+  await page.keyboard.up('Control');
+  await page.getByText('2 reference props selected', { exact: false }).first().waitFor({ timeout: 5000 });
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  await page.waitForFunction(() => (window as unknown as Observation).pasting());
+  await page.mouse.click(...destination);
+  await page.waitForFunction(() => (window as unknown as Observation).slopesmith.doc().props?.length === 5);
+  const markers = await page.evaluate(() => (window as unknown as Observation).slopesmith.doc().props!.slice(3));
+  assert.deepEqual(
+    markers.map(p => p.name),
+    ['Marker 0', 'Marker 1'],
+  );
+  assert.match(markers[0].level, /^asset2:.*:prop:0:/);
+  assert.equal(markers[0].level, markers[1].level);
+  assert(Math.abs(markers[0].pos[1] - 2) < 1e-4, 'the reference offset never becomes clearance above the ground');
   assert.deepEqual(errors, []);
   assert.deepEqual(await page.evaluate(() => (window as unknown as Observation).slopesmith.errors()), []);
   console.log(

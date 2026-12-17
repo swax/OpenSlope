@@ -534,6 +534,8 @@ export interface ViewportCallbacks {
     model: number | null,
     name: string | null,
     inst?: RefPropPickDetails,
+    /** Selected scene placements by original instance index. Absent for source markers. */
+    sourceIndices?: readonly number[],
   ): void;
   /** Sources overlay: a recovered reference light bulb was clicked. All-null clears the read-only record. */
   onSelectReferenceLight?(level: string | null, light: RigLight | null): void;

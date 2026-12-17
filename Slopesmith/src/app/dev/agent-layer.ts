@@ -581,6 +581,11 @@ export function installAgentLayer(deps: {
   const instMat = new THREE.Matrix4();
   const refPoint = new THREE.Vector3();
 
+  function referencePropSelected(sourceIndex: number): boolean {
+    const ref = store.selectedRefProp;
+    return ref?.sourceIndices?.includes(sourceIndex) ?? ref?.sourceIndex === sourceIndex;
+  }
+
   /** Visible native instances across the props / tricks / effect-proxy groups, deduped by source index
    *  (sibling material submeshes repeat the same instance list). Hidden instances batch with a zero-scale
    *  matrix and are skipped — they are exactly what the `marker` mirror addresses instead. */
@@ -625,7 +630,7 @@ export function installAgentLayer(deps: {
             screen,
             dist,
             label: `Ref prop ${sourceIndex}: ${mesh.name}`,
-            selected: store.selectedRefProp?.sourceIndex === sourceIndex,
+            selected: referencePropSelected(sourceIndex),
           });
         }
       }
@@ -663,7 +668,7 @@ export function installAgentLayer(deps: {
             screen,
             dist,
             label: `Marker ${kind}${labels?.[i] ? `: ${labels[i]}` : ` ${i}`} (${origin})`,
-            selected: sourceIndex !== undefined && store.selectedRefProp?.sourceIndex === sourceIndex,
+            selected: sourceIndex !== undefined && referencePropSelected(sourceIndex),
           });
         }
       });
@@ -785,7 +790,7 @@ export function installAgentLayer(deps: {
       s.selectedNode,
       s.selectedGem,
       s.selectedLight,
-      s.selectedRefProp?.sourceIndex, // the reference mirror's aria-pressed reads off this
+      s.selectedRefProp?.sourceIndices?.join('|') ?? s.selectedRefProp?.sourceIndex,
       // View pills gate whole layers in and out of the mirror, and they change nothing else in this list.
       v.prop,
       v.rail,
@@ -875,7 +880,11 @@ export function installAgentLayer(deps: {
           meshEdges: store.edgeSel.map(edge => [...edge]),
           meshPatches: [...store.cellSel],
           refProp: store.selectedRefProp
-            ? { name: store.selectedRefProp.name, sourceIndex: store.selectedRefProp.sourceIndex ?? null }
+            ? {
+                name: store.selectedRefProp.name,
+                sourceIndex: store.selectedRefProp.sourceIndex ?? null,
+                sourceIndices: store.selectedRefProp.sourceIndices,
+              }
             : null,
           refLight: store.selectedRefLight
             ? { level: store.selectedRefLight.level, kind: store.selectedRefLight.light.kind }

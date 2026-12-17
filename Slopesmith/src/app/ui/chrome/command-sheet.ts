@@ -346,12 +346,17 @@ export function createCommandSheet(deps: CommandSheetDeps) {
                                   ['Ctrl+LMB', 'add / drop a prop or light'],
                                   ['drag', 'box-select many'],
                                   ['⇧ drag', 'add boxed props'],
+                                  ['Ctrl+drag', 'remove boxed props'],
                                   ['MMB', 'select + arm prop'],
                                   ...(canRotateSelection()
                                     ? [['W / E / R', 'move / rotate / scale'] as [string, string]]
                                     : []),
-                                  ['Ctrl+C / X / V', 'copy / cut / paste'],
-                                  ['Del', 'remove'],
+                                  ...(store.selectedRefProp
+                                    ? [['Ctrl+C / V', 'copy / paste on your map'] as [string, string]]
+                                    : ([
+                                        ['Ctrl+C / X / V', 'copy / cut / paste'],
+                                        ['Del', 'remove'],
+                                      ] as [string, string][])),
                                   ['Esc', 'deselect'],
                                 ])
                 : store.currentMode === 'edit' && edgeExtrusionStaged()

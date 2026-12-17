@@ -176,6 +176,9 @@ export function createReferenceDecor(stage: Stage, assets: PropAssets) {
   let surfInspectGeos: THREE.BufferGeometry[] = [];
   const externalSoundRangeMat = soundRangeMaterial();
   const rideBoxGeo = new THREE.BoxGeometry(1, 1, 1); // shared mode-2 Play collider; pose supplies centre + size
+  type PropTarget = { mesh: ReferencePropMesh; instanceId: number };
+  // A single source can have several material meshes, animated parts and an Effects proxy.
+  let selectedPropTargets = new Map<number, PropTarget>();
   let refPropHighlightOwner: 'props' | 'effects' | null = null;
   let refPropMeshes: ReferencePropMesh[] = []; // every prop draw batch (for rig re-tint and disposal)
   let refEffectPropMeshes: ReferencePropMesh[] = [];
@@ -1244,13 +1247,17 @@ export function createReferenceDecor(stage: Stage, assets: PropAssets) {
     return true;
   }
 
-  function displayMatrix(entry: RuntimeInstanceEntry, matrix: THREE.Matrix4): THREE.Matrix4 {
-    const visible =
+  function entryVisible(entry: RuntimeInstanceEntry): boolean {
+    return (
       entry.proxy ||
       (!entry.editorHelper &&
         (runtimeVisibility.get(entry.sourceIndex) ?? entry.defaultVisible) &&
-        (sceneryCycles.get(entry.sourceIndex)?.visible ?? true));
-    return visible ? matrix : hiddenMatrix(matrix);
+        (sceneryCycles.get(entry.sourceIndex)?.visible ?? true))
+    );
+  }
+
+  function displayMatrix(entry: RuntimeInstanceEntry, matrix: THREE.Matrix4): THREE.Matrix4 {
+    return entryVisible(entry) ? matrix : hiddenMatrix(matrix);
   }
 
   function clearRuntimeInstanceCopies(sourceIndex: number) {
@@ -2268,10 +2275,7 @@ export function createReferenceDecor(stage: Stage, assets: PropAssets) {
   }
 
   /** Draw one or more shared read-only prop outlines without changing either editor's semantic selection. */
-  function highlightPropInstances(
-    targets: readonly { mesh: ReferencePropMesh; instanceId: number }[],
-    owner: 'props' | 'effects',
-  ) {
+  function highlightPropInstances(targets: readonly PropTarget[], owner: 'props' | 'effects') {
     clearPropHighlight();
     for (const { mesh, instanceId } of targets) {
       const slot = referencePropSlot(mesh, instanceId);
@@ -2347,12 +2351,13 @@ export function createReferenceDecor(stage: Stage, assets: PropAssets) {
       }
       // facing arrows over the selected retail instance (facing-arrows.ts, riding the F toggle): this is
       // the parity read — select a shipped prop and see the normals an authored model should match
-      const arrowPts = hierarchy
-        ? []
-        : facingArrowSegments(
-            entries.map(entry => entry.geometry),
-            assets.propLocalBox(slot.level, slot.model),
-          );
+      const arrowPts =
+        hierarchy || (owner === 'props' && targets.length > 1)
+          ? []
+          : facingArrowSegments(
+              entries.map(entry => entry.geometry),
+              assets.propLocalBox(slot.level, slot.model),
+            );
       if (arrowPts.length) {
         const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(arrowPts, 3));
         refArrowGeos.push(g);
@@ -2367,7 +2372,7 @@ export function createReferenceDecor(stage: Stage, assets: PropAssets) {
       }
       highlightedProps.push(...outlines.filter(item => item.outline.children.length));
     }
-    refPropHighlightOwner = highlightedProps.length ? owner : null;
+    refPropHighlightOwner = targets.length ? owner : null;
     refPropSel.visible = highlightedProps.length > 0;
   }
 
@@ -2599,21 +2604,50 @@ export function createReferenceDecor(stage: Stage, assets: PropAssets) {
     return true;
   }
 
-  /** Outline a clicked reference prop instance READ-ONLY and notify Props, which owns the preview-card state. */
-  function selectPropInstance(im: ReferencePropMesh, instanceId: number) {
+  /** Test each visible placement origin once, in the same world frame as the camera. Never box Effects proxies. */
+  function propTargetsInRegion(contains: (world: THREE.Vector3) => boolean): PropTarget[] {
+    const targets: PropTarget[] = [];
+    if (!stage.refRoot.visible || (!refPropsGroup.visible && !refTrickModelsGroup.visible)) return targets;
+    stage.refRoot.updateWorldMatrix(true, false);
+    const point = new THREE.Vector3();
+    for (const [source, entries] of runtimeEntries) {
+      const entry = entries.find(e => !e.proxy && e.mesh.visible && e.mesh.parent?.visible && entryVisible(e));
+      if (!entry) continue;
+      point.setFromMatrixPosition(runtimeMatrices.get(source) ?? entry.base).applyMatrix4(stage.refRoot.matrixWorld);
+      if (contains(point)) targets.push(entry);
+    }
+    return targets;
+  }
+
+  /** One read-only selection across all draw batches. Keep the last remaining member as the inspector pick. */
+  function selectPropTargets(targets: readonly PropTarget[], mode: 'replace' | 'add' | 'remove' | 'toggle') {
+    const next = mode === 'replace' ? new Map<number, PropTarget>() : new Map(selectedPropTargets);
+    for (const target of targets) {
+      const source = referencePropSlot(target.mesh, target.instanceId)?.inst.sourceIndex;
+      if (source === undefined) continue;
+      if (mode === 'remove' || (mode === 'toggle' && next.has(source))) next.delete(source);
+      else next.set(source, target);
+    }
+    if (!next.size) {
+      clearPropSelection();
+      return;
+    }
     clearSourceSelection();
-    highlightPropInstance(im, instanceId, 'props');
-    const slot = referencePropSlot(im, instanceId);
-    const level = slot?.level ?? null,
-      model = slot?.model ?? null;
-    const inst = slot?.inst;
-    if (inst) {
+    const members = [...next.values()];
+    highlightPropInstances(members, 'props');
+    selectedPropTargets = next;
+    const last = members[members.length - 1];
+    const { level, model, name, inst } = referencePropSlot(last.mesh, last.instanceId)!;
+    if (members.length === 1) {
       selectedColliderInstance = inst;
       rebuildSelectedCollisionOverlay();
       showExternalSoundRanges(inst);
     }
-    // PropInstance satisfies RefPropPickDetails. Material-submesh identity belongs to Paint/texture inspection.
-    stage.cb.onSelectReferenceProp?.(level, model, slot?.name ?? im.name, inst);
+    stage.cb.onSelectReferenceProp?.(level, model, name, inst, [...next.keys()]);
+  }
+
+  function selectPropInstance(mesh: ReferencePropMesh, instanceId: number, toggle = false) {
+    selectPropTargets([{ mesh, instanceId }], toggle ? 'toggle' : 'replace');
   }
 
   function effectHighlightTarget(sourceIndex: number): { mesh: ReferencePropMesh; instanceId: number } | null {
@@ -2865,6 +2899,7 @@ export function createReferenceDecor(stage: Stage, assets: PropAssets) {
     refArrowGeos = [];
     refArrowObjs = [];
     refPropHighlightOwner = null;
+    selectedPropTargets.clear();
     highlightedProps = [];
     selectedColliderInstance = null;
     collisionOverlay.clear();
@@ -2874,7 +2909,7 @@ export function createReferenceDecor(stage: Stage, assets: PropAssets) {
 
   /** Clear the semantic Props selection and notify its preview-card state. */
   function clearPropSelection() {
-    const sourceOwnedProp = selectedSource?.kind === 'sound';
+    const sourceOwnedProp = selectedSource?.kind === 'sound' || selectedSource?.kind === 'prop';
     clearSourceSelection();
     if (clearPropHighlight('props') || sourceOwnedProp) stage.cb.onSelectReferenceProp?.(null, null, null);
   }
@@ -2984,6 +3019,11 @@ export function createReferenceDecor(stage: Stage, assets: PropAssets) {
     },
     setPropRigLighting,
     selectPropInstance,
+    propTargetsInRegion,
+    selectPropTargets,
+    get hasPropSelection() {
+      return selectedPropTargets.size > 0;
+    },
     selectInstanceBySource,
     inspectSurface,
     clearSurfaceInspection,

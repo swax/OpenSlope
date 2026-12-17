@@ -368,15 +368,16 @@ export function createPropTools(ctx: ToolsContext) {
   let stoppingDuringBuild = false;
 
   function syncLoopOwner(): void {
-    const subject = store.multiSel.length
-      ? null
-      : store.selectedProp !== null
-        ? `prop:${store.selectedProp}`
-        : store.selectedRefProp
-          ? `ref:${store.selectedRefProp.level}:${store.selectedRefProp.sourceIndex ?? store.selectedRefProp.name}`
-          : store.armedProp
-            ? `held:${store.armedProp.level}:${store.armedProp.model}`
-            : null;
+    const subject =
+      store.multiSel.length || (store.selectedRefProp?.sourceIndices?.length ?? 0) > 1
+        ? null
+        : store.selectedProp !== null
+          ? `prop:${store.selectedProp}`
+          : store.selectedRefProp
+            ? `ref:${store.selectedRefProp.level}:${store.selectedRefProp.sourceIndex ?? store.selectedRefProp.name}`
+            : store.armedProp
+              ? `held:${store.armedProp.level}:${store.armedProp.model}`
+              : null;
     // Each group member has an emitter of its own, so opening another member is a change of owner too.
     const next = subject && openMember ? `${subject}#${openMember.model}` : subject;
     if (next === loopOwner) return;
@@ -2478,6 +2479,30 @@ export function createPropTools(ctx: ToolsContext) {
     const ref = store.selectedRefProp;
     if (ref) {
       const actionRows: HTMLElement[] = [];
+      const count = ref.sourceIndices?.length ?? 0;
+      if (count > 1) {
+        note(gui, `${count} reference props selected · read-only`);
+        note(gui, 'Ctrl/Cmd-click toggles one prop. Shift-drag adds to the selection. Ctrl/Cmd-drag removes props.');
+      }
+      if (propClipboard.canCopy()) {
+        const copy = tip(
+          gui
+            .add({ copy: propClipboard.copy }, 'copy')
+            .name(`⧉ copy ${count > 1 ? `${count} props` : 'prop'} (Ctrl+C)`),
+          'Copy the selection with its spacing and orientation. Paste it on your mountain with Ctrl+V.',
+        );
+        actionRows.push(copy.domElement);
+      }
+      if (propClipboard.canPaste()) {
+        const paste = gui
+          .add({ paste: () => void propClipboard.paste() }, 'paste')
+          .name(`paste ${propClipboard.summary()} (Ctrl+V)`);
+        actionRows.push(paste.domElement);
+      }
+      if (count > 1) {
+        addDeselect();
+        return;
+      }
       const sourceProfile = collisionProfileFromSourceInstance(ref.level, ref);
       // An instance pick copies THAT instance (contact, surface, hit sound, self-lighting, mode layer); a
       // model-only pick has no instance, so it holds the model's defaults (docs/069).
@@ -3333,6 +3358,7 @@ export function createPropTools(ctx: ToolsContext) {
       );
     // A reference pick's number is its native Instances[] row — the exact value Effects mode labels "Prop
     // number". A model-only pick carries no instance, so it stays nameless there.
+    else if ((store.selectedRefProp?.sourceIndices?.length ?? 0) > 1) propPreview.hide();
     else if (store.selectedRefProp)
       propPreview.show(
         store.selectedRefProp.level,

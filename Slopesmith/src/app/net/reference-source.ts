@@ -1,11 +1,16 @@
+import type { PlacedProp } from '../../core/doc/types';
+
 /** A read-only map supplies the same requests whether it lives in Maps or editable storage. */
 export interface ReferenceMapSource {
   id: string;
   read(url: URL): Promise<Response>;
+  /** Original placements behind a saved map's display-only model numbers, indexed by source instance. */
+  placements?: readonly PlacedProp[];
   dispose(): void;
 }
 
 const sources = new Map<string, ReferenceMapSource>();
+export const referencePlacements = (id: string) => sources.get(id)?.placements;
 const editableId = /^(local|server):@project:/;
 
 function requestedSource(input: RequestInfo | URL): { url: URL; id: string } | null {

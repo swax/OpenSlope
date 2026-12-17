@@ -19,7 +19,7 @@ import { collisionProfileFromSourceInstance, placedPropContactState } from '../p
 import { DEFAULT_EFFECT_CIRCUMSTANCES, type PropEffectNode, type PropEffectTemplate } from '../props/effect-defaults';
 import { isSelfLit } from '../lighting/prop-lights';
 import { gemEffectTemplate } from '../props/gem';
-import { propRotationFromQuat, tiltFields } from '../props/pose';
+import { propRotationFromRaw } from '../props/pose';
 import { SPECIAL_LABELS } from '../props/special';
 import { nextParticleVolumeId, uniqueParticleVolumeName, type ParticleVolume } from '../particles/volumes';
 import { referenceSplineOriginalIndex } from './effects';
@@ -195,9 +195,7 @@ function selfLit(row: RevisionInstance): boolean {
 }
 
 export function referencePlacement(level: string, row: RevisionInstance, index: number): RevisionPlacement {
-  const [x, y, z, w] = row.Rotation ?? [0, 0, 0, 1];
   const scale: V3 = row.Scale ?? [1, 1, 1];
-  const rotation = propRotationFromQuat([x, -z, y, w]);
   const original: PlacedProp = {
     id: `reference-prop:${index}`,
     level,
@@ -205,8 +203,7 @@ export function referencePlacement(level: string, row: RevisionInstance, index: 
     name: row.InstanceName,
     pos: editorFromRaw(row.Location),
     scale: scale[0] || 1,
-    yaw: rotation.yaw,
-    ...tiltFields(rotation),
+    ...propRotationFromRaw(row.Rotation ?? [0, 0, 0, 1]),
     ...(selfLit(row) && { fullBright: true }),
     ...(row.Visable === false && { visible: false }),
     ...(row.PlayerCollision === false && { solid: false }),

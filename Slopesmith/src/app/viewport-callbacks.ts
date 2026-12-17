@@ -570,7 +570,7 @@ export function createViewportCallbacks(deps: ViewportWiringDeps): ViewportCallb
     onPlaceProp(pos: V3, yaw: number, scale: number) {
       // A held paste drops its whole set about the anchor the ghost was carried by (docs/012).
       if (propClipboard().placing()) {
-        propClipboard().place(pos, yaw, scale);
+        void propClipboard().place(pos, yaw, scale);
         return;
       }
       if (!store.armedProp) return;
@@ -732,7 +732,7 @@ export function createViewportCallbacks(deps: ViewportWiringDeps): ViewportCallb
       if (p.group) void propOps().armGroupById(p.level, p.group, { ...from, groupDefinition: p.groupDefinition });
       else void propOps().armProp(p.level, p.model, p.name, from);
     },
-    onSelectReferenceProp(level, model, modelName, inst) {
+    onSelectReferenceProp(level, model, modelName, inst, sourceIndices) {
       // read-only pick of a reference prop (all-null clears it)
       const selected = level !== null && model !== null && modelName !== null;
       if (selected) {
@@ -756,6 +756,7 @@ export function createViewportCallbacks(deps: ViewportWiringDeps): ViewportCallb
             name: inst?.name?.trim() || modelName!,
             modelName: modelName!,
             ...(inst ? { sourceIndex: inst.sourceIndex } : {}),
+            sourceIndices,
             ltgState: inst?.ltgState ?? 0,
             collisionSound: inst?.collisionSound ?? -1,
             contact: inst?.contact,

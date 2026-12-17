@@ -70,6 +70,8 @@ type RefPropRef = {
   modelName?: string;
   /** the picked instance's original Instances.json index — the effects join key (absent for model-only picks) */
   sourceIndex?: number;
+  /** All selected reference placements, including the primary pick. Never indices into mdoc.props. */
+  sourceIndices?: readonly number[];
   /** native LTG spatial-list membership (-1 unlisted, 0 common, 1 race list, 2 Showoff/GemIndex) */
   ltgState?: number;
   /** the picked instance's ADL hit-sound event id, -1 when it ships none (instance data, not model data) */

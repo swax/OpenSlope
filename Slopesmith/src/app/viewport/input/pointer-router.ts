@@ -51,7 +51,6 @@ import {
   referencePropHitFaceIndex,
   referencePropHitGeometry,
   referencePropHitSlot,
-  type ReferencePropMesh,
 } from '../scene/reference-prop-mesh';
 
 /** The layer controllers a pointer gesture routes through — the router calls their pick / commit / hover /
@@ -534,6 +533,15 @@ export function createPointerRouter(
     stage.marqueeEl.style.height = `${Math.abs(y1 - marquee.y0)}px`;
   }
 
+  function hasAuthoredPlacements() {
+    return (
+      layers.props.selectedProp !== null ||
+      layers.props.multiSelProps.length > 0 ||
+      layers.lights.selectedLight != null ||
+      (layers.lights.selectedSetLights?.length ?? 0) > 0
+    );
+  }
+
   /** Finish one Edit marquee across every enabled mesh/prop family, choosing one mountain substrate. */
   function finishEditMarquee(mode: 'replace' | 'add' | 'remove' = 'replace') {
     const props = sel.editPickKinds.prop ? propsInMarquee() : [];
@@ -542,23 +550,33 @@ export function createPointerRouter(
       marquee,
       marqueeVertexHint,
       props,
-      layers.props.selectedProp !== null ||
-        layers.props.multiSelProps.length > 0 ||
-        layers.lights.selectedLight != null ||
-        (layers.lights.selectedSetLights?.length ?? 0) > 0,
+      hasAuthoredPlacements(),
       sel.editPickKinds.prop ? lightsInMarquee() : [],
     );
     marqueeVertexHint = null;
   }
 
-  /** Doc indices of every placed prop whose ORIGIN projects inside the marquee rect (props box-select). */
+  /** Same screen-space origin test for both mountains. The reference layer supplies its own world transform. */
+  function marqueeContainsPoint() {
+    const r = stage.container.getBoundingClientRect();
+    const { left, top, width, height } = stage.marqueeEl.style;
+    const x0 = parseFloat(left),
+      y0 = parseFloat(top);
+    const x1 = x0 + parseFloat(width),
+      y1 = y0 + parseFloat(height);
+    const v = new THREE.Vector3();
+    return (world: THREE.Vector3) => {
+      v.copy(world).project(stage.camera);
+      if (v.z < -1 || v.z > 1) return false;
+      const x = (v.x * 0.5 + 0.5) * r.width,
+        y = (-v.y * 0.5 + 0.5) * r.height;
+      return x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    };
+  }
+
   function propsInMarquee(): number[] {
     if (!marquee || !layers.props.placedPropGroup.visible) return [];
-    const r = stage.container.getBoundingClientRect();
-    const left = parseFloat(stage.marqueeEl.style.left),
-      top = parseFloat(stage.marqueeEl.style.top);
-    const right = left + parseFloat(stage.marqueeEl.style.width),
-      bottom = top + parseFloat(stage.marqueeEl.style.height);
+    const contains = marqueeContainsPoint();
     const v = new THREE.Vector3();
     const out: number[] = [];
     for (let i = 0; i < layers.props.lastPlacedProps.length; i++) {
@@ -566,11 +584,7 @@ export function createPointerRouter(
       const prop = layers.props.lastPlacedProps[i];
       if (prop.visible === false) continue;
       const p = prop.pos;
-      v.set(p[0], p[1], -p[2]).project(stage.camera); // data pos; on-screen position is Z-flipped like the corners
-      if (v.z < -1 || v.z > 1) continue; // behind the camera / beyond the far plane
-      const sx = (v.x * 0.5 + 0.5) * r.width,
-        sy = (-v.y * 0.5 + 0.5) * r.height;
-      if (sx >= left && sx <= right && sy >= top && sy <= bottom) out.push(i);
+      if (contains(v.set(p[0], p[1], -p[2]))) out.push(i);
     }
     return out;
   }
@@ -578,20 +592,33 @@ export function createPointerRouter(
   /** Visible authored light origins inside the same drag rectangle as placed props. */
   function lightsInMarquee(): string[] {
     if (!marquee || !layers.lights.freeLightGroup.visible) return [];
-    const r = stage.container.getBoundingClientRect();
-    const left = parseFloat(stage.marqueeEl.style.left),
-      top = parseFloat(stage.marqueeEl.style.top);
-    const right = left + parseFloat(stage.marqueeEl.style.width),
-      bottom = top + parseFloat(stage.marqueeEl.style.height);
+    const contains = marqueeContainsPoint();
     const v = new THREE.Vector3();
-    return (layers.lights.freeLights ?? []).flatMap(light => {
-      if (!light.id) return [];
-      v.set(light.pos[0], light.pos[1], -light.pos[2]).project(stage.camera);
-      if (v.z < -1 || v.z > 1) return [];
-      const x = (v.x * 0.5 + 0.5) * r.width,
-        y = (-v.y * 0.5 + 0.5) * r.height;
-      return x >= left && x <= right && y >= top && y <= bottom ? [light.id] : [];
-    });
+    return (layers.lights.freeLights ?? []).flatMap(light =>
+      light.id && contains(v.set(light.pos[0], light.pos[1], -light.pos[2])) ? [light.id] : [],
+    );
+  }
+
+  /** A modified box stays on the selected map. On overlap a new box prefers editable placements. */
+  function finishPropsMarquee(mode: 'replace' | 'add' | 'remove') {
+    const extendReference = mode !== 'replace' && layers.refDecor.hasPropSelection;
+    const props = extendReference ? [] : propsInMarquee();
+    const lights = extendReference ? [] : lightsInMarquee();
+    if (
+      access.reference() &&
+      !props.length &&
+      !lights.length &&
+      (mode === 'replace' || extendReference || !hasAuthoredPlacements())
+    ) {
+      const targets = layers.refDecor.propTargetsInRegion(marqueeContainsPoint());
+      if (targets.length && (mode !== 'remove' || extendReference)) {
+        clearForReferencePropSelection();
+        layers.refDecor.selectPropTargets(targets, mode);
+        return;
+      }
+    }
+    if (mode === 'replace') layers.refDecor.clearPropSelection();
+    if (!extendReference) stage.cb.onSelectProps?.(props, mode === 'add', lights, mode === 'remove');
   }
 
   /** Course indices whose visible knot handles project inside the Info-mode marquee. */
@@ -817,7 +844,7 @@ export function createPointerRouter(
   /** Props mode click. Placing (a prop armed): commit the ghost's pose on the terrain, nothing else is
    *  pickable. Select (nothing armed): whatever's nearest under the cursor wins — an authored/reference prop,
    *  light, rail node, gem, or bare terrain — closest-hit so it reads like "click what you see". MMB copies a
-   *  prop instead of selecting it. With `toggle` (Ctrl/Cmd), a placed prop is added to the selection or dropped
+   *  prop instead of selecting it. With `toggle` (Ctrl/Cmd), a prop is added to its map's selection or dropped
    *  from it, as in Edit and Effects mode — a free light too — and a click off everything keeps the set being
    *  built. */
   function pickOrPlaceProp(toggle = false, additiveRail = false) {
@@ -916,7 +943,8 @@ export function createPointerRouter(
       return;
     }
     if (pick?.target === 'prop' && pick.source === 'reference') {
-      selectReferenceProp(pick.instance, pick.instanceId);
+      clearForReferencePropSelection();
+      layers.refDecor.selectPropInstance(pick.instance, pick.instanceId, toggle);
       return;
     }
     // Authored only: a shipped level's grind curve is drawn for Effects mode and is not a thing Props edits
@@ -1084,10 +1112,8 @@ export function createPointerRouter(
     stage.cb.onToggleProp?.(i);
   }
 
-  /** Select a reference prop READ-ONLY: outline the clicked instance (every submesh of its model, seated by
-   *  the instance's own matrix) and tell the host, which shows it in the preview card. No gizmo — the
-   *  reference can't be edited; a middle-click picks the model up to place a copy instead. */
-  function selectReferenceProp(im: ReferencePropMesh, instanceId: number) {
+  /** Reference clicks and boxes share the same read-only selection, with no transform gizmo. */
+  function clearForReferencePropSelection() {
     stage.cb.onSelectKnot(null);
     layers.selection.placeCornerMarker(null);
     layers.refDecor.clearSurfaceInspection();
@@ -1103,7 +1129,6 @@ export function createPointerRouter(
     dropLineSelection();
     layers.gems.clearSelection();
     layers.screens.clearSelection();
-    layers.refDecor.selectPropInstance(im, instanceId); // seat the read-only outline + notify the host
   }
 
   /**
@@ -2280,10 +2305,10 @@ export function createPointerRouter(
     if (marquee) {
       const kind = marqueeKind;
       const additive = e.shiftKey || marqueeSelectionMode === 'add';
-      const propIndices = kind === 'props' ? propsInMarquee() : [];
-      const lightIds = kind === 'props' ? lightsInMarquee() : [];
       const remove = e.ctrlKey || e.metaKey || marqueeSelectionMode === 'remove';
       const knotIndices = kind === 'knots' ? knotsInMarquee() : [];
+      if (kind === 'props' && e.type !== 'pointercancel' && access.mode() === 'props')
+        finishPropsMarquee(remove ? 'remove' : additive ? 'add' : 'replace');
       if (kind === 'edit') {
         const liveMode = e.ctrlKey || e.metaKey ? 'remove' : e.shiftKey ? 'add' : marqueeSelectionMode;
         finishEditMarquee(liveMode); // reads the live rectangle before hideMarquee clears it
@@ -2291,8 +2316,7 @@ export function createPointerRouter(
       hideMarquee();
       stage.controls.enabled = true;
       (e.target as Element).releasePointerCapture?.(e.pointerId);
-      if (kind === 'props') stage.cb.onSelectProps?.(propIndices, additive, lightIds, remove);
-      else if (kind === 'knots') {
+      if (kind === 'knots') {
         host.clearRefSelection();
         stage.cb.onSelectKnots?.(knotIndices, additive);
       }

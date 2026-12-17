@@ -977,6 +977,7 @@ paintPreview = null;
 const referenceSelectionEvents: (string | null)[] = [];
 const referenceLightEvents: (string | null)[] = [];
 let referenceEmitterCount = 0;
+let referenceSelectedIds: readonly number[] = [];
 const decorRefRoot = new THREE.Group();
 const decor = createReferenceDecor(
   {
@@ -987,7 +988,9 @@ const decor = createReferenceDecor(
         _model: number | null,
         _name: string | null,
         inst?: { externalSounds: unknown[] },
+        ids?: readonly number[],
       ) {
+        referenceSelectedIds = ids ?? [];
         referenceSelectionEvents.push(level);
         referenceEmitterCount = inst?.externalSounds.length ?? 0;
       },
@@ -1472,6 +1475,52 @@ check(!decor.clearEffectPropHighlight(), 'Hidden Effects cleanup cannot clear a 
 check(referenceSelectionEvents.at(-1) === 'TEST', 'Hidden Effects cleanup preserves the Props preview selection');
 decor.clearPropSelection();
 check(referenceSelectionEvents.at(-1) === null, 'Props cleanup clears and notifies its own selection');
+
+// Exercise the pointer router with the actual reference layer. Two visible origins and a hidden
+// twin overlap on screen, and the original source ids are unrelated to the authored prop indices.
+{
+  const previous = layers.refDecor,
+    previousReference = access.reference,
+    previousPick = layers.scenePicking.pick;
+  layers.refDecor = decor;
+  decor.showProps(true);
+  access.reference = () => terrain;
+  stage.camera = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 100);
+  stage.camera.position.z = 10;
+  stage.camera.updateMatrixWorld();
+  placedPropGroup.visible = false;
+  const box = (shiftKey = false, ctrlKey = false, end = 'pointerup') => {
+    dom.dispatch('pointerdown', { clientX: 440, clientY: 350, shiftKey, ctrlKey });
+    dom.dispatch('pointermove', { clientX: 360, clientY: 250, shiftKey, ctrlKey });
+    dom.dispatch(end, { clientX: 360, clientY: 250 });
+  };
+  box();
+  check(
+    [...referenceSelectedIds].sort().join() === '42,44',
+    'a reverse drag selects visible reference props once each',
+  );
+  const [target] = decor.propTargetsInRegion(() => true);
+  layers.scenePicking.pick = (query: { props?: string }) =>
+    query.props ? { target: 'prop', source: 'reference', instance: target.mesh, instanceId: target.instanceId } : null;
+  const click = (mod: 'ctrlKey' | 'metaKey') => {
+    dom.dispatch('pointerdown', { [mod]: true });
+    dom.dispatch('pointerup', { [mod]: true });
+  };
+  click('ctrlKey');
+  check(referenceSelectedIds.length === 1, 'Ctrl-click removes one reference member');
+  click('metaKey');
+  check(referenceSelectedIds.length === 2, 'Cmd-click restores the other reference member');
+  click('ctrlKey');
+  box(true);
+  check(referenceSelectedIds.length === 2, 'Shift-drag adds reference props even when Shift is released first');
+  box(false, true, 'pointercancel');
+  check(referenceSelectedIds.length === 2, 'cancelling a box leaves the reference selection alone');
+  box(false, true);
+  check(!referenceSelectedIds.length, 'Ctrl-drag subtracts all boxed reference props');
+  layers.refDecor = previous;
+  access.reference = previousReference;
+  layers.scenePicking.pick = previousPick;
+}
 
 decor.showLights(true);
 check(

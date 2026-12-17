@@ -87,6 +87,12 @@ export function propRotationFromQuat(q: Quat): { yaw: number; pitch: number; rol
   return { yaw: (((yaw * R2D) % 360) + 360) % 360, pitch: pitch * R2D, roll: roll * R2D };
 }
 
+/** Native instance rotations use the raw Z-up axes. Inverse of rawInstanceQuat in export/props. */
+export function propRotationFromRaw([x, y, z, w]: readonly number[]): PropRotation {
+  const rotation = propRotationFromQuat([x, -z, y, w]);
+  return { yaw: rotation.yaw, ...tiltFields(rotation) };
+}
+
 /** `a · b` — apply b, then a. */
 export function multiplyQuat(a: Quat, b: Quat): Quat {
   return [

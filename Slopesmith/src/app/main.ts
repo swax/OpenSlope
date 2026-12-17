@@ -1730,6 +1730,7 @@ const propDeform = createPropDeformOps({
 // Ctrl+C / X / V over selected placements in Props or Edit (docs/012); paste enters Props and waits for a click.
 const propClipboard = createPropClipboard({
   store,
+  propLevels,
   edit,
   setMode,
   viewport,

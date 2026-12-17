@@ -301,6 +301,17 @@ the whole set. A single click, arming any tool, Esc, or undo clears the set. Box
 **⊞ group N props** ties the set into an authored group that selects as one from then on
 ([015 · Authored groups](015-groups.md#authored-groups)). A box that catches part of a group selects all of it.
 
+**Reference props** in Props mode use the same **Ctrl/Cmd+click**, **drag**, **Shift+drag** and
+**Ctrl/Cmd+drag** gestures. Box selection tests the visible props' origins, including any offset applied
+to the reference. A selection belongs to one map. If a new box covers both, authored props and lights
+take priority. To select through an overlap, click a reference prop first and **Shift+drag** to extend it.
+
+The reference selection is read-only. **Ctrl+C** copies it and **Ctrl+V** previews it over the working
+mountain. Click to place the copies as editable props, or press **Esc** to cancel. Spacing, orientation
+and height relative to the ground at the group's center travel together. Placements use Slopesmith's
+uniform scale (the first scale axis for a non-uniform source). A saved Slopesmith reference's own models
+and textures are added to the destination library on placement. Borrowed models keep their source assets.
+
 In **Edit mode**, selecting a prop, group or set shows only **Transform** (Move / Rotate / Scale), the selection,
 and **Labels**. **open in Props mode** keeps those placements selected and opens their full prop or group
 toolbox. A mixed mesh-and-prop selection first offers its usual type chooser; choosing props opens this compact

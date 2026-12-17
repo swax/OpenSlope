@@ -9,6 +9,7 @@ import { MergedStaticPropMesh, referencePropSlot } from '../src/app/viewport/sce
 import { check, failures } from './check';
 
 const refRoot = new THREE.Group();
+let selectedSources: readonly number[] = [];
 const selections: Array<{
   model: number | null;
   name: string | null;
@@ -25,7 +26,9 @@ const stage: any = {
       model: number | null,
       name: string | null,
       inst?: { sourceIndex: number; name?: string },
+      sources?: readonly number[],
     ) {
+      selectedSources = sources ?? [];
       selections.push({ model, name, instanceName: inst?.name ?? null, sourceIndex: inst?.sourceIndex ?? null });
     },
   },
@@ -235,6 +238,26 @@ check(
   'reference selection preserves separate model and instance labels in a heterogeneous batch',
 );
 
+refRoot.position.set(100, 2, -8);
+decor.setRuntimeInstanceVisible(902, false);
+const box = decor.propTargetsInRegion(p => p.x >= 94 && p.y === 2 && p.z === -8);
+check(box.length === 2, 'a shifted box tests live visible origins and excludes a hidden slot');
+decor.selectPropTargets(box, 'add');
+check([...selectedSources].sort().join() === '900,901', 'Shift-box merges across model slots without duplicates');
+decor.selectPropInstance(staticBatch, batchSources.indexOf(901), true);
+check(selectedSources.join() === '900', 'Ctrl-click removes a member and restores the remaining inspector');
+decor.selectPropInstance(staticBatch, batchSources.indexOf(901), true);
+check(selectedSources.length === 2, 'Ctrl-click adds a second instance again');
+decor.selectPropTargets(box, 'remove');
+check(!decor.hasPropSelection && !selectedSources.length, 'a subtracting box clears the final reference selection');
+decor.showProps(false);
+check(
+  !decor.propTargetsInRegion(() => true).length,
+  'hidden scenery and Effects proxies are excluded from box selection',
+);
+decor.showProps(true);
+refRoot.position.set(0, 0, 0);
+decor.setRuntimeInstanceVisible(902, true);
 decor.setRuntimeInstanceVisible(901, false);
 check(pointAtRawX(300) === null, 'Play visibility updates hide only the addressed BatchedMesh slot');
 decor.setRuntimeInstanceVisible(901, true);

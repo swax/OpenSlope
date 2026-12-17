@@ -3,6 +3,10 @@
 import * as THREE from 'three';
 import type { AuthoredLight, PlacedProp, QuadMeshDoc, Screen, V3 } from '../src/core/doc/types';
 import { meshFromNet, starterCourse } from '../src/core/doc/mountain';
+import { assetVersion } from '../src/core/reference/asset-version';
+import { referenceAssetId } from '../src/core/reference/asset-manifest';
+import { decodeProps, type LevelProps } from '../src/core/reference/props';
+import { configureAssetTransport } from '../src/app/net/asset-versions';
 import { placementQuat } from '../src/core/props/pose';
 import { AUTHORED_MODEL_LEVEL } from '../src/core/doc/models';
 import { attachEffectToProp, createEmptyEffectsDocument, effectAttachments } from '../src/core/effects/authoring';
@@ -31,7 +35,7 @@ const toastEl = {
 Object.defineProperty(globalThis, 'document', { configurable: true, value: { getElementById: () => toastEl } });
 Object.defineProperty(globalThis, 'window', {
   configurable: true,
-  value: { setTimeout: () => 0, clearTimeout: () => {} },
+  value: { setTimeout: () => 0, setInterval: () => 0, clearTimeout: () => {} },
 });
 const { createPropClipboard } = await import('../src/app/props/clipboard');
 const { createMeshClipboardSession } = await import('../src/app/edit/clipboard');
@@ -284,8 +288,10 @@ function sourceDoc(): Doc {
   let mixed = false;
   const calls: string[] = [];
   const view = { arm: null as PropArm | null }; // what the viewport is holding
+  const propLevels = new Map<string, LevelProps>();
   const session = createPropClipboard({
     store,
+    propLevels,
     edit: { mixedEditSelection: () => mixed },
     setMode: mode => {
       store.currentMode = mode;
@@ -299,7 +305,7 @@ function sourceDoc(): Doc {
       get propPastePlacing() {
         return !!view.arm?.paste;
       },
-      groundHeightAt: () => 0,
+      groundHeightAt: (x, z, y, source) => (source === 'reference' && x === 3 && z === 4 && y === 5 ? 2 : 0),
     },
     propOps: {
       disarmProp: () => calls.push('disarm'),
@@ -307,6 +313,7 @@ function sourceDoc(): Doc {
         store.selectedProp = null;
         store.multiSel = [];
         store.selectedLight = null;
+        store.selectedRefProp = null;
       },
       deleteSelectedProp: () => {
         doc.props!.splice(store.selectedProp!, 1);
@@ -325,6 +332,10 @@ function sourceDoc(): Doc {
       },
       ensureGroupDefs: async () => [],
       prepareReferences: async value => structuredClone(value),
+      reloadImportedProps: async () => {
+        throw new Error('No custom models expected');
+      },
+      stampHeldEffects: id => calls.push(`stamp:${id}`),
     },
     deleteSelectedLight: () => {
       store.mdoc.lights = store.mdoc.lights?.filter(light => light.id !== store.selectedLight);
@@ -464,6 +475,95 @@ function sourceDoc(): Doc {
     return prevented;
   };
   const finishLoading = () => new Promise(resolve => setImmediate(resolve));
+
+  {
+    const level = 'server:TRICKY_GARI';
+    const game = 'ssx-tricky',
+      map = 'TRICKY_GARI',
+      hash = 'c'.repeat(64);
+    const bank = assetVersion(game, map, 'a'.repeat(64));
+    const assets = (['prop', 'body'] as const).map(kind => {
+      const key = kind === 'prop' ? '7' : '3';
+      return { kind, key, hash, files: {}, game, map, id: referenceAssetId(game, map, kind, key, hash) };
+    });
+    configureAssetTransport(async input => {
+      const path = new URL(String(input), 'http://localhost').pathname;
+      if (path === '/api/levels') return Response.json({ levels: [level] });
+      if (path === '/api/map-asset-version') return Response.json(bank);
+      if (path === '/api/map-asset-manifest')
+        return Response.json({ schema: 'openslope-assets/v1', game, map, assets });
+      throw new Error(path);
+    });
+    const q = placementQuat({ yaw: 30, pitch: 10, roll: -15 });
+    const bankProps = decodeProps({
+      level,
+      materials: [],
+      models: [{ id: 7, name: 'Sign', subs: [] }],
+      instances: [
+        {
+          i: 43,
+          m: 7,
+          p: [-100, -300, 400],
+          q: [q[0], q[2], -q[1], q[3]],
+          s: [2, 2, 2],
+          n: 'First',
+          hs: 42,
+          cm: 3,
+          px: 3,
+        },
+        { i: 99, m: 7, p: [-500, -500, 600], q: [0, 0, 0, 1], s: [1, 1, 1], n: 'Second', st: 8, ls: 2 },
+      ],
+    });
+    propLevels.set(level, bankProps);
+    store.selectedRefProp = { level, model: 7, name: 'First', sourceIndex: 43, sourceIndices: [43] };
+    check(press('c') && session.count() === 1, 'a single reference prop is copyable');
+    store.selectedRefProp.sourceIndices = [99, 43, 99];
+    const before = structuredClone(doc.props);
+    check(
+      press('x') && session.count() === 1 && JSON.stringify(before) === JSON.stringify(doc.props),
+      'Ctrl+X cannot cut reference props or disturb the previous clipboard',
+    );
+    check(press('c') && session.count() === 2, 'Ctrl+C copies distinct reference placements, not model or draw ids');
+    bankProps.instances[0].loc[0] = -900;
+    propLevels.delete(level);
+    store.selectedRefProp = null;
+    check(press('v'), 'Ctrl+V survives unloading the source');
+    await finishLoading();
+    const ghost = view.arm?.paste;
+    check(
+      ghost?.length === 2 && near(ghost[0].pos, [-2, 2, -1]) && near(ghost[1].pos, [2, 4, 1]),
+      'the preview is anchored to the reference terrain and preserves relative heights',
+    );
+    session.cancel();
+    check(JSON.stringify(before) === JSON.stringify(doc.props), 'cancel leaves the destination intact');
+    await session.paste();
+    await session.place([20, 10, 30], 90, 2);
+    const [first, second] = doc.props!.slice(-2);
+    check(
+      first.level === assets[0].id &&
+        second.level === first.level &&
+        first.nativeCollision?.physicsSource?.level === assets[1].id &&
+        first.nativeCollision.physicsSource.instance === 43,
+      'pasted geometry and physics use independent pinned assets',
+    );
+    check(
+      first.name === 'First' &&
+        near(first.pos, [18, 14, 34]) &&
+        near(second.pos, [22, 18, 26]) &&
+        near([first.yaw, first.pitch!, first.roll!, first.scale], [120, 10, -15, 4]),
+      'pasting turns and scales the set around its anchor while retaining tilt and instance names',
+    );
+    check(
+      first.collisionSound === 42 &&
+        second.surface === 8 &&
+        second.modePresence === 'showoff' &&
+        store.multiSel.length === 2 &&
+        calls.includes(`stamp:${first.id}`),
+      'instance settings are independent and the new props are selected',
+    );
+    doc.props = before;
+    store.multiSel = [];
+  }
 
   store.currentMode = 'edit';
   store.multiSel = [];
