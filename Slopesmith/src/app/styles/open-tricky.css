@@ -45,6 +45,7 @@
   overflow: auto;
   color: #ffd79e;
 }
+.sp-ot-info a,
 .sp-ot-missing a {
   color: #8ed4ff;
   white-space: nowrap;

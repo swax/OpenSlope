@@ -11,6 +11,7 @@
   "scripts": {
     "release:package": "node scripts/package-release.mjs",
     "release:test": "python deploy/test_release_manager.py",
+    "release:smoke-web": "node scripts/smoke-release-web.mjs",
     "dev:multiplayer": "node --env-file-if-exists=.env --import tsx scripts/dev-multiplayer.ts --port 0",
     "multiplayer:build": "node scripts/multiplayer.mjs build",
     "multiplayer:serve": "node --env-file-if-exists=.env scripts/multiplayer.mjs serve",
@@ -27,6 +28,7 @@
     "start": "node --enable-source-maps dist-server/main.js",
     "build": "npm run build:client && npm run build:server",
     "build:client": "vite build",
+    "build:release": "npm run build:opentricky -- --release && npm run build:server",
     "build:opentricky": "python -B tools/opentricky/web/prepare.py --locked && node --import tsx tools/opentricky/web/static.ts",
     "build:server": "node scripts/build-server.mjs",
     "build:iso-importer": "node scripts/build-browser-importer.mjs",

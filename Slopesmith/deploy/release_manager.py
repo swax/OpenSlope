@@ -592,6 +592,36 @@ def install_updater(layout, source):
     run(["systemctl", "restart", "slopesmith-update.path"])
 
 
+def caddy_site(source, domain):
+    snippet = (source / "Caddyfile.example").read_text().replace("slopesmith.example.com", domain)
+    return re.sub(r"(?ms)^\t# handle /api/play/session \{.*?^\t# \}\n",
+                  lambda match: re.sub(r"(?m)^\t# ", "\t", match.group(0)), snippet)
+
+
+def caddy_candidate(site):
+    """Add the isolation rules to one existing installer site without changing the active proxy."""
+    template = Path(__file__).with_name("Caddyfile.example").read_text()
+    block = re.search(r"(?ms)^\t# Begin OpenTricky\n.*?^\t# End OpenTricky\n", template)[0]
+    text = site.read_text()
+    if block in text:
+        print("OpenTricky routing already present")
+        return
+    # Support the generated single-site layout. Never guess where to insert into an
+    # arbitrary Caddyfile or replace customized isolation / cache policies.
+    if (len(re.findall(r"(?m)^\S+\s*\{$", text)) != 1
+            or len(re.findall(r"(?m)^\}$", text)) != 1
+            or text.count("\n\thandle /api/* {") != 1
+            or "\t\troot * /opt/slopesmith/current/dist" not in text
+            or re.search(r"(?i)__opentricky|cross-origin-(opener|embedder)-policy", text)):
+        raise ValueError("Custom routing detected. Merge the OpenTricky block from Caddyfile.example manually.")
+    candidate = site.with_suffix(".caddy.candidate")
+    updated = text.replace("\n\thandle /api/* {", "\n" + block + "\n\thandle /api/* {")
+    if not candidate.exists() or candidate.read_text() != updated:
+        with candidate.open("x") as output:
+            output.write(updated)
+    print("Review " + str(candidate) + " before installation. The active site is unchanged.")
+
+
 def install(layout, args):
     import pwd
     import secrets
@@ -658,9 +688,7 @@ def install(layout, args):
     # Existing configuration and the admission secret are retained on repeat installation.
     trusted_file(relay_env, secret=True)
     install_updater(layout, source)
-    snippet = (source / "Caddyfile.example").read_text().replace("slopesmith.example.com", args.domain)
-    snippet = re.sub(r"(?ms)^\t# handle /api/play/session \{.*?^\t# \}\n",
-                     lambda match: re.sub(r"(?m)^\t# ", "\t", match.group(0)), snippet)
+    snippet = caddy_site(source, args.domain)
     snippet_path = settings / "slopesmith.caddy"
     if args.proxy == "caddy":
         snippet_path = layout.etc / "caddy/sites.d/slopesmith.caddy"
@@ -698,6 +726,7 @@ def main():
     sub.add_parser("latest")
     sub.add_parser("run-queued")
     sub.add_parser("install-updater")
+    sub.add_parser("caddy-candidate")
     installer = sub.add_parser("install")
     installer.add_argument("--feed", required=True)
     installer.add_argument("--public-key", required=True)
@@ -729,6 +758,9 @@ def main():
     if os.name != "posix" or os.geteuid() != 0:
         raise ValueError("Service deployment requires a Linux administrator")
     layout = Layout()
+    if args.command == "caddy-candidate":
+        caddy_candidate(layout.etc / "caddy/sites.d/slopesmith.caddy")
+        return
     if args.command == "install":
         install(layout, args)
         return

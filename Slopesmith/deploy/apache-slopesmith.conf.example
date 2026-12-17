@@ -40,6 +40,18 @@
         Header set Cache-Control "no-cache"
     </Directory>
 
+    Header always set Cross-Origin-Opener-Policy "same-origin"
+    Header always set Cross-Origin-Embedder-Policy "require-corp"
+    <Directory /opt/slopesmith/current/dist/__opentricky>
+        FallbackResource disabled
+        Header set Cross-Origin-Resource-Policy "same-origin"
+        Header set Cache-Control "no-cache, no-transform"
+        AddType text/javascript .mjs .js
+        AddType application/wasm .wasm
+        SetEnv no-gzip 1
+        SetEnv no-brotli 1
+    </Directory>
+
     <Location /assets/>
         Header set Cache-Control "public, max-age=31536000, immutable"
     </Location>

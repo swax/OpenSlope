@@ -27,6 +27,14 @@ if (dirname(stage) !== output) throw new Error('Unexpected packaging temporary d
 try {
   for (const directory of ['dist', 'dist-server', 'ThirdPartyNotices'])
     await cp(join(app, directory), join(stage, directory), { recursive: true, dereference: true });
+  execFileSync(
+    process.execPath,
+    ['--import', 'tsx', 'tools/opentricky/web/verify-release.ts', join(stage, 'dist'), revision],
+    {
+      cwd: app,
+      stdio: 'inherit',
+    },
+  );
   await mkdir(join(stage, 'deploy'));
   for (const name of [
     'release_manager.py',

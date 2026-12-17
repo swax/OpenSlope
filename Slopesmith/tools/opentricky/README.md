@@ -98,15 +98,20 @@ node tools/opentricky/web/smoke-references.mjs http://localhost:5181 "C:/discs/t
 
 The other tested course IDs are `SSX3_ARA1`, `AVALANCHE_CRS01_00`, `MADTRIX_AN_ANTARTICA` and `SLEDSTORM_TRACK01`.
 
-### Private static build
+### Releases and static previews
 
-Use `npm run build:opentricky` for deployment. To rebuild the editor against an already prepared pinned client, run the following command.
+[Packaged deployment](../../docs/060-packaged-deployment.md) runs `npm run build:release` on the Linux build runner.
+That command prepares the pinned player, builds the editor with **Play in OpenTricky** and writes `dist` and `dist-server`.
+The package includes the browser tools and the **Licenses and source** page. The user's browser compiles the game from their disc.
+The native map export endpoint stays development-only.
+
+Use `npm run build:opentricky` for a separate static preview. To rebuild that preview against an already prepared pinned client, run the following command.
 
 ```powershell
 node --import tsx tools/opentricky/web/static.ts
 ```
 
-The command verifies the submodule and tool version fingerprint, manifest, allowlist and hashes, then prints the new `../temp/opentricky-web/static-…` directory. It leaves the normal `dist` and its offline cache unchanged. It excludes generated game code and the native desktop ZIP endpoint. It does include the fork's platform source, converter, translator and compiled third-party toolchain. Keep it private pending source and license review.
+The command verifies the submodule and tool version fingerprint, manifest, allowlist and hashes, then prints the new `../temp/opentricky-web/static-…` directory. It leaves the normal `dist` and its offline cache unchanged. It excludes generated game code and the native desktop ZIP endpoint. It does include the fork's platform source, converter, translator and compiled third-party toolchain. Check the generated license and source page at `/__opentricky/web/licenses.html` on the preview host before publishing.
 
 For a local preview with a workspace project, keep `npm run dev` running. In a second shell, use the **API** port from its output in place of the example port below.
 
@@ -158,4 +163,11 @@ Use `--compact-only` to omit the sidecar and `--vertices` to tune the compact au
 * Large terrain tables can pass archive validation and still stall during loading. The working target is 216 terrain pages. Eligible opaque images share a page with edge padding. Slopesmith rewrites their U coordinates in the temporary build before Snowknife generates surface data. Tiling, translucent and prop-shared pages stay separate. The usable budget can vary by venue.
 * The map package can contain disc-derived data. Its manifest retains the project's provenance. Keep local builds private.
 
-Run the disc-free tests with `python -B -m unittest discover -s tools/opentricky`. For a course test, load the same ZIP on a standard custom-map build and a build with the OTD1 renderer, then compare terrain orientation, animation, placement and collision during a race.
+For the disc-free tests, install NumPy and Pillow and run the following from Slopesmith after `npm run build:release`.
+
+```powershell
+$env:PYTHONPATH = "tools/opentricky/web;dist/__opentricky/web/converter.zip"
+python -B -m unittest discover -s tools/opentricky
+```
+
+Use a colon as the path separator on Linux. For a course test, load the same ZIP on a standard custom-map build and a build with the OTD1 renderer, then compare terrain orientation, animation, placement and collision during a race.

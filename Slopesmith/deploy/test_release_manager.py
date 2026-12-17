@@ -40,6 +40,42 @@ class FakeServices:
         return next(self.readiness)
 
 
+class ProxyTests(unittest.TestCase):
+    def test_fresh_and_upgraded_caddy_routing(self):
+        fresh = release.caddy_site(Path(__file__).parent, "example.test")
+        self.assertIn("example.test {", fresh)
+        self.assertIn("\n\thandle /api/play/session {", fresh)
+        self.assertIn('header Cross-Origin-Opener-Policy "same-origin"', fresh)
+        self.assertIn('header Cross-Origin-Embedder-Policy "require-corp"', fresh)
+        before, _, rest = fresh.partition("\t# Begin OpenTricky")
+        block, _, after = rest.partition("\t# End OpenTricky\n")
+        self.assertIn("handle /__opentricky/* {", block)
+        self.assertNotIn("try_files", block)
+        legacy = before + after.replace("stream_close_delay 5m", "stream_close_delay 7m")
+        with tempfile.TemporaryDirectory() as root:
+            site = Path(root) / "slopesmith.caddy"
+            candidate = site.with_suffix(".caddy.candidate")
+            site.write_text(legacy)
+            release.caddy_candidate(site)
+            release.caddy_candidate(site)
+            self.assertEqual(site.read_text(), legacy)
+            upgraded = candidate.read_text()
+            self.assertEqual(upgraded.count("handle /__opentricky/*"), 1)
+            self.assertIn("stream_close_delay 7m", upgraded)
+            self.assertIn("handle /api/play/session", upgraded)
+            site.write_text(upgraded)
+            candidate.unlink()
+            release.caddy_candidate(site)
+            self.assertFalse(candidate.exists())
+            site.write_text(legacy + "\nother.test {\n}\n")
+            with self.assertRaises(ValueError):
+                release.caddy_candidate(site)
+            site.write_text(legacy.replace("header {", 'header Cross-Origin-Opener-Policy "unsafe-none"\n\theader {'))
+            with self.assertRaises(ValueError):
+                release.caddy_candidate(site)
+            self.assertFalse(candidate.exists())
+
+
 class ReleaseTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="slopesmith-release-test-")
@@ -65,6 +101,8 @@ class ReleaseTests(unittest.TestCase):
         self.revision = "1" * 40
         entries = {
             "dist/index.html": "<html>fixture</html>", "dist-server/main.js": "fixture API",
+            "dist/__opentricky/web/setup.worker.mjs": "fixture worker",
+            "dist/__opentricky/web/licenses.html": "fixture notices",
             "runtime/bin/node": "fixture runtime", "runtime/LICENSE": "runtime license",
             "multiplayer/slopesmith-multiplayer": "fixture relay", "LICENSE": "license", "NOTICE": "notice",
             "package.json": '{"type":"module"}', ".slopesmith-revision": self.revision + "\n",
@@ -112,6 +150,20 @@ class ReleaseTests(unittest.TestCase):
             output.write(b"changed")
         with self.assertRaisesRegex(ValueError, "checksum|size"):
             release.unpack(self.archive, self.manifest, self.root / "bad")
+
+    def test_player_update_changes_only_the_frontend_component(self):
+        destination = self.root / "unpacked"
+        release.unpack(self.archive, self.manifest, destination)
+        web = destination / "dist/__opentricky/web"
+        self.assertEqual((web / "licenses.html").read_text(), "fixture notices")
+        (self.tree / "dist/__opentricky/web/setup.worker.mjs").write_text("updated player")
+        (self.tree / "release-input.json").write_text(json.dumps(self.metadata))
+        updated = self.root / "updated"
+        with contextlib.redirect_stdout(io.StringIO()):
+            release.package(self.tree, updated)
+        components = json.loads(next(updated.glob("*.json")).read_text())["components"]
+        self.assertNotEqual(components["api"], self.manifest["components"]["api"])
+        self.assertEqual(components["multiplayer"], self.manifest["components"]["multiplayer"])
 
     def test_latest_envelope_is_verified_as_one_signed_publication(self):
         key, public = self.key("publisher")

@@ -19,8 +19,16 @@ the boundary: the editor and API service under src/, the checks under scripts/, 
 tooling under tools/, the Blender bridge under blender/, the prop models under
 tools/prop-recipes/props/, and the accompanying prose in README.md and docs/.
 
-The optional OpenTricky/ submodule has its own license. See OpenTricky/LICENSE and
-OpenTricky/README.md for GPL-3.0-only and the terms of individual components.
+Packaged releases include the OpenTricky browser tools. OpenTricky by GiZcesi and contributors,
+with custom map support by SlawSimulation and web and HD changes by swax, is GPL-3.0-only
+with component exceptions listed in OpenTricky/README.md. Its license is in OpenTricky/LICENSE.
+The SlawSimulation Custom-Maps-Converter credits Snowknife and SSX-Library (GPL-3.0).
+The distribution includes the converter's Python source and Slopesmith adaptations in converter.zip.
+
+Open “Licenses and source” in the Play in OpenTricky dialog, or visit /__opentricky/web/licenses.html.
+The release page links to the exact player, converter and integration revisions, build instructions,
+compiler-notices.txt and component license texts. The Apache grant above excludes third-party software.
+No game executable, compiled game module, disc image or retail assets are supplied with these tools.
 
 tools/retopology/quadwild-patches/ holds modifications to QuadWild-BiMDF,
 quadretopology, and QuadriFlow. Those patch files are derivative works conveyed under their

@@ -7,8 +7,8 @@ a separate Rust process relays play sockets, and workspace and reference data li
 This guide follows an audited production deployment as of 2026-08-21: a DigitalOcean Droplet running Ubuntu
 22.04 LTS, Apache, Node 24, LiveKit and systemd. Ubuntu 24.04 and Caddy remain supported choices; their
 differences are called out instead of being mixed into the reference commands. New installations and
-updates use [060 - Packaged deployment](060-packaged-deployment.md). The existing Apache host has not yet
-been migrated to packaged services or Caddy.
+updates use [060 - Packaged deployment](060-packaged-deployment.md). Follow its
+[OpenTricky setup steps](060-packaged-deployment.md#enable-opentricky-on-an-existing-caddy-host) for existing sites.
 
 ## Reference deployment
 
@@ -175,7 +175,7 @@ same immutable policy; an older unversioned client uses a one-hour fresh lifetim
 
 ### Apache (reference host)
 
-The live host is an existing multi-site Apache server. Its Slopesmith virtual host is represented by
+The historical reference host used a multi-site Apache server. Its Slopesmith virtual host is represented by
 `deploy/apache-slopesmith.conf.example`; replace the example hostname and certificate paths, then install it:
 
 ```sh

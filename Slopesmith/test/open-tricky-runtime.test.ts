@@ -93,6 +93,11 @@ try {
   assert.equal(webFiles(root).size, 0, 'a stale pin is hidden on the dev server too');
   await assert.rejects(clientSnapshot(root), /outdated/);
   writeFileSync(manifest, JSON.stringify({ ...client, sourceLock }));
+  await assert.rejects(clientSnapshot(root), /Incomplete/, 'pinned builds require license notices');
+  allowed.push('licenses.html');
+  writeFileSync(join(root, 'licenses.html'), 'notices');
+  integrity['licenses.html'] = sha('notices');
+  writeFileSync(manifest, JSON.stringify({ ...client, sourceLock }));
   const output = await clientSnapshot(root);
   assert.deepEqual(new Set(output.keys()), new Set(['manifest.json', ...allowed]));
   assert.equal(output.has('opentricky.wasm'), false);

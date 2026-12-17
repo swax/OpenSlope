@@ -98,6 +98,13 @@ export function playInOpenTricky(
       ? 'The first run builds OpenTricky from your disc and saves the build in this browser. Allow several minutes. Your ISO stays on this device.'
       : 'Start a single-player race on this mountain with HD scenery. Your Xbox ISO stays on this device. Large courses can take a few minutes to prepare.',
   );
+  if (import.meta.env?.OPENTRICKY_NOTICES) {
+    const notices = element('a', '', 'Licenses and source');
+    notices.href = base + 'licenses.html';
+    notices.target = '_blank';
+    notices.rel = 'noopener noreferrer';
+    info.append(' ', notices);
+  }
   setup.append(info);
   const downhill = 'downhill' in source && source.downhill;
   const sprint = 'circuit' in source && source.circuit ? circuitDescent(source.circuit) : undefined;

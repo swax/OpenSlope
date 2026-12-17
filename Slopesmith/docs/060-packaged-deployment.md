@@ -5,8 +5,9 @@ the Rust play relay. A release also contains the browser frontend, the exact Nod
 dependencies, protocol metadata, and distribution notices. LiveKit is an optional, independently upgraded
 voice dependency. Caddy is shared host infrastructure and is configured separately from application updates.
 
-This replaces the source-building deployment helper. It does not automatically convert an existing Apache
-installation to Caddy. The live molten installation must be migrated deliberately after package verification.
+The release includes OpenTricky browser tools for guests and members. Each player supplies their own Xbox
+disc and compiles the game locally. The server needs no ISO, game installation, toolchain or player service.
+Existing sites need the [one-time proxy update](#enable-opentricky-on-an-existing-caddy-host).
 
 ## Build and publish
 
@@ -15,9 +16,13 @@ glibc baseline. The packager also recognizes Linux arm64, but that platform need
 verification before publishing. Production hosts need Python 3.10+, OpenSSL with Ed25519 support and systemd;
 they do not need npm, Cargo, a compiler or Git to install application updates.
 
-From a reviewed checkout on the Linux build machine:
+The **Package Slopesmith** workflow sets up the build tools. For a manual rehearsal, use a reviewed Linux
+checkout with Python 3.12 or 3.13 and the emsdk version in [versions.json](../tools/opentricky/web/versions.json).
+Activate that SDK and set `EMSDK` to its installation directory. The workflow pins the SDK installer.
+Use the same installer when reproducing a published build.
 
 ```sh
+git submodule update --init --recursive -- Snowknife/SSX-Library Slopesmith/OpenTricky
 cd Slopesmith
 npm ci
 npm run typecheck
@@ -25,10 +30,16 @@ npm run lint
 npm run release:test
 npm run multiplayer:test
 npm run build:snowknife -- --release
-npm run build
+npm run build:release
 npm run multiplayer:build
 npm run release:package -- --revision "$(git rev-parse HEAD)"
 ```
+
+The release frontend includes the pinned OpenTricky browser tools under `dist/__opentricky/web/`.
+The editor downloads the compiler only when the player needs it. `npm run build` remains the smaller local
+build. Packaging rejects that build, outdated pins, incomplete or changed tools, extra files under
+`__opentricky`, and missing license or source references. Open **Licenses and source** in the player
+dialog to view the public sources for the exact build. Keep those commits accessible.
 
 The browser Snowknife build uses Python, the .NET SDK from `global.json`, and the pinned SSX-Library submodule.
 The package command uses existing build output. CI performs the build and checks first. It copies only the
@@ -44,10 +55,27 @@ normalized. Builds must be performed on the target OS/architecture because npm i
 
 The **Package Slopesmith** GitHub workflow accepts only a full commit reachable from `main`. It runs source
 checks, builds the Linux bundle, extracts it and exercises the bundled runtime against real API/editor/play
-sockets in a temporary workspace. Building defaults to uploading CI artifacts only. Publishing requires the
+sockets in a temporary workspace. It also runs `npm run release:smoke-web -- temp/packaged-smoke` with
+the extracted package, a pinned Caddy binary and Chromium. The test checks isolation, an empty disc
+through the real setup worker, cache policy, MIME types, license delivery, missing files and proxy routes.
+CI also runs the converter tests against the packaged Python ZIP with matching NumPy and Pillow versions.
+For a local check after `npm run build:release`, run `npm run release:smoke-web` with Caddy on the path
+or set `CADDY` to its executable. Use `SLOPESMITH_CHROMIUM` to select an installed Chromium executable.
+Building defaults to uploading CI artifacts only. Publishing requires the
 explicit `publish` input and the `slopesmith-release` GitHub environment.
 
-Create an Ed25519 publisher identity on a trusted administration machine, outside the repository:
+### Updating OpenTricky
+
+1. Push the tested player commit to the public fork. Check it out under `Slopesmith/OpenTricky` and stage
+   that path in OpenSlope. Commit and merge the parent change to `main`. Advancing the fork alone has no effect.
+2. Run **Package Slopesmith** for the full OpenSlope commit. Select **publish** for a signed channel release.
+   The workflow fetches the gitlink, builds the generic tools, checks their hashes and signs the release inventory.
+3. Deploy that release through the usual server updater. The app, player files and notices switch together.
+   Future player updates need no separate Caddy reload. Reload existing browser tabs after a deployment.
+
+### Publisher identity
+
+Create an Ed25519 publisher identity on a trusted administration machine outside the repository.
 
 ```sh
 openssl genpkey -algorithm ED25519 -out /secure/slopesmith-release.key
@@ -129,7 +157,44 @@ Preserve this routing contract with Caddy, Apache or another existing edge:
 | --- | --- |
 | `/api/play/session` | Rust `127.0.0.1:5181`, WebSocket upgrades |
 | Remaining `/api/*` | Node `127.0.0.1:5180`, including editor and voice-signaling sockets |
+| `/__opentricky/*` | Static tools under the current release, no HTML fallback or HTTP recompression |
 | Static files and browser routes | `/opt/slopesmith/current/dist`, SPA fallback and cache policy |
+
+### Enable OpenTricky on an existing Caddy host
+
+Run the following from the reviewed Slopesmith directory before the first rollout. New installations already include
+the rules. For the existing single-site installer layout, generate a candidate with the following commands.
+The generator leaves the live site and other virtual hosts untouched.
+
+```sh
+site=/etc/caddy/sites.d/slopesmith.caddy
+sudo python3 -I deploy/release_manager.py caddy-candidate
+sudo diff -u "$site" "$site.candidate"
+```
+
+If the generator reports the rules are present, skip the replacement. Review any existing candidate first.
+For a custom site, merge the marked OpenTricky block from [Caddyfile.example](../deploy/Caddyfile.example)
+inside the Slopesmith site only. Keep the existing API, Rust relay and voice routes. After review, back up
+the active file outside the import pattern, install the approved candidate and validate the whole host.
+
+```sh
+backup=$(sudo mktemp /etc/caddy/slopesmith.backup.XXXXXXXX)
+sudo cp -p "$site" "$backup"
+sudo install -m 0644 "$site.candidate" "$site"
+if ! sudo caddy validate --config /etc/caddy/Caddyfile || ! sudo systemctl reload caddy; then
+    sudo cp -p "$backup" "$site"
+    sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+fi
+```
+
+For an external proxy, serve HTTPS with `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp` on pages and workers. Serve modules as JavaScript, Wasm as
+`application/wasm`, preserve `.pack` bytes and revalidate all tool URLs. Missing tools must return 404.
+After activation, check `crossOriginIsolated` in the browser console, open `/__opentricky/web/licenses.html`,
+and try **Play in OpenTricky** from a signed-out map. Check sign-in, an editor session, multiplayer and
+voice on the actual host. The local test uses substitute backends for proxy routing.
+
+### Activate the services
 
 LiveKit media uses its separate WebRTC ports. Keep its current firewall rules and service during the web
 proxy migration. Slopesmith's API and relay ports must remain inaccessible from the public network.

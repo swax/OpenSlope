@@ -21,13 +21,13 @@ CORE = {
 }
 
 
-def dependency(name, digest):
+def dependency(name, digest, url=None):
     dest = CACHE / "pyodide" / name
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() == digest:
         return dest
     print(f"Fetching {name}", flush=True)
-    url = f"https://cdn.jsdelivr.net/pyodide/v{PYODIDE}/full/{name}"
+    url = url or f"https://cdn.jsdelivr.net/pyodide/v{PYODIDE}/full/{name}"
     with urllib.request.urlopen(url, timeout=120) as r:
         data = r.read()
     if hashlib.sha256(data).hexdigest() != digest:
@@ -106,10 +106,13 @@ def assemble(ot, tools, *, prebuilt=False, stamp=None):
             # Stable contents across fresh checkouts, checkout times and CRLF settings.
             bundle.writestr(zipfile.ZipInfo(path.name), path.read_bytes().replace(b"\r\n", b"\n"),
                             compress_type=zipfile.ZIP_DEFLATED)
+    manifest["files"] = [p.name for p in sources] + ["converter.zip"]
     manifest.pop("sourceLock", None)
     if stamp:
+        from notices import write_notices
         manifest["sourceLock"] = stamp
-    manifest["files"] = [p.name for p in sources] + ["converter.zip"]
+        manifest["slopesmith"] = write_notices(dest, ot, PYODIDE, dependency)
+        manifest["files"].append("licenses.html")
     if not prebuilt:
         manifest["integrity"] = {name: hashlib.sha256((dest/name).read_bytes()).hexdigest()
                                  for name in manifest["files"]}

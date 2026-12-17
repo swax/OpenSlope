@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     outputs:
       revision: ${{ steps.source.outputs.revision }}
     steps:
@@ -38,7 +38,7 @@ jobs:
           [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$REVISION" origin/main
           git checkout --detach "$REVISION"
-          git submodule update --init --recursive -- Snowknife/SSX-Library
+          git submodule update --init --recursive -- Snowknife/SSX-Library Slopesmith/OpenTricky
           echo "revision=$REVISION" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -59,6 +59,23 @@ jobs:
           npm ci
           npx playwright-core install --with-deps chromium
           node --input-type=module -e "import {chromium} from 'playwright-core'; import {appendFileSync} from 'node:fs'; appendFileSync(process.env.GITHUB_ENV, 'SLOPESMITH_CHROMIUM=' + chromium.executablePath() + '\n');"
+      - name: Prepare the pinned OpenTricky SDK and loopback Caddy test server
+        working-directory: Slopesmith
+        run: |
+          sdk="$RUNNER_TEMP/emsdk"
+          git init -q "$sdk"
+          git -C "$sdk" fetch --depth=1 https://github.com/emscripten-core/emsdk.git 35ff8a6d150541276abbc6bae512ca90bcfbe220
+          git -C "$sdk" checkout --detach FETCH_HEAD
+          version=$(node -p "require('./tools/opentricky/web/versions.json').emsdk")
+          "$sdk/emsdk" install "$version"
+          "$sdk/emsdk" activate "$version"
+          echo "EMSDK=$sdk" >> "$GITHUB_ENV"
+          echo "EM_CONFIG=$sdk/.emscripten" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 --output caddy.tar.gz https://github.com/caddyserver/caddy/releases/download/v2.10.2/caddy_2.10.2_linux_amd64.tar.gz
+          echo "747df7ee74de188485157a383633a1a963fd9233b71fbb4a69ddcbcc589ce4e2cc82dacf5dbbe136cb51d17e14c59daeb5d9bc92487610b0f3b93680b2646546  caddy.tar.gz" | sha512sum --check
+          tar -xzf caddy.tar.gz caddy
+          echo "CADDY=$RUNNER_TEMP/caddy" >> "$GITHUB_ENV"
       - name: Validate source and release transactions
         working-directory: Slopesmith
         run: |
@@ -73,7 +90,7 @@ jobs:
           REVISION: ${{ steps.source.outputs.revision }}
         run: |
           npm run build:snowknife -- --release
-          npm run build
+          npm run build:release
           npm run multiplayer:build
           npm run release:package -- --revision "$REVISION"
       - name: Exercise the packaged runtime
@@ -89,6 +106,14 @@ jobs:
           release.unpack(manifest_path.parent/manifest['archive']['name'], manifest, destination)
           subprocess.run([str(destination/'runtime/bin/node'), 'scripts/smoke-release.mjs', str(destination)],check=True)
           PY
+          npm run release:smoke-web -- temp/packaged-smoke
+      - name: Test the packaged OpenTricky converter and source pins
+        working-directory: Slopesmith
+        run: |
+          # Match the Python wheels in the pinned Pyodide toolchain. These are test-only host wheels.
+          python -m pip install --only-binary=:all: --no-deps --target "$RUNNER_TEMP/converter-test" numpy==2.2.5 pillow==11.3.0
+          PYTHONPATH="$RUNNER_TEMP/converter-test:tools/opentricky/web:temp/packaged-smoke/dist/__opentricky/web/converter.zip" \
+            python -B -m unittest discover -s tools/opentricky
       - name: Exercise preflight as the service account against immutable files
         working-directory: Slopesmith
         run: |

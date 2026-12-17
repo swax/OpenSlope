@@ -45,6 +45,7 @@ const mime: Record<string, string> = {
   zip: 'application/zip',
   whl: 'application/octet-stream',
   pack: 'application/octet-stream',
+  html: 'text/html; charset=utf-8',
   txt: 'text/plain; charset=utf-8',
 };
 
@@ -64,6 +65,7 @@ export function openTrickyPlugin(apiHost: string): Plugin {
           'import.meta.env.LOCAL_OPENTRICKY': enabled,
           'import.meta.env.OPENTRICKY_WEB': !!files.size,
           'import.meta.env.OPENTRICKY_SETUP': clientBuild,
+          'import.meta.env.OPENTRICKY_NOTICES': files.has('licenses.html'),
         },
         ...(files.size && {
           server: {

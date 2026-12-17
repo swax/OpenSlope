@@ -22,7 +22,9 @@ export function sourceLockDigest(): string {
   const pin = /^160000 ([0-9a-f]{40}) 0\tOpenTricky$/.exec(entry.trimEnd());
   if (!pin) throw new Error('Expected the Slopesmith/OpenTricky submodule in the OpenSlope index');
   const lock = readFileSync(new URL('./versions.json', import.meta.url), 'utf8');
-  return createHash('sha256').update(pin[1] + '\n' + lock.replaceAll('\r\n', '\n')).digest('hex');
+  return createHash('sha256')
+    .update(pin[1] + '\n' + lock.replaceAll('\r\n', '\n'))
+    .digest('hex');
 }
 
 /** Only accept a complete build. An interrupted preparation must
@@ -62,6 +64,7 @@ export function webFiles(directory: string): Set<string> {
     } else if (protocol === 1) {
       required.push('opentricky.wasm');
     } else return new Set();
+    if (sourceLock !== undefined) required.push('licenses.html');
     const allowed = new Set(required);
     for (const pkg of ['numpy', 'pillow']) {
       const wheel = files.find(

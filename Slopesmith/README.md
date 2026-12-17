@@ -25,7 +25,8 @@ To enable **Build PS2 ISO** in a local build, install Python and the .NET SDK fr
 `npm run build:snowknife` in `Slopesmith`. This stages Snowknife and the browser .NET runtime in
 `public/snowknife`, which Vite serves in development and copies when building the client.
 
-For optional **Play in OpenTricky** support, follow the [web player build guide](tools/opentricky/README.md#build-the-pinned-browser-player).
+[Packaged releases](docs/060-packaged-deployment.md) include **Play in OpenTricky**.
+For local development, follow the [web player build guide](tools/opentricky/README.md#build-the-pinned-browser-player).
 The player source lives in the public [OpenTricky submodule](https://github.com/swax/OpenTricky).
 
 ## Make your first course
