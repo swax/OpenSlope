@@ -13,6 +13,8 @@ import { addUser } from '../src/server/accounts/users';
 import { createProject } from '../src/server/projects';
 import { defaultMountain } from '../src/core/doc/mountain';
 import { createFogVolume } from '../src/core/particles/volumes';
+import { referenceAssetId } from '../src/core/reference/asset-manifest';
+import { sha256 } from '../src/core/reference/asset-hash';
 import { retailExtractOrigin } from '../src/core/export/origin';
 import { encodePng } from '../src/server/routes/png';
 import type { ProjectBundle } from '../src/core/project/transfer';
@@ -117,6 +119,7 @@ try {
     const course = 'TRICKY_GARI';
     const files = {
       'Import.json': new Blob([JSON.stringify({ Game: 'ssx-tricky', Course: course })], { type: 'application/json' }),
+      'Patches.json': new Blob(['{"Patches":[]}']), // Register the course in the local asset catalogue.
       'Textures/Particles/fog0.png': new Blob([new Uint8Array(png)], { type: 'image/png' }),
     };
     await cacheTransaction(db, 'files', 'readwrite', (store: IDBObjectStore) => {
@@ -124,7 +127,7 @@ try {
         store.put({ key: `${course}/${path.toLowerCase()}`, course, path, blob });
     });
     await cacheTransaction(db, 'courses', 'readwrite', (store: IDBObjectStore) =>
-      store.put({ course, files: 2, version: isoCourseCacheVersion(course) }),
+      store.put({ course, files: Object.keys(files).length, version: isoCourseCacheVersion(course) }),
     );
     db.close();
   }, Array.from(blue));
@@ -197,6 +200,20 @@ try {
     }),
     404,
     'an explicitly local sprite never falls through to server art',
+  );
+  const texture = referenceAssetId('ssx-tricky', 'TRICKY_GARI', 'texture', 'particles/fog0.png', await sha256(white));
+  const extracted = await createProject(
+    { ...defaultMountain(), name: 'EXTRACTED_FOG', particleVolumes: [{ ...createFogVolume([0, 2, 0]), texture }] },
+    undefined,
+    false,
+    admin.id,
+  );
+  assert(
+    (
+      await page.request.put(`${origin}/api/publication?kind=project&id=${extracted.project.id}`, {
+        data: { published: true },
+      })
+    ).ok(),
   );
   const signedInRequests = fogRequests.length;
   await page.context().clearCookies();
@@ -396,7 +413,7 @@ try {
   assert.equal(pinned.version.kind, 'texture');
   assert.equal(pinned.version.key, 'particle-fog0.png');
   assert.equal(pinned.version.map, 'TRICKY_GARI');
-  assert.equal(pinned.version.hash, await (await import('../src/core/reference/asset-hash')).sha256(blue));
+  assert.equal(pinned.version.hash, await sha256(blue));
   assert.deepEqual(
     await fogPixels(pinned.path),
     { missing: false, pixel: [0, 0, 255, 255] },
@@ -406,6 +423,11 @@ try {
     await fogPixels('/play/FOG_RUN'),
     { missing: false, pixel: [0, 0, 255, 255] },
     'public play resolves the native SpriteBank mapping without a server sprite request',
+  );
+  assert.deepEqual(
+    await fogPixels('/play/EXTRACTED_FOG'),
+    { missing: false, pixel: [0, 0, 255, 255] },
+    'public play renders the ISO sprite for a fog volume pinned to the extracted Particles/fog0.png',
   );
   await page.evaluate(async png => {
     const moduleUrl = '/src/app/public/iso-cache.ts';

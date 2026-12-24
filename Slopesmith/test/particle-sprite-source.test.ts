@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { referenceParticleTexturePaths } from '../src/core/effects/particle-textures';
+import { particleTextureAliases, referenceParticleTexturePaths } from '../src/core/effects/particle-textures';
 import {
   readParticleTextureBytes,
   particleTextureReference,
@@ -12,6 +12,8 @@ import {
 import { forgetWorkspaceConfig } from '../src/server/workspace-config';
 import { referenceMapData } from '../src/server/reference-map-paths';
 import { readAssetManifest } from '../src/shared/map-asset-manifest';
+import { compatibleImportedAssets } from '../src/core/reference/asset-compatibility';
+import { referenceAssetId } from '../src/core/reference/asset-manifest';
 import { parseAssetVersion } from '../src/core/reference/asset-version';
 import { sha256 } from '../src/core/reference/asset-hash';
 import {
@@ -44,6 +46,18 @@ assert(
   (await readAssetManifest(referenceMapData(), 'TRICKY_GARI')).assets.some(asset => asset.id === pinned),
   'fog discovery returns the ordinary manifest texture identity',
 );
+// An editor extract and the ISO importer can encode and name the same sprite differently.
+const savedFog = referenceAssetId('ssx-tricky', 'TRICKY_GARI', 'texture', 'particles/fog0.png', 'a'.repeat(64));
+const saved = { particleVolumes: [{ texture: savedFog }] };
+const selection = { textures: ['particles/fog0.png'], props: [], names: [], bodies: [] };
+const selected = () => readAssetManifest(referenceMapData(), 'TRICKY_GARI', undefined, selection);
+const bank = await selected();
+const playback = compatibleImportedAssets(saved, [bank]);
+assert.equal(playback.document.particleVolumes[0].texture, pinned, 'selected imports follow the declared sprite');
+assert.equal(saved.particleVolumes[0].texture, savedFog, 'playback leaves the authored pin alone');
+assert.equal(compatibleImportedAssets(saved, [bank], [savedFog]).replacements.length, 0, 'exact server bytes win');
+const exact = bank.assets.find(asset => asset.key === 'particles/fog0.png')!;
+assert.equal(compatibleImportedAssets([exact.id], [bank]).replacements.length, 0, 'exact local bytes win');
 const native = particleVolumesToNative([createFogVolume([0, 2, 0])]);
 writeFileSync(join(level, 'Effects.json'), JSON.stringify(createEmptyEffectsDocument('TRICKY_GARI')));
 writeFileSync(join(level, 'Instances.json'), JSON.stringify({ Instances: [] }));
@@ -84,6 +98,11 @@ await assert.rejects(
   'a declared file that is absent never becomes another same-named sprite',
 );
 await assert.rejects(particleTextureReference('fog0.png', 'TRICKY_GARI'), /no shared particle texture/);
+assert.equal(
+  compatibleImportedAssets(saved, [await selected()]).replacements.length,
+  0,
+  'a missing declared sprite cannot be replaced by unrelated bytes under the old path',
+);
 unlinkSync(join(level, 'RidingEffects.json'));
 assert.deepEqual(
   new Uint8Array(await readParticleTextureBytes('fog0.png', 'TRICKY_GARI')),
@@ -98,6 +117,11 @@ assert.deepEqual(
   'legacy root-level sprite files remain supported',
 );
 assert.deepEqual(referenceParticleTexturePaths('FOG0.PNG', profile), ['particle-fog0.png']);
+assert.deepEqual(particleTextureAliases({ ...profile, Enabled: false }), {});
+assert.deepEqual(particleTextureAliases({ ...profile, SpriteBank: { fog0: '../outside.png' } }), {});
+assert.deepEqual(particleTextureAliases({ ...profile, SpriteBank: { FOG0: 'Sprites/Mist.PNG' } }), {
+  'particles/fog0.png': 'sprites/mist.png',
+});
 assert.deepEqual(
   referenceParticleTexturePaths('ex06.png', {
     ...profile,

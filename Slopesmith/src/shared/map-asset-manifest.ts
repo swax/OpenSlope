@@ -1,3 +1,4 @@
+import { particleTextureAliases } from '../core/effects/particle-textures';
 import { assetMapKey } from '../core/reference/asset-version';
 import {
   referenceAssetId,
@@ -59,7 +60,17 @@ export async function readAssetManifest(
     if (material.tex) wanted.add(material.tex.toLowerCase());
     for (const frame of material.frames ?? []) wanted.add(frame.toLowerCase());
   }
-  const textureFiles = (await assetBankFiles(io, level)).filter(
+  const bankFiles = await assetBankFiles(io, level);
+  const profile = bankFiles.find(path => path.toLowerCase() === 'ridingeffects.json');
+  let particleTextures: Record<string, string> = {};
+  if (profile && (!selection || [...wanted].some(key => key.startsWith('particles/')))) {
+    // A malformed optional effects profile must not hide the rest of the bank.
+    const riding = await io.readJsonOr<unknown>(joinMapPath(io.root, level, profile), null).catch(() => null);
+    particleTextures = particleTextureAliases(riding);
+  }
+  // Retain the original key for exact matches and include the declared sprite for compatible playback.
+  for (const [key, path] of Object.entries(particleTextures)) if (wanted.has(key)) wanted.add(path);
+  const textureFiles = bankFiles.filter(
     path => /^textures\//i.test(path) && (!selection || wanted.has(path.slice('Textures/'.length).toLowerCase())),
   );
   const entries = await mapLimit(textureFiles, READ_CONCURRENCY, async path => {
@@ -142,5 +153,12 @@ export async function readAssetManifest(
       unavailable.push({ kind: 'prop', key: '*', reason: error instanceof Error ? error.message : String(error) });
     }
   }
-  return { schema: 'openslope-assets/v1', game, map, assets, ...(unavailable.length ? { unavailable } : {}) };
+  return {
+    schema: 'openslope-assets/v1',
+    game,
+    map,
+    assets,
+    ...(Object.keys(particleTextures).length ? { particleTextures } : {}),
+    ...(unavailable.length ? { unavailable } : {}),
+  };
 }

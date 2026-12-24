@@ -18,6 +18,8 @@ export interface AssetManifest {
   game: string;
   map: string;
   assets: ReferenceAsset[];
+  /** Conventional particle texture keys to the same course's declared SpriteBank keys. */
+  particleTextures?: Record<string, string>;
   unavailable?: { kind: ReferenceAssetKind; key: string; reason: string }[];
 }
 /** Crowd playback needs source membership and frame identities, without every asset's dependency closure. */

@@ -44,16 +44,21 @@ export function compatibleImportedAssets<T>(
     if (exact.has(expected.id) || !expected.kind || expected.game === 'slopesmith') return;
     const game = banks.filter(bank => bank.game === expected.game && compatibleImportScope(expected.map, bank.map));
     const own = game.filter(bank => bank.map === expected.map);
-    let candidates = (own.length ? own : game)
-      .flatMap(bank => bank.assets)
-      .filter(asset => {
+    const key = expected.key!.toLowerCase();
+    let candidates = (own.length ? own : game).flatMap(bank => {
+      const sprite =
+        bank.map === expected.map && key.startsWith('particles/') ? bank.particleTextures?.[key] : undefined;
+      return bank.assets.filter(asset => {
         if (asset.kind !== expected.kind || asset.game !== expected.game) return false;
-        if (asset.kind === 'texture') return textureKey(asset.key) === textureKey(expected.key!);
+        if (asset.kind === 'texture') {
+          if (sprite) return asset.key.toLowerCase() === sprite;
+          if (/_[oa]\.png$/.test(key)) return asset.key.toLowerCase() === key;
+          return textureKey(asset.key) === textureKey(key);
+        }
         if (asset.kind === 'body') return asset.map === expected.map && asset.key === expected.key;
         return /^\d+$/.test(asset.key) && !!asset.name && !!labels?.has(asset.name.toLowerCase());
       });
-    if (expected.kind === 'texture' && /_[oa]\.png$/i.test(expected.key!))
-      candidates = candidates.filter(asset => asset.key.toLowerCase() === expected.key!.toLowerCase());
+    });
     if (
       expected.kind === 'prop' &&
       own.some(bank => bank.assets.some(asset => asset.kind === 'prop' && asset.key === expected.key))
