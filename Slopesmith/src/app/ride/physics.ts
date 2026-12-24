@@ -638,6 +638,7 @@ export function createRideModel(o: RideModelOpts) {
   /** The body sphere's end point for this iteration, kept off the per-sample ray scratch above. */
   const barrierBodyTo = new THREE.Vector3();
   const barrierSensorMotion = new THREE.Vector3();
+  const supportPlane = new THREE.Plane();
   const integrationPrevious = new THREE.Vector3();
   const probeTmp = new THREE.Vector3(),
     probeLatTmp = new THREE.Vector3(),
@@ -1255,6 +1256,7 @@ export function createRideModel(o: RideModelOpts) {
     st.sinkBog = s.bog;
     st.lift = s.lift;
     st.groundKey = g.key ?? null;
+    if (st.groundKey) supportPlane.setFromNormalAndCoplanarPoint(g.n, g.point);
     st.airTime = 0;
     st.predictedAirTime = 0;
     st.landEta = Infinity;
@@ -1658,6 +1660,7 @@ export function createRideModel(o: RideModelOpts) {
 
     // Which body the deck is seated on, for the barrier sweep's roof clause later this same tick.
     st.groundKey = onGround ? (p.key ?? null) : null;
+    if (st.groundKey) supportPlane.setFromNormalAndCoplanarPoint(p.n, p.point);
 
     const accel = new THREE.Vector3();
     if (onGround) {
@@ -3003,6 +3006,17 @@ export function createRideModel(o: RideModelOpts) {
             });
         }
         if (!meta.solid || meta.dynamicMass > 0) return false;
+        // A rising ramp can overtake the front board samples. Its end cap lies entirely below the
+        // deck's support plane, so crossing it from inside must not launch the rider backwards.
+        // A wall rising above that plane, even on the same prop, still blocks the board.
+        if (
+          st.grounded &&
+          meta.key === st.groundKey &&
+          supportPlane.distanceToPoint(triangle.a) <= 1e-5 &&
+          supportPlane.distanceToPoint(triangle.b) <= 1e-5 &&
+          supportPlane.distanceToPoint(triangle.c) <= 1e-5
+        )
+          return false;
         // The contact probe owns a rideable near-horizontal face. Which side was crossed cannot turn its top
         // into a roof, but near-vertical faces retain the two-sided flip above.
         if (obstacleIsProbeReadable(meta) && (leaving ? Math.abs(obstacleNormal.y) : obstacleNormal.y) > WALL_NY)

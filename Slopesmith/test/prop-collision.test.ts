@@ -226,6 +226,40 @@ function movingAt(obstacle: RideObstacleSource, hits: RideObstacleHit[], drive?:
   return model;
 }
 
+function rideRamp(wallHeight: number) {
+  // The far face of a rising deck can catch a board sample while its centre still rides the top.
+  const ramp = wall(true, 12);
+  const pose = new THREE.Matrix4();
+  ramp.geometry = new THREE.BoxGeometry(6, 0.3, 5).translate(0, -0.15, 2.5);
+  ramp.matrixWorld = pose;
+  ramp.liveMatrix = () => pose;
+  const obstacles = [ramp];
+  if (wallHeight)
+    obstacles.push({ ...ramp, geometry: new THREE.BoxGeometry(6, wallHeight, 0.1).translate(0, wallHeight / 2, 4.95) });
+  const ride = createRideModel({
+    spawn: new THREE.Vector3(0, 0.1, 0.5),
+    heading: new THREE.Vector3(0, 0, 1),
+    terrain: floorAt(-20),
+    surfaceOf: () => 1,
+    obstacles,
+    oobFloorY: -100,
+    keys,
+    stick,
+    drive: 0,
+    onRespawn: () => {},
+  });
+  ride.start();
+  assert.ok(ride.seatAtSpawn());
+  ride.st.vel.set(0, 0, 24);
+  for (let frame = 0; frame < 22; frame++) {
+    pose.makeRotationX(-frame * 0.016);
+    ride.step(1 / 60);
+  }
+  return ride.st.pos.z;
+}
+assert.ok(rideRamp(0) > 6, 'the lip of a rising ramp lets the rider exit forward');
+assert.ok(rideRamp(2) < 5, 'a wall on the same ramp still blocks the rider');
+
 // An effect kill happens after Play captures its immutable mesh BVH. Retirement must mask those cached faces;
 // hiding only the rendered object leaves an invisible wall/floor in the running ride.
 {

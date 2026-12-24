@@ -44,6 +44,7 @@ import { discContainsCourse } from '../../core/reference/disc-courses';
 import { beginPropLoad } from '../state/asset-loads';
 import { mapLimit } from '../../shared/map-data';
 import { matchImportedAssets } from './imported-assets';
+import { revisionAnimationProps } from './revision-animations';
 
 const yieldFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 async function json<T>(url: string): Promise<T> {
@@ -339,7 +340,13 @@ export async function preparePublicPlayer(
       viewport.setGemModels(new Map(art.gemTiers.map(tier => [tier.tier, { level: art.gemLevel, model: tier.model }])));
     }
     lightPublicMountain(viewport, document);
-    viewport.setPlacedProps(document.props ?? [], null, [], document.effects);
+    const playback = document.referenceRevision && local.hasLevel(document.referenceRevision.level)
+      ? await revisionAnimationProps(document, importedProps, local.source).catch(error => {
+          console.warn('Unable to load reference animation triggers', error);
+          return document;
+        })
+      : document;
+    viewport.setPlacedProps(playback.props ?? [], null, [], playback.effects);
     viewport.setRails(document.rails ?? [], null, null);
     await courseSounds;
     viewport.setGems(document.gems ?? [], null);

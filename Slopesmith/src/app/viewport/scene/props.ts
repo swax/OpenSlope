@@ -17,17 +17,21 @@ import {
   animComboFromNode,
   animObjectFromNode,
   createAnimComboPlayback,
+  createAnimDeltaPlayback,
+  grantAnimDeltaPlayback,
   createAnimObjectPlayback,
   createTriggeredAnimObjectPlayback,
   isAnimComboEffect,
   isTextureFlipPulse,
   retriggerTriggeredAnimObjectPlayback,
   stepAnimComboPlayback,
+  stepAnimDeltaPlayback,
   stepAnimObjectPlayback,
   stepTriggeredAnimObjectPlayback,
   triggerAnimComboPlayback,
   type AnimComboPlayback,
   type AnimComboSample,
+  type AnimDeltaPlayback,
   type AnimObjectEffect,
   type AnimObjectPlayback,
   type MaterialControl,
@@ -96,6 +100,10 @@ interface AnimatedPropTrack {
    *  is the author asking to see one pose, so nothing may advance it out from under them. */
   scrub: number | null;
 }
+function isBudgeted(playback: AnimObjectPlayback): playback is AnimDeltaPlayback {
+  return 'budgetSeconds' in playback;
+}
+
 interface RuntimeProp {
   group: THREE.Group;
   base: THREE.Matrix4;
@@ -1633,6 +1641,10 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
         track.preview = null;
         handled = true;
       }
+      if (track.runtime && isBudgeted(track.runtime.playback)) {
+        track.runtime = null;
+        handled = true;
+      }
       if (track.ambient && isAnimComboEffect(track.ambient.effect)) {
         track.ambient.playback = createAnimComboPlayback(track.ambient.effect, track.clip.clipFrames, index + 1);
         handled = true;
@@ -1650,6 +1662,15 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
   /** Deliver a bound property-node control message to one placed prop. The receiver its graph installed —
    *  not the command number — decides what the message means. */
   function controlRuntimePropProperty(propId: string, command: number, value: number): boolean {
+    if (command === 2) {
+      let granted = false;
+      for (const { runtime } of runtimeProps.get(propId)?.tracks ?? []) {
+        if (!runtime || !isBudgeted(runtime.playback)) continue;
+        grantAnimDeltaPlayback(runtime.playback, value);
+        granted = true;
+      }
+      if (granted) return true;
+    }
     if (command === 3 && triggerPropCombo(propId)) return true;
     const control = controlledProps.get(propId);
     if (!control) return false;
@@ -1670,6 +1691,10 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
       handled = triggerAnimComboPlayback(track.ambient.playback as AnimComboPlayback) || handled;
     }
     return handled;
+  }
+
+  function propHasBudgetedAnimation(propId: string): boolean {
+    return !!runtimeProps.get(propId)?.tracks.some(({ runtime }) => runtime && isBudgeted(runtime.playback));
   }
 
   function propHasTriggerableCombo(propId: string): boolean {
@@ -1742,13 +1767,15 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
       }
   }
 
-  function startRuntimeAnimObject(propId: string, effect: AnimObjectEffect): boolean {
+  function startRuntimeAnimObject(propId: string, effect: AnimObjectEffect, budgeted = false): boolean {
     const target = runtimeProps.get(propId);
     if (!target?.tracks.length) return false;
     for (const [index, track] of target.tracks.entries())
       track.runtime = {
         effect,
-        playback: createAnimObjectPlayback(effect, track.clip.clipFrames, index + 1),
+        playback: budgeted
+          ? createAnimDeltaPlayback(effect, track.clip.clipFrames, index + 1)
+          : createAnimObjectPlayback(effect, track.clip.clipFrames, index + 1),
       };
     return true;
   }
@@ -1785,8 +1812,12 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
               track.runtime?.playback.frame ??
               (worldEffectsEnabled && track.ambient ? track.ambient.playback.frame : null);
           }
-        } else if (track.runtime) frame = stepAnimObjectPlayback(track.runtime.playback, track.runtime.effect, dt);
-        else if (track.ambient && isAnimComboEffect(track.ambient.effect)) {
+        } else if (track.runtime) {
+          const { playback, effect } = track.runtime;
+          frame = isBudgeted(playback)
+            ? stepAnimDeltaPlayback(playback, effect, dt)
+            : stepAnimObjectPlayback(playback, effect, dt);
+        } else if (track.ambient && isAnimComboEffect(track.ambient.effect)) {
           // A triggered combo runs whether or not the ambient Effects toggle is on: it is a one-shot the graph
           // asked for, not free-running motion. Its IDLE half still answers to the toggle.
           const playback = track.ambient.playback as AnimComboPlayback;
@@ -2141,6 +2172,7 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
     resetRuntimePropEffects,
     propHasPulseProperty,
     propHasTriggerableCombo,
+    propHasBudgetedAnimation,
     setPropEffectsStopped,
     previewAnimObject,
     previewMaterialEffect,

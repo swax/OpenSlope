@@ -1424,9 +1424,13 @@ export class Viewport {
           ? this.refDecor.instanceHasTriggerableCombo(object.index)
           : this.props.propHasTriggerableCombo(object.id),
       hasBudgetedAnimation: object =>
-        object.kind === 'reference' && this.refDecor.instanceHasBudgetedAnimation(object.index),
+        object.kind === 'reference'
+          ? this.refDecor.instanceHasBudgetedAnimation(object.index)
+          : this.props.propHasBudgetedAnimation(object.id),
       startAnimDelta: (object, effect) =>
-        object.kind === 'reference' && this.refDecor.startAnimDelta(object.index, effect),
+        object.kind === 'reference'
+          ? this.refDecor.startAnimDelta(object.index, effect)
+          : this.props.startRuntimeAnimObject(object.id, effect, true),
       previewAnimObject: (object, effect, autoReturnDelay) =>
         object.kind === 'reference'
           ? this.refDecor.previewAnimObject(object.index, effect, autoReturnDelay)

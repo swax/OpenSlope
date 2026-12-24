@@ -13,6 +13,53 @@ PROPS = struct.Struct("<ffHHihhhh")
 CHANNELS = ("persistent", "collision", "slot3", "slot4", "trigger", "slot6", "slot7")
 
 
+def inherit_gated_clips(logic, revision, ext, targets, hidden):
+    """A reskin retires the stock instance. Keep its animation player and
+    send the disc's frame grants to the matching replacement instead."""
+    clips = ext.get("propClips", {})
+    attached = {a["target"]["id"] for a in ext.get("attachments", [])}
+    wiring, replacements, surfaces = {}, {}, {}
+
+    def grant(node):
+        return node.startswith(struct.pack("<3i", 3, 16, 2))
+
+    for edit in revision.get("instances", []):
+        old, pid = edit["index"], edit.get("replacementId")
+        if old not in hidden or edit.get("effectRemoved") or pid in attached or pid not in clips:
+            continue
+        dest = targets.get(pid, [])
+        if len(dest) != 1 or len(ext["bakedGroups"][pid]) != 1:
+            continue
+        original = PROPS.unpack(logic.props[logic.states[old]])
+        slot = original[7]
+        if not 0 <= slot < len(logic.slots):
+            continue
+        persistent, *others = struct.unpack("<7i", logic.slots[slot])
+        if not 0 <= persistent < len(logic.effects) or any(i >= 0 for i in others):
+            continue
+        nodes = logic.effects[persistent]
+        if not nodes or not nodes[0].startswith(struct.pack("<3i", 0, 44, 257)) or not all(map(grant, nodes[1:])):
+            continue
+        replacements[old] = dest[0]
+        wiring[dest[0]] = (slot, False)
+        if original[4] >= 0 and pid not in ext.get("propSurfaces", {}):
+            surfaces[dest[0]] = (original[5], original[4])
+
+    if replacements:
+        # Only scan native groups, before encoding any editor graphs.
+        for group in logic.effects + [nodes for _, nodes in logic.functions]:
+            for i, node in enumerate(group):
+                if len(node) != 16:
+                    continue
+                kind, _, target, graph = struct.unpack("<4i", node)
+                if kind != 7 or target not in replacements or not 0 <= graph < len(logic.effects):
+                    continue
+                called = logic.effects[graph]
+                if called and all(map(grant, called)):
+                    group[i] = struct.pack("<4i", 7, 16, replacements[target], graph)
+    return wiring, surfaces
+
+
 def effects(doc, logic, revision, names, additions, hidden, spline_count):
     """Resolve editor references before encoding. Graphs/functions can refer
     to one another, so allocate their ordinals before visiting nodes."""
@@ -79,7 +126,7 @@ def effects(doc, logic, revision, names, additions, hidden, spline_count):
                 raise ValueError(f"Unsupported references in {group['id']}: {', '.join(refs)}")
             yield nc_effects.encode(data)
 
-    wiring = {}
+    wiring, surfaces = inherit_gated_clips(logic, revision, ext, targets, hidden)
     for a in ext.get("attachments", []):
         if a.get("enabled") is False:
             continue
@@ -96,7 +143,7 @@ def effects(doc, logic, revision, names, additions, hidden, spline_count):
             logic.slots.append(struct.pack("<7i", *ids))
         for i in dest:
             wiring.setdefault(i, linked[key])
-    return wiring
+    return wiring, surfaces
 
 
 def compact_references(logic):
@@ -128,7 +175,7 @@ def build(root, retail, revision, names, hidden, instances, splines, shapes):
     if len(logic.states) != len(names):
         raise ValueError("Disc instance and collision tables disagree")
     doc = read(root, "Effects", {})
-    wiring = effects(doc, logic, revision, names, instances, hidden, len(splines))
+    wiring, surfaces = effects(doc, logic, revision, names, instances, hidden, len(splines))
     # A stock template can retain references to splines removed by the editor.
     def keep(e):
         mt, = struct.unpack_from("<i", e)
@@ -174,10 +221,13 @@ def build(root, retail, revision, names, hidden, instances, splines, shapes):
             else:
                 mode = 2
         slot, scroll = wiring.get(i, (-1, False))
+        surface = inst.get("SurfaceType", 0)
+        if surface == -1 and i in surfaces and surfaces[i][0] == mode:
+            surface = surfaces[i][1]
         flags = nc_ssfgen._flags(inst.get("Visable"), inst.get("Unknown241"), scroll or inst.get("UVScroll"),
                                   inst.get("PlayerBounce"), inst.get("PlayerCollision"))
         logic.states.append(intern([inst.get("U0", 0), inst.get("PlayerBounceAmmount", 0),
-                                    inst.get("U2", 0) & 65535, flags, inst.get("SurfaceType", 0),
+                                    inst.get("U2", 0) & 65535, flags, surface,
                                     mode, idx, slot, inst.get("U8", 0)]))
 
     logic.splines = [struct.pack("<hhI", s.get("U0") or 1, s.get("U1") or 1,
