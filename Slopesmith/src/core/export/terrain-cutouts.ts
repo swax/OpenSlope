@@ -7,8 +7,13 @@ import { toRaw } from './level';
 /** Imported games can draw masked geometry in the terrain pass. Xbox terrain
  * is opaque, so draw these patches as cutout meshes at their native UVs.
  * Keep a solid proxy for the underlying surface, even for invisible bridges.
- * Local groups give the game usable bounds for culling and collision. */
-export function bakeTerrainCutouts(pages: ReadonlyMap<string, RawPatch[]>, combiner: MaterialCombiner) {
+ * Local groups give the game usable bounds for culling and collision.
+ * Patches in `distant` are out of reach of the race and can use a flat hull. */
+export function bakeTerrainCutouts(
+  pages: ReadonlyMap<string, RawPatch[]>,
+  combiner: MaterialCombiner,
+  distant?: ReadonlySet<RawPatch>,
+) {
   const groups: (BakedPropGroup & { ambient?: number[] })[] = [];
   for (const [tile, patches] of pages) {
     const slot = combiner.resolveTileSlot(tile, [], false, 'cutout');
@@ -33,7 +38,8 @@ export function bakeTerrainCutouts(pages: ReadonlyMap<string, RawPatch[]>, combi
       // needs its outer quad for a contact hull, keeping the Xbox collision
       // table within budget for courses containing entire cities.
       // Masked trail surfaces and hidden bridges keep the curved collision.
-      const hull = batch.every(isSceneryPatch) ? buildReferenceMesh(batch, undefined, 1) : mesh;
+      const flat = batch.every(p => isSceneryPatch(p) || distant?.has(p));
+      const hull = flat ? buildReferenceMesh(batch, undefined, 1) : mesh;
       const positionsRaw: number[] = hull === mesh ? raw : [];
       if (hull !== mesh)
         for (let j = 0; j < hull.positions.length; j += 3)

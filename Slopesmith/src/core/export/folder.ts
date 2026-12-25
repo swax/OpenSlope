@@ -96,6 +96,8 @@ export interface ExportFolderOptions {
   sourcePropLights?: Record<string, { rgb: number[]; vertex?: string }>;
   /** Imported cutouts and solid scenery rendered by the native prop pass during direct play. */
   sourceCutouts?: ReadonlyMap<string, import('../reference/terrain').RawPatch[]>;
+  /** Cutouts moved only to save terrain memory. They keep a flat contact hull. */
+  sourceScenery?: ReadonlySet<import('../reference/terrain').RawPatch>;
   /** Add seeded lateral variation to the six gate-anchored race routes (default false). */
   aiPaths?: boolean;
   /** Follow the bank under each generated gate on an imported downhill course. */
@@ -999,7 +1001,7 @@ export async function buildExportFolder(
     }
   }
   if (opts?.sourceCutouts) {
-    for (const group of bakeTerrainCutouts(opts.sourceCutouts, combiner)) {
+    for (const group of bakeTerrainCutouts(opts.sourceCutouts, combiner, opts.sourceScenery)) {
       propGroups.push(group);
       if (group.ambient) {
         bakedGroups[group.name] = [group.name];

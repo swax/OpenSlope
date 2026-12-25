@@ -406,6 +406,49 @@ for (const route of [undefined, sprint.points]) {
   assert.equal(cliffs.length + race.patches.length, mixed.length);
   assert(cliffs.every(p => p.Points === distant.Points && p.LightColorPoints === distant.LightColorPoints));
 }
+// Beast from the East has too few cliffs, so the snow farthest from the race
+// moves as well.
+const flatSnow = (x: number) => ({
+  ...paintedWall,
+  Points: patch.Points.map(([a, b, c]) => [a + x, b, c]),
+});
+const open = [patch, paintedWall, ...Array.from({ length: 8200 }, (_, i) => flatSnow(-(i % 41) * 1000))];
+assert.equal(downhillPatchCount(open), open.length, 'without a route, no snow is known to be distant');
+const openSled = {
+  ...berg,
+  id: 'SLEDSTORM_TRACK04',
+  source: {
+    ...berg.source,
+    async readJsonOr<T>(path: string, fallback: T) {
+      if (path.endsWith('/Patches.json')) return { Patches: open } as T;
+      return local.readJsonOr(path, fallback);
+    },
+  },
+};
+const beast = await discRaceDocument(openSled, signal);
+const away = [...beast.cutouts!.values()].flat();
+assert.equal(away.length + beast.patches.length, open.length, 'every patch is still drawn');
+assert(beast.patches.length <= 30 * 256 && beast.patches.length > 7000, 'move only as much snow as necessary');
+const offset = (p: { Points: number[][] }) => Math.abs(p.Points[0][0] - patch.Points[0][0]);
+const snowAway = away.filter(p => !isSceneryPatch(p));
+assert(snowAway.length > 0 && snowAway.every(p => beast.scenery!.has(p)));
+const farthestKept = Math.max(...beast.patches.map(offset));
+assert(
+  snowAway.every(p => offset(p) >= farthestKept),
+  'nothing nearer to the race moves before the farthest snow',
+);
+// The raw X axis is mirrored, so the farthest snow is 400 m along editor X.
+const last = open.at(-1)!;
+const farMarker: V3 = [-last.Points[5][0] / 100, last.Points[5][2] / 100, -last.Points[5][1] / 100];
+assert(!beast.patches.some(p => p.Points === last.Points));
+const practiceRun = await discRaceDocument(openSled, signal, farMarker);
+assert(
+  practiceRun.patches.some(p => p.Points === last.Points),
+  'keep the terrain under a practice marker',
+);
+const [flatHull] = bakeTerrainCutouts(new Map([['local:TEST/a.png', [snowAway[0]]]]), combo, beast.scenery);
+assert.equal(flatHull.collision?.indices.length, 6);
+assert.equal(flatHull.subs[0].indices.length, 24, 'the visible snow keeps its curve');
 const trim = { ...paintedWall, TexturePath: 'stone_snow.png' };
 const combined = [patch, paintedWall, trim, ...mixed.slice(2)];
 assert.equal(downhillPatchCount(combined), 3, 'use spare slots for a bank across a material seam');

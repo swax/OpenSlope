@@ -6,8 +6,9 @@ import { editorFromRaw, type RawPatch } from '../../core/reference/terrain';
 import { isSceneryPatch, sceneryBatches, trailConnector } from '../../core/export/terrain-scenery';
 
 /** Prefer to keep all of the snow in the terrain pass. Its curved edges
- * share both visual samples and collision with the surrounding trail. */
-export function downhillScenery(visible: RawPatch[]): RawPatch[] {
+ * share both visual samples and collision with the surrounding trail.
+ * With known routes, distant snow can move too if the walls aren't enough. */
+export function downhillScenery(visible: RawPatch[], routes?: V3[][]): RawPatch[] {
   if (visible.length <= SECTION_PATCHES) return [];
   // One terrain patch costs 720 + 320 bytes in the Xbox geometry bank.
   // A grouped mesh still needs a model, compact draw and placement (about
@@ -18,7 +19,21 @@ export function downhillScenery(visible: RawPatch[]): RawPatch[] {
     return SECTION_PATCHES - terrain - Math.ceil(sceneryBatches(scenery).length * 0.75);
   }
   const scenery = visible.filter(isSceneryPatch);
-  if (free(scenery) < 0) return [];
+  if (free(scenery) < 0) {
+    if (!routes) return [];
+    // Every patch moved into a batch frees more than it costs, so search
+    // for the shortest run of the farthest patches that fits.
+    const ranked = [...scenery, ...farthestFirst(visible.filter(batchable(scenery)), routes)];
+    let low = scenery.length,
+      high = ranked.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (free(ranked.slice(0, middle)) < 0) low = middle + 1;
+      else high = middle;
+    }
+    const moved = ranked.slice(0, low);
+    return free(moved) < 0 ? [] : moved;
+  }
   const solids = scenery.filter(p => p.SurfaceType === 9);
   if (free(solids) >= 0) return solids;
 
@@ -53,6 +68,35 @@ export function downhillScenery(visible: RawPatch[]): RawPatch[] {
   const keep = new Set(banks.slice(0, room).map(b => b.p));
   const separate = walls.filter(p => !keep.has(p));
   return free(separate) >= 0 ? separate : walls;
+}
+
+/** The scenery pass needs a texture and the source's vertex lighting. */
+function batchable(moved: RawPatch[]) {
+  const skip = new Set(moved);
+  return (p: RawPatch) => !skip.has(p) && !!p.TexturePath && p.LightColorPoints?.length === 16;
+}
+
+/** Order patches by horizontal distance from their bounds to the nearest route. */
+function farthestFirst(patches: RawPatch[], routes: V3[][]) {
+  const spans = routes.flatMap(line => line.slice(1).map((b, i) => [line[i], b]));
+  const rows = patches.map(patch => {
+    const points = patch.Points.map(editorFromRaw);
+    const x = points.map(p => p[0]),
+      z = points.map(p => p[2]);
+    const cx = (Math.min(...x) + Math.max(...x)) / 2,
+      cz = (Math.min(...z) + Math.max(...z)) / 2;
+    const radius = Math.max(...points.map(p => Math.hypot(p[0] - cx, p[2] - cz)));
+    let distance = Infinity;
+    for (const [a, b] of spans) {
+      const dx = b[0] - a[0],
+        dz = b[2] - a[2];
+      const along = ((cx - a[0]) * dx + (cz - a[2]) * dz) / (dx * dx + dz * dz || 1);
+      const t = Math.max(0, Math.min(1, along));
+      distance = Math.min(distance, Math.hypot(cx - a[0] - t * dx, cz - a[2] - t * dz));
+    }
+    return { patch, distance: distance - radius };
+  });
+  return rows.sort((a, b) => b.distance - a.distance).map(row => row.patch);
 }
 
 export function downhillPatchCount(visible: RawPatch[]) {

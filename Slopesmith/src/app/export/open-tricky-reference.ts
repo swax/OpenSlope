@@ -86,6 +86,7 @@ export async function discRaceDocument(
   if (!slot) terrain.patches = terrain.patches.filter(patch => patch.Visable !== false);
   const level = mapSourceId('local', id);
   let cutouts: Map<string, RawPatch[]> | undefined;
+  let scenery: Set<RawPatch> | undefined;
   if (id.startsWith('MADTRIX_')) {
     const split = await splitDiscCutouts(
       terrain.patches,
@@ -99,11 +100,16 @@ export async function discRaceDocument(
     terrain.patches = split.terrain;
     cutouts = split.pages;
   } else if (id.startsWith('SLEDSTORM_')) {
-    // Sled Storm stores steep cliffs as lit snow patches. Batch those
-    // walls as solid scenery so the entire circuit fits at the start gate.
-    const split = splitScenery(terrain.patches, level);
+    // Sled Storm stores steep cliffs as lit snow patches. Batch those walls,
+    // then the snow farthest from the race, as solid scenery so the entire
+    // circuit fits. The game stalls on the loading screen when it doesn't.
+    // A practice marker needs real terrain under its grid, even off the line.
+    const routes = [terrain.course.points];
+    if (typeof selection !== 'number') routes.push([selection, selection]);
+    const split = splitScenery(terrain.patches, level, undefined, routes);
     terrain.patches = split.terrain;
     cutouts = split.pages;
+    scenery = split.scenery;
   }
   const doc = reviseReference(level, terrain, true, slot);
   doc.title = name;
@@ -134,6 +140,7 @@ export async function discRaceDocument(
   return {
     doc,
     cutouts,
+    scenery,
     patches: terrain.patches,
     propLights,
     fitLight: !slot && !terrain.light,
@@ -162,8 +169,8 @@ export async function splitDiscCutouts(
   return splitScenery(patches, level, masked);
 }
 
-function splitScenery(patches: RawPatch[], level: string, masked = new Set<string>()) {
-  const scenery = new Set(downhillScenery(patches));
+function splitScenery(patches: RawPatch[], level: string, masked = new Set<string>(), routes?: V3[][]) {
+  const scenery = new Set(downhillScenery(patches, routes));
   const pages = new Map<string, RawPatch[]>();
   const terrain = patches.filter(p => {
     if (!p.TexturePath || (!masked.has(p.TexturePath) && !scenery.has(p))) return true;
@@ -173,7 +180,7 @@ function splitScenery(patches: RawPatch[], level: string, masked = new Set<strin
     pages.set(tile, rows);
     return false;
   });
-  return { terrain, pages };
+  return { terrain, pages, scenery };
 }
 
 // Some imported racing lines start at the very back edge of the snow. Leave
