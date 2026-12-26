@@ -9,7 +9,7 @@ import { readReferenceRevisionTerrain } from '../../shared/map-levels';
 import { mapLimit, READ_CONCURRENCY, type MapDataSource } from '../../shared/map-data';
 import { DEFAULT_KNOT_PROFILE, GATE_COUNT, GATE_SPACING, startFrame } from '../../core/doc/course';
 import { DEFAULT_SUN, type QuadMeshDoc, type SunLight, type V3 } from '../../core/doc/types';
-import { downhillScenery, downhillRoute, downhillSection } from './open-tricky-route';
+import { downhillScenery, downhillRoute, downhillSection, openLap } from './open-tricky-route';
 import { add, len, mul, sub } from '../../core/math/vec';
 import { surfaceSamplesAt } from '../../core/mesh/surface-height';
 import {
@@ -37,6 +37,8 @@ export interface DiscReference {
   downhill?: { start: V3[]; patchCount: number };
   /** A motorized circuit can have a better descent than its original start. */
   circuit?: V3[];
+  /** Spans of the circuit that cross a hole in the snow. */
+  gaps?: boolean[];
 }
 
 /** Build only after Start race. The preview stays a reference for the entire session.
@@ -53,6 +55,8 @@ export async function discRaceDocument(
   if (sprint) {
     terrain.course = { points: sprint };
     terrain.laps = 1;
+  } else if (terrain.course && id.startsWith('SLEDSTORM_')) {
+    terrain.course.points = openLap(terrain.course.points);
   }
   const generated = !terrain.course && downhill;
   if (generated) {

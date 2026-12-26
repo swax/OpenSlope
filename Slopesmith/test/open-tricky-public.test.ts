@@ -165,7 +165,7 @@ try {
   const route = document.querySelector<HTMLSelectElement>('.sp-ot-field > select')!;
   assert.deepEqual(
     Array.from(route.options, option => option.text),
-    ['Downhill sprint (reverse)', 'Original circuit'],
+    ['Downhill sprint (150 m, reverse)', 'Full lap (150 m)'],
   );
   window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', cancelable: true }));
   assert.equal(urls.length, 0, 'opening and cancelling does not fetch course data');

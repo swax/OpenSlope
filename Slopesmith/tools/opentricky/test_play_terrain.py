@@ -5,7 +5,16 @@ import unittest
 
 import numpy as np
 from types import SimpleNamespace
-from web.play_terrain import memoize, native_terrain, same_terrain
+from web.play_terrain import memoize, native_terrain, same_terrain, set_fall_limit
+
+
+class FallLimitTests(unittest.TestCase):
+    def test_only_the_lowest_height_changes(self):
+        # .ltg header: four version bytes, then the low and high corners.
+        grid = bytes(4)+np.array([-7, -8, -234000, 9, 10, 11], "<f4").tobytes()+b"cells"
+        limited = set_fall_limit(grid, -4600)
+        np.testing.assert_array_equal(np.frombuffer(limited, "<f4", 6, 4), [-7, -8, -4600, 9, 10, 11])
+        self.assertEqual((limited[:12], limited[16:]), (grid[:12], grid[16:]))
 
 
 class TerrainCacheTests(unittest.TestCase):

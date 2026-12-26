@@ -19,6 +19,7 @@ from play_lighting import reference_records, copy_lighting, baked_colours
 import xbdwriter as xb
 
 import atlas
+import play_terrain
 from geometry import group_models, geometry, read
 from xbox import assemble, sections, u32
 
@@ -280,6 +281,9 @@ def build(root, work, x, ltg, names, revision, hidden, edits, instances, splines
                              [bounds(seg, 128*k+92) for k in range(counts["seg"])],
                              [(u32(r, 0), *bounds(r, 52), np.frombuffer(r, "<f4", 3, 40)) for _, r in lights],
                              [bounds(data["pinst"], 112*k+68) for k in range(x.n["pinst"])])
+    if not revision:
+        lows = [bounds(r, 336)[0][2] for r in records] + [b[0][2] for b in instance_bounds[len(original):]]
+        grid = play_terrain.set_fall_limit(grid, min(lows))
     report(f"Converting {len(records)} terrain patches")
     terrain = sorted({lookup(p["TexturePath"]) for p in patches})
     pallet = nc_course.direction_palette()

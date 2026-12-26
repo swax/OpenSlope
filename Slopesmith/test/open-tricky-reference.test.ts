@@ -9,8 +9,12 @@ import {
   downhillRoute,
   downhillSection,
   downhillSections,
+  openLap,
+  routeLength,
+  snowGaps,
 } from '../src/app/export/open-tricky-route';
 import { isSceneryPatch } from '../src/core/export/terrain-scenery';
+import type { RawPatch } from '../src/core/reference/terrain';
 import { readLevelPatches } from '../src/shared/map-levels';
 import type { PropsPayload } from '../src/core/reference/props';
 import {
@@ -23,7 +27,7 @@ import {
 } from '../src/app/export/open-tricky-reference';
 import { bakeTerrainCutouts } from '../src/core/export/terrain-cutouts';
 import { buildMaterialCombiner } from '../src/core/export/materials';
-import { buildLevelFiles } from '../src/core/export/level';
+import { buildLevelFiles, toRaw } from '../src/core/export/level';
 import { decodeLightmapTexel } from '../src/core/lighting/bake';
 import { decodeReferenceLightmap } from '../src/core/reference/lightmap';
 import { pathSource } from './ai-path-data.fixture';
@@ -259,6 +263,45 @@ assert.equal(
   ]),
   undefined,
 );
+// Speed from a descent carries riders over a short rise and along the flat.
+// A climb long enough to stop them, or a gap in the track, ends the sprint.
+const descent: V3[] = Array.from({ length: 7 }, (_, i) => [0, 100 - 10 * i, 50 * i]);
+const rise: V3[] = [
+  [0, 48, 350],
+  [0, 40, 400],
+  [0, 40, 450],
+];
+const carried = circuitDescent([...descent, ...rise])!;
+assert.deepEqual(carried.points, [...descent, ...rise]);
+assert.equal(carried.reverse, false);
+assert.deepEqual(circuitDescent([...descent, ...rise, [0, 80, 500]])!.points, carried.points);
+assert.deepEqual(circuitDescent([...descent, [0, 30, 500], [0, 20, 550]])!.points, descent);
+// Snow under the line ends in a hole between the third and fourth points.
+// A 4 m seam and a patch far below the line do not count.
+const strip = (from: number, to: number, drop = 0): RawPatch =>
+  ({
+    SurfaceType: 1,
+    Points: Array.from({ length: 16 }, (_, i) => {
+      const z = from + ((to - from) * (i % 4)) / 3;
+      return toRaw([(i >> 2) * 10 - 15, 100 - z / 5 - drop, z]);
+    }),
+  }) as RawPatch;
+const holed = [strip(-5, 60), strip(64, 110), strip(130, 305), strip(105, 135, 40)];
+const holes = snowGaps(descent, holed);
+assert.deepEqual(holes, [false, false, false, true, false, false, false]);
+assert.deepEqual(circuitDescent(descent, holes)!.points, descent.slice(3));
+assert.deepEqual(circuitDescent([...descent].reverse(), [...holes.slice(1), false].reverse()), {
+  points: descent.slice(3),
+  reverse: true,
+});
+assert.equal(routeLength(descent), '300 m');
+assert.equal(
+  routeLength([
+    [0, 0, 0],
+    [0, 500, 3219],
+  ]),
+  '3.2 km',
+);
 const sprintDoc = await discRaceDocument({ ...tour, id: 'SLEDSTORM_TRACK01', circuit: loop }, signal, 0, sprint.points);
 assert.equal(sprintDoc.doc.laps, 1);
 assert.deepEqual(
@@ -266,6 +309,74 @@ assert.deepEqual(
   sprint.points,
 );
 assert.equal(loop[0][1], 10);
+
+// The game compares an off-line rider with the whole race line and accepts the
+// nearest point, however far along it is. A lap ends beside its own start, so
+// neither the grid nor the snow behind it can be nearest to the finish.
+const lap: V3[] = [
+  [0, 0, 0],
+  [0, 5, 150],
+  [0, 0, 300],
+  [150, -5, 300],
+  [300, -10, 300],
+  [300, -10, 0],
+  [300, -10, -200],
+  [150, -5, -200],
+  [0, -2, -200],
+  [0, -1, -40],
+];
+const metresLeft = (level: { text: Record<string, string> }, x: number, z: number) => {
+  const [race] = JSON.parse(level.text['AIP.json']).RaceLines;
+  const [qx, qy] = toRaw([x, 0, z]);
+  let [px, py] = race.PathPos;
+  let arc = 0,
+    station = 0,
+    best = Infinity;
+  for (const [dx, dy] of race.PathPoints) {
+    const length = Math.hypot(dx, dy);
+    const along = length && ((qx - px) * dx + (qy - py) * dy) / length ** 2;
+    const t = Math.max(0, Math.min(1, along));
+    const distance = Math.hypot(qx - px - t * dx, qy - py - t * dy);
+    if (distance < best) [best, station] = [distance, arc + t * length];
+    [px, py, arc] = [px + dx, py + dy, arc + length];
+  }
+  return (race.DistanceToFinish - station) / 100;
+};
+const lapDoc = await discRaceDocument(
+  {
+    ...tour,
+    id: 'SLEDSTORM_TRACK01',
+    source: {
+      ...local,
+      async readJsonOr<T>(path: string, fallback: T) {
+        const raw = lap.map(toRaw);
+        const steps = raw.slice(1).map((q, i) => q.map((v, k) => v - raw[i][k]));
+        if (path.endsWith('/AIP.json'))
+          return { AIPaths: [{ PathPos: raw[0], PathPoints: steps, Respawnable: true }] } as T;
+        return local.readJsonOr(path, fallback);
+      },
+    },
+  },
+  signal,
+);
+const lapEnd = lapDoc.doc.course.knots.at(-1)!.pos;
+assert(Math.hypot(lapEnd[0], lapEnd[2]) >= 100, 'the finish is clear of the starting grid');
+assert(Math.hypot(lapEnd[0], lapEnd[2]) < 110, 'the lap keeps the rest of its closing stretch');
+const lapLevel = buildLevelFiles(lapDoc.doc, [], { lighting: false });
+const lapLength = metresLeft(lapLevel, 0, 0);
+assert(lapLength > 1200, 'the race still covers the whole lap');
+for (const x of [-6, -3, 0, 3, 6])
+  for (const z of [2, 0, -10, -20, -30])
+    assert(metresLeft(lapLevel, x, z) > lapLength - 5, `a rider at ${x}, ${z} is still at the start of the lap`);
+assert.equal(openLap(loop), loop, 'a route that ends elsewhere is unchanged');
+// An authored loop keeps the finish where it was placed. Its line stops short of the grid.
+const authored = {
+  ...lapDoc.doc,
+  course: { ...lapDoc.doc.course, knots: lap.map(pos => ({ ...lapDoc.doc.course.knots[0], pos })) },
+};
+const authoredLevel = buildLevelFiles(authored, [], { lighting: false });
+assert(Math.abs(metresLeft(authoredLevel, 0, -40)) < 1, 'the finish stays at the end of the drawn line');
+for (const x of [-4, 0, 4]) assert(metresLeft(authoredLevel, x, 0) > 1200, 'no rider starts beyond the finish');
 
 // Sled Storm stores one time window per frame, with matrix-only placement.
 const frames = [0, 1].map(i => ({

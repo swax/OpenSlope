@@ -279,7 +279,9 @@ function raceLineProjection(raw: V3[], point: V3): { station: number; distanceSq
  * summed **horizontal** raw arc length (the engine chains path distance in the ground plane;
  * [Trailmap: 250-paths-aip-sop]), so DTF reaches zero exactly at the course tail; the line then
  * overshoots ~40 m along the end tangent, horizontally, like every retail line (25-61 m) so the zero
- * crossing is interpolated inside a segment rather than pinned to the last vertex. The type-9 event at
+ * crossing is interpolated inside a segment rather than pinned to the last vertex. A lap that returns to
+ * its own start overshoots less: the engine can snap an off-line rider to the nearest point anywhere on the
+ * line, so a tail lying across the grid finishes riders before they leave it. The type-9 event at
  * `EventStart` == `DistanceToFinish` is the finish-line marker every retail level's min-DTF line carries.
  */
 function raceLineJson(
@@ -308,7 +310,9 @@ function raceLineJson(
   }
   const tail = deltas[deltas.length - 1];
   const h = Math.hypot(tail[0], tail[1]) || 1;
-  const overshoot = [(tail[0] / h) * 4000, (tail[1] / h) * 4000, 0]; // 40 m past the finish, raw cm
+  const toHead = Math.hypot(p[0] - rawCenters[0][0], p[1] - rawCenters[0][1]);
+  const reach = toHead * 4 < arc ? Math.max(500, Math.min(4000, toHead / 4)) : 4000; // up to 40 m, raw cm
+  const overshoot = [(tail[0] / h) * reach, (tail[1] / h) * reach, 0];
   // A checkpoint is a path station, not a prop trigger. Both datasets carry the type-11 marker so race
   // progress sees the same course divisions; only SOP carries the seconds payload, exactly as retail does.
   // A regenerated course has one race line. Take the nearest route alternative for each logical checkpoint.

@@ -5,7 +5,7 @@ import { discPlatform } from '../disc-platform';
 import { accessDisc, pickXboxDisc, savedXboxDisc, type DiscHandle } from './open-tricky-disc';
 import { displaySettings } from './open-tricky-display';
 import { practiceStart } from './open-tricky-start';
-import { circuitDescent, downhillSections } from './open-tricky-route';
+import { circuitDescent, downhillSections, openLap, routeLength } from './open-tricky-route';
 import { readNativeSky } from '../../shared/map-sky';
 import { discSkyFiles } from './open-tricky-sky';
 import {
@@ -107,7 +107,8 @@ export function playInOpenTricky(
   }
   setup.append(info);
   const downhill = 'downhill' in source && source.downhill;
-  const sprint = 'circuit' in source && source.circuit ? circuitDescent(source.circuit) : undefined;
+  const circuit = 'circuit' in source ? source.circuit : undefined;
+  const sprint = circuit && circuitDescent(circuit, 'gaps' in source ? source.gaps : undefined);
   const sections = downhill ? downhillSections(downhill.patchCount) : 1;
   if (!doc)
     setup.append(
@@ -115,7 +116,7 @@ export function playInOpenTricky(
         'p',
         'sp-ot-info',
         sprint
-          ? 'This circuit has steep climbs. The sprint follows a downhill stretch of the track. A custom start uses the original route.'
+          ? 'This circuit was built for snowmobiles. The sprint is a short race on the part that suits a snowboard. Steep climbs and long jumps make the full lap much harder. A custom start uses the full lap.'
           : sections > 1
             ? 'This map is too large for one race. Choose a section of the temporary downhill route. A custom start selects its section automatically.'
             : downhill
@@ -211,8 +212,8 @@ export function playInOpenTricky(
     const field = element('label', 'sp-ot-field', sprint ? 'Course route' : 'Downhill section');
     if (sprint) {
       section.append(
-        element('option', '', sprint.reverse ? 'Downhill sprint (reverse)' : 'Downhill sprint'),
-        element('option', '', 'Original circuit'),
+        element('option', '', `Downhill sprint (${routeLength(sprint.points)}${sprint.reverse ? ', reverse' : ''})`),
+        element('option', '', `Full lap (${routeLength(openLap(circuit))})`),
       );
     } else {
       for (let i = 0; i < sections; i++) {

@@ -1,7 +1,18 @@
 """Re-use only terrain direction indices when another part of a course changes."""
 import hashlib
+import struct
 
 import numpy as np
+
+
+def set_fall_limit(grid, lowest):
+    """The game puts riders back on the course 100 m below the grid's lowest
+    point. An authored course keeps volumes from the disc venue whose slot it
+    borrows, over 2 km down on Garibaldi. Those would drop riders for a minute
+    and a half. Use the lowest point of the course itself."""
+    grid = bytearray(grid)
+    struct.pack_into("<f", grid, 12, lowest)
+    return bytes(grid)
 
 
 def same_terrain(x, native):

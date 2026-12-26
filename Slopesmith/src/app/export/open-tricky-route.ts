@@ -1,5 +1,6 @@
 import type { V3 } from '../../core/doc/types';
 import { patchPoint } from '../../core/math/bezier';
+import { sampleSpine } from '../../core/math/spine';
 import { add, len, mul, norm, sub } from '../../core/math/vec';
 import { chamfer, rasterize } from '../../core/mesh/retopology/contour-raster';
 import { editorFromRaw, type RawPatch } from '../../core/reference/terrain';
@@ -254,26 +255,92 @@ export function downhillRoute(patches: RawPatch[], gate: V3[]): V3[] | null {
   return route.length >= 5 ? route : null;
 }
 
-/** Motorized circuits can open with an uphill launch. Find a sustained
- * descent on the existing centreline, in either direction. Reject long
- * jumps, climbs and flat runouts that would leave the rider stranded. */
-export function circuitDescent(points: V3[]) {
+// A rider's pace on snow, fitted to recorded races: about 10 m/s on the flat
+// and 24 m/s on a steep descent. Metres and seconds.
+const PUSH = 0.58,
+  DRAG = 0.0058,
+  GRAVITY = 9.8,
+  LAUNCH = 8,
+  STALL = 5;
+
+/** Mark each point of a line whose span from the previous point crosses a
+ * hole in the snow. A rider who falls in returns to the lip with no speed,
+ * then falls in again. The line may float over a bump, so accept snow up
+ * to 20 m above or below it. */
+export function snowGaps(line: V3[], patches: RawPatch[]): boolean[] {
+  const cell = (x: number, z: number) => Math.floor(x / 2) + ',' + Math.floor(z / 2);
+  const area = (x: number, z: number) => Math.floor(x / 32) + ',' + Math.floor(z / 32);
+  const samples: { span: number; y: number; bare: boolean }[] = [];
+  const cells = new Map<string, typeof samples>();
+  const areas = new Set<string>();
+  for (let i = 1; i < line.length; i++) {
+    const step = sub(line[i], line[i - 1]);
+    const count = Math.ceil(Math.hypot(step[0], step[2]));
+    for (let k = 0; k < count; k++) {
+      const [x, y, z] = add(line[i - 1], mul(step, k / count));
+      const sample = { span: i, y, bare: true };
+      samples.push(sample);
+      const key = cell(x, z);
+      cells.set(key, [...(cells.get(key) ?? []), sample]);
+      areas.add(area(x, z));
+    }
+  }
+  for (const patch of patches) {
+    if (patch.Points.length !== 16) continue;
+    const points = patch.Points.map(editorFromRaw);
+    const xs = points.map(p => p[0]),
+      zs = points.map(p => p[2]);
+    const x0 = Math.min(...xs),
+      x1 = Math.max(...xs),
+      z0 = Math.min(...zs),
+      z1 = Math.max(...zs);
+    let near = false;
+    for (let x = Math.floor(x0 / 32); x <= Math.floor(x1 / 32); x++)
+      for (let z = Math.floor(z0 / 32); z <= Math.floor(z1 / 32); z++) near ||= areas.has(x + ',' + z);
+    if (!near) continue;
+    const steps = Math.max(2, Math.ceil(Math.hypot(x1 - x0, z1 - z0)));
+    for (let u = 0; u <= steps; u++) {
+      for (let v = 0; v <= steps; v++) {
+        const [x, y, z] = patchPoint(points, u / steps, v / steps);
+        for (const sample of cells.get(cell(x, z)) ?? []) if (Math.abs(sample.y - y) < 20) sample.bare = false;
+      }
+    }
+  }
+  const gaps = line.map(() => false);
+  for (let start = 0; start < samples.length;) {
+    let end = start;
+    while (end < samples.length && samples[end].bare) end++;
+    if (end - start >= 5) for (let i = start; i < end; i++) gaps[samples[i].span] = true;
+    start = end + 1;
+  }
+  return gaps;
+}
+
+/** Motorized circuits can open with an uphill launch. Find the longest
+ * ride down the existing centreline, in either direction, that keeps its
+ * momentum over short climbs. Reject holes, long jumps and near-vertical
+ * steps, and prefer a real descent to a similar distance on the flat. */
+export function circuitDescent(points: V3[], gaps?: boolean[]) {
   let best: { points: V3[]; reverse: boolean } | undefined,
     bestScore = 0;
   for (const line of [points, [...points].reverse()]) {
     for (let start = 0; start + 3 < line.length; start++) {
       let distance = 0,
-        climb = 0;
-      for (let end = start + 1; end < line.length && end - start <= 192; end++) {
+        speed2 = LAUNCH ** 2;
+      for (let end = start + 1; end < line.length; end++) {
         const [x, y, z] = sub(line[end], line[end - 1]);
         const step = Math.hypot(x, z);
-        climb += Math.max(0, y);
-        if (step > 130 || Math.abs(y) > 1.6 * step || climb > 5 || (end === start + 1 && y >= -step * 0.08)) break;
+        if (step > 130 || y > step || y < -1.6 * step) break;
+        if (gaps?.[line === points ? end : points.length - end]) break;
+        // On a constant slope the squared speed decays towards a limit.
+        const run = Math.hypot(step, y);
+        const limit = run ? (PUSH - (GRAVITY * y) / run) / DRAG : speed2;
+        speed2 = limit + (speed2 - limit) * Math.exp(-2 * DRAG * run);
+        if (speed2 < STALL ** 2) break;
         distance += step;
         const drop = line[start][1] - line[end][1];
-        if (distance > 100 && drop < distance * 0.07) break;
         if (distance < 120 || drop < 20 || end - start < 3) continue;
-        const score = drop + distance * 0.15 - 4 * climb;
+        const score = distance + 2 * drop;
         if (score > bestScore) {
           bestScore = score;
           best = { points: line.slice(start, end + 1), reverse: line !== points };
@@ -282,6 +349,31 @@ export function circuitDescent(points: V3[]) {
     }
   }
   return best;
+}
+
+/** Horizontal length for a route label, such as 750 m or 3.2 km. */
+export function routeLength(points: V3[]) {
+  let metres = 0;
+  for (let i = 1; i < points.length; i++)
+    metres += Math.hypot(points[i][0] - points[i - 1][0], points[i][2] - points[i - 1][2]);
+  return metres < 995 ? `${Math.round(metres / 10) * 10} m` : `${(metres / 1000).toFixed(1)} km`;
+}
+
+/** End a lap this far short of its own starting grid, in metres. */
+const LAP_GAP = 100;
+
+/** The game checks a rider who is off the race line against its whole
+ * length. Where a lap closes on its own start, the nearest point to the
+ * grid can be past the finish, which ends the race for that rider. Stop
+ * the lap early so sliding back from the start isn't a finish. */
+export function openLap(points: V3[]): V3[] {
+  const [start] = points;
+  const samples = sampleSpine(points.map(pos => ({ pos })));
+  let last = samples.length - 1;
+  while (last > 0 && Math.hypot(samples[last].pos[0] - start[0], samples[last].pos[2] - start[2]) < LAP_GAP) last--;
+  if (!last || last === samples.length - 1) return points;
+  const { pos, k } = samples[last];
+  return [...points.slice(0, Math.ceil(k)), pos];
 }
 
 /** Leave space for models, lightmaps and the sky in the game's course

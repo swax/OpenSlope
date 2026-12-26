@@ -24,7 +24,7 @@ import { buildLevelPropsUncached, nativeArtSource } from '../../shared/map-props
 import type { EditDoc } from '../../core/doc/doc-edit';
 import { IMPORTED_PROP_LEVEL } from '../../core/props/imported';
 import { DEFAULT_CHARACTER_MODEL_ID } from '../../core/characters/builtins';
-import { downhillPatchCount } from '../export/open-tricky-route';
+import { downhillPatchCount, snowGaps } from '../export/open-tricky-route';
 import { lightPublicMountain, lightPublicReference } from './lighting';
 import { installLocalSky, installServerSky } from './sky';
 import { cachedIsoCourses } from './iso-cache';
@@ -184,6 +184,7 @@ export async function preparePublicPlayer(
   let localSky: Awaited<ReturnType<typeof installLocalSky>>;
   let hasRaceLine = false;
   let circuit: V3[] | undefined;
+  let gaps: boolean[] | undefined;
   let downhill: { start: V3[]; patchCount: number } | undefined;
   if (course.kind === 'reference') {
     applyViewportSun(viewport, DEFAULT_SUN);
@@ -210,7 +211,10 @@ export async function preparePublicPlayer(
       viewport.setReference(mesh, level);
       if (mesh.lightColor) viewport.setReferenceLighting(mesh.lightColor);
       hasRaceLine = !!path && path.points.length >= 2;
-      if (level.startsWith('SLEDSTORM_')) circuit = path?.points;
+      if (level.startsWith('SLEDSTORM_') && path) {
+        circuit = path.points;
+        gaps = snowGaps(circuit, patches.patches);
+      }
       if (!hasRaceLine && /^(AVALANCHE_|MADTRIX_)/i.test(level)) {
         const start = aiPaths?.find(p => p.start && p.points.length >= 2)?.points;
         if (start) downhill = { start, patchCount: downhillPatchCount(patches.patches.filter(p => p.Visable !== false)) };
@@ -416,7 +420,7 @@ export async function preparePublicPlayer(
         ...requiredSourceMapState(course, cached),
       ];
       const reference = course.kind === 'reference' && course.retailData && local.hasLevel(course.id)
-        ? { id: course.id, name: course.name, source: local.source, downhill, circuit }
+        ? { id: course.id, name: course.name, source: local.source, downhill, circuit, gaps }
         : undefined;
       return play.openTricky({
         missingSources: sources.filter(source => !source.loaded).map(source => source.name),
