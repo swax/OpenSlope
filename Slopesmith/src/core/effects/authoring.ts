@@ -20,10 +20,12 @@ import {
   crackedMaterialControlFromGraph,
   isTextureFlipPulse,
   materialControlFromGraph,
+  materialIdInGraph,
   materialWorldEffectsFromGraph,
   textureFlipFromGraph,
   type MaterialControl,
   type MaterialWorldEffects,
+  type ScopedMaterial,
   type TextureFlipEffect,
   type UvScrollEffect,
 } from './world-effects';
@@ -452,6 +454,8 @@ export function attachModelEffectsToProp(
   propId: string,
   declared: {
     emitters?: readonly { fields: Record<string, number> }[];
+    /** `mat` is the material's id in the model itself, never the one the loaded catalogue gives it, which
+     *  changes as models come and go (docs/032). */
     scrolls?: readonly { mat: number; effect: UvScrollEffect }[];
     /** The model carries an object-hierarchy clip (an imported GLB that declared a spin). */
     clip?: boolean;
@@ -505,7 +509,7 @@ export function attachModelEffectsToProp(
           },
         },
       },
-      { slopesmith: { material: scroll.mat } },
+      { slopesmith: { modelMaterial: scroll.mat } },
     );
   }
   document.graphs.push({ id: graphId, name: 'Model effects', nodes });
@@ -842,18 +846,23 @@ export function authoredPropHasEffectCircumstance(
   return !!graphId && document.graphs.some(graph => graph.id === graphId);
 }
 
-/** Resolve always-on material effects attached to an authored prop through the editor's stable-ID slot join. */
+/** Resolve always-on material effects attached to an authored prop through the editor's stable-ID slot join.
+ *  `material` limits them to one material of the placement's own model. */
 export function authoredPropMaterialEffects(
   document: EffectsDocument | null | undefined,
   propId: string | null | undefined,
-  mat?: number,
+  material?: ScopedMaterial,
 ): MaterialWorldEffects | null {
   if (!document || !propId) return null;
   const attachment = effectAttachments(document).find(item => item.enabled && item.target.id === propId);
   if (!attachment) return null;
   const slot = document.slots.find(item => item.id === attachment.slot);
   const graphId = slot?.circumstances.persistent;
-  const effect = materialWorldEffectsFromGraph(graphId ? document.graphs.find(item => item.id === graphId) : null, mat);
+  const graph = graphId ? document.graphs.find(item => item.id === graphId) : null;
+  const effect = materialWorldEffectsFromGraph(
+    graph,
+    graph && material ? materialIdInGraph(graph, material) : undefined,
+  );
   if (!effect?.textureFlip?.dwell) return effect;
   let seed = 0x811c9dc5;
   for (let i = 0; i < propId.length; i++) seed = Math.imul(seed ^ propId.charCodeAt(i), 0x01000193);

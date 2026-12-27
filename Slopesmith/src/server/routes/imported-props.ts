@@ -301,9 +301,10 @@ export async function retargetImportedTexture(from: string, to: string): Promise
 /**
  * The whole imported catalogue as one `PropsPayload` for the '@import' pseudo-level.
  *
- * Material ids are LOCAL to each record (0…n-1) and are rebased onto a running counter here, so importing a
- * model can never renumber another's materials — only the model NUMBER is a stable identity that placements
- * persist, and that comes from the record.
+ * Material ids are LOCAL to each record (0…n-1) and are rebased onto a running counter here, so two models'
+ * materials never collide. The rebased id is good for this payload only: records are read in file order, so
+ * adding, renaming or deleting one renumbers the materials of every model after it. What a document may keep is
+ * the model NUMBER, which comes from the record, and a material's `own` id within it.
  */
 export async function importedPropsPayload(): Promise<PropsPayload> {
   const models: PropsPayload['models'] = [];
@@ -317,6 +318,7 @@ export async function importedPropsPayload(): Promise<PropsPayload> {
       const alphaMode = propAlphaMode(m.alphaMode);
       materials.push({
         id: matBase + m.id,
+        own: m.id,
         tex: m.tex,
         ...(frames.length ? { frames } : {}),
         ...(m.blend ? { blend: true } : {}),

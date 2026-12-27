@@ -42,7 +42,9 @@ export function bundleProps(bundle: ProjectBundle): PropsPayload {
     if (!bytes) continue;
     const record = JSON.parse(new TextDecoder().decode(unpack(bytes))) as ImportedPropRecord;
     const base = payload.materials.length;
-    payload.materials.push(...record.materials.map(material => ({ ...material, id: base + material.id })));
+    payload.materials.push(
+      ...record.materials.map(material => ({ ...material, id: base + material.id, own: material.id })),
+    );
     payload.models.push({ ...record, subs: record.subs.map(sub => ({ ...sub, mat: base + sub.mat })) });
   }
   return payload;

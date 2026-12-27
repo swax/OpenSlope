@@ -13,9 +13,11 @@ import {
   type PropModelAnimation,
   type PropModelAnimationObject,
   type PropModelRotation,
+  type PropSub,
 } from '../reference/props';
 import { safeDataName } from './names';
 import type { MaterialCombiner } from './materials';
+import type { PlacementPart } from './moving-parts';
 import { parseTexRef } from '../paint/textures';
 import type { LightingOccluder } from '../lighting/occluders';
 import type { ShadowMask } from '../lighting/shadow-mask';
@@ -254,7 +256,7 @@ function emitPosedSubs<S extends GeomSub>(
   subs: readonly S[],
   pose: Mat4,
   slotOf: (sub: S) => number,
-  scrollIdx: number | null,
+  scrollIdxOf: (sub: S) => number | null,
   vBase: number,
   vtBase: number,
   objectOf?: (sub: S) => number | null,
@@ -262,7 +264,7 @@ function emitPosedSubs<S extends GeomSub>(
 ): { vBase: number; vtBase: number } {
   for (const sub of subs) {
     const slot = slotOf(sub);
-    const scr = slot >= 0 ? scrollIdx : null; // an untextured submesh has no tile to scroll
+    const scr = slot >= 0 ? scrollIdxOf(sub) : null; // an untextured submesh has no tile to scroll
     // A model whose geometry MOVES splits into more than one native model object, and which object a
     // submesh belongs to is orthogonal to which material it wears — a spinning fan and the housing around
     // it can share one atlas page. So the object rides its own tag rather than being inferred from the
@@ -611,13 +613,14 @@ export function bakePlacedProps(
     const motion = animation ? bakedPropClip(animation, placementMatrix(p)) : null;
     if (motion && p.id) propClips[p.id] = motion.clip;
     const vertex = p.id && sourceLights?.[p.id]?.vertex;
+    const scroll = scrollIndexOf?.(p) ?? null;
     ({ vBase, vtBase } = emitPosedSubs(
       preview ? lines : null,
       group,
       mg.subs,
       placementMatrix(p),
       sub => combiner.resolveSlot(p.level, sub.mat),
-      scrollIndexOf?.(p) ?? null,
+      () => scroll,
       vBase,
       vtBase,
       motion ? sub => motion.tagOf(compact ? 0 : sub.object) : undefined,
@@ -845,6 +848,10 @@ export function bakeAuthoredModelProps(
  * one solid (as `Prop_*` does) would wrap decorative art in walls the rider cannot pass. Distinct prefixes
  * rather than reusing `Model_`: both bakes number from 0, so sharing a prefix could collide on group names,
  * and those names are the join the ISO packer compiles effect attachments through (docs/026).
+ *
+ * A placement that `partsOf` divides (moving-parts.ts) bakes one group for each part, all at the one pose. The
+ * first is `Import_<i>` as ever, and the others are `Import_<i>-1`, `Import_<i>-2` and so on. A clip goes with the
+ * first, because no part that a clip carries is ever taken out.
  */
 export function bakeImportedProps(
   placements: readonly PlacedProp[],
@@ -852,8 +859,9 @@ export function bakeImportedProps(
   vertexOffset: number,
   uvOffset: number,
   combiner: MaterialCombiner,
-  scrollIndexOf?: (prop: PlacedProp) => number | null,
+  scrollIndexOf?: (prop: PlacedProp, sub: PropSub) => number | null,
   preview = true,
+  partsOf?: (prop: PlacedProp) => readonly PlacementPart[] | undefined,
 ): {
   obj: string;
   baked: number;
@@ -881,47 +889,54 @@ export function bakeImportedProps(
       missing.add(pp.name || `model ${pp.model}`);
       return;
     }
-    const groupName = `${placedPropSolid(pp) ? 'ImportSolid' : 'Import'}_${i}_${safeDataName(model.name) || 'Import'}`;
-    if (pp.id) (bakedGroups[pp.id] ??= []).push(groupName);
-    lines.push(`o ${groupName}`);
-    const group = placementGroup(groupName, pp, model.modelFlags);
     const pose = placementMatrix(pp);
-    if (model.collision) {
-      const positions: number[] = [];
-      for (let k = 0; k < model.collision.positions.length; k += 3)
-        positions.push(
-          ...posedRawPoint(
-            pose,
-            model.collision.positions[k],
-            model.collision.positions[k + 1],
-            model.collision.positions[k + 2],
-          ),
-        );
-      group.collision = { positions, indices: Array.from(model.collision.indices) };
-    }
     // A model that MOVES ships its object hierarchy alongside the geometry, and each submesh carries the
     // `_obj<k>` tag naming which object of that hierarchy owns it. The clip stays in model space and the
     // pose says where the model was put, because the packer alone knows the rest of the trip into the
     // packed instance's frame — and it applies the same change to the clip that it applies to a vertex.
     const motion = model.animation ? bakedPropClip(model.animation, pose) : null;
     if (motion && pp.id) propClips[pp.id] = motion.clip;
-    ({ vBase, vtBase } = emitPosedSubs(
-      preview ? lines : null,
-      group,
-      model.subs,
-      pose,
-      sub => {
-        const material = catalogue.materials.get(sub.mat);
-        return material?.tex
-          ? combiner.resolveTileSlot(material.tex, material.frames, material.blend, material.alphaMode)
-          : -1;
-      },
-      scrollIndexOf?.(pp) ?? null,
-      vBase,
-      vtBase,
-      motion ? sub => motion.tagOf(sub.object) : undefined,
-    ));
-    if (group.subs.length) groups.push(group);
+    const prefix = placedPropSolid(pp) ? 'ImportSolid' : 'Import',
+      label = safeDataName(model.name) || 'Import';
+    const parts: readonly { key?: string; subs: readonly PropSub[] }[] = partsOf?.(pp) ?? [
+      { key: pp.id, subs: model.subs },
+    ];
+    parts.forEach(({ key, subs }, part) => {
+      const groupName = `${prefix}_${i}${part ? `-${part}` : ''}_${label}`;
+      if (key) (bakedGroups[key] ??= []).push(groupName);
+      lines.push(`o ${groupName}`);
+      const group = placementGroup(groupName, pp, model.modelFlags);
+      if (model.collision) {
+        const positions: number[] = [];
+        for (let k = 0; k < model.collision.positions.length; k += 3)
+          positions.push(
+            ...posedRawPoint(
+              pose,
+              model.collision.positions[k],
+              model.collision.positions[k + 1],
+              model.collision.positions[k + 2],
+            ),
+          );
+        group.collision = { positions, indices: Array.from(model.collision.indices) };
+      }
+      ({ vBase, vtBase } = emitPosedSubs(
+        preview ? lines : null,
+        group,
+        subs,
+        pose,
+        sub => {
+          const material = catalogue.materials.get(sub.mat);
+          return material?.tex
+            ? combiner.resolveTileSlot(material.tex, material.frames, material.blend, material.alphaMode)
+            : -1;
+        },
+        sub => scrollIndexOf?.(pp, sub) ?? null,
+        vBase,
+        vtBase,
+        motion && !part ? sub => motion.tagOf(sub.object) : undefined,
+      ));
+      if (group.subs.length) groups.push(group);
+    });
     for (const sub of model.subs) tris += sub.indices.length / 3;
     baked++;
   });

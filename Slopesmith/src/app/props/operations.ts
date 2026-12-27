@@ -38,7 +38,7 @@ import {
   effectAttachments,
   nextPlacedPropId,
 } from '../../core/effects/authoring';
-import type { LevelProps } from '../../core/reference/props';
+import { modelDeclaredScrolls, type LevelProps } from '../../core/reference/props';
 import type { UvScrollEffect } from '../../core/effects/world-effects';
 import { authoredSignLights, authoredFreeLights, type LocalBox } from '../../core/lighting/sign-lights';
 import { authoredGroupLights, type GroupDef, type GroupsPayload } from '../../core/reference/groups';
@@ -1074,7 +1074,7 @@ export function createPropOps(deps: PropOpsDeps) {
   }
 
   /** Everything a model declared for ITSELF (docs/032), for the auto-attach a placement of it performs:
-   *  emitters, plus the scrolling surfaces named by material so each lands on the right submesh. */
+   *  emitters, plus the scrolling surfaces named by the model's own material so each lands on the right submesh. */
   function modelDeclarations(
     level: string,
     model: number,
@@ -1086,17 +1086,12 @@ export function createPropOps(deps: PropOpsDeps) {
     const props = propLevels.get(level);
     const m = props?.models.find(x => x.id === model);
     if (!props || !m) return { emitters: [], scrolls: [], clip: false };
-    const scrolls: { mat: number; effect: UvScrollEffect }[] = [];
-    for (const mat of new Set(m.subs.map(s => s.mat))) {
-      const effect = props.materials.get(mat)?.scroll;
-      if (effect) scrolls.push({ mat, effect });
-    }
     // Only an IMPORTED model's clip auto-attaches. A borrowed reference model may well have one too, but
     // that is a level's own animation and the author asks for it in the Effects editor — stamping down a
     // reference blimp should not start it flying on its own.
     return {
       emitters: m.emitters ?? [],
-      scrolls,
+      scrolls: modelDeclaredScrolls(props, m),
       clip: level === IMPORTED_PROP_LEVEL && !!m.animation?.objects.length,
     };
   }

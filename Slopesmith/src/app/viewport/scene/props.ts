@@ -1226,6 +1226,8 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
         child.matrixAutoUpdate = false;
         child.matrix.copy(assets.memberLocalMatrix(m));
         child.matrixWorldNeedsUpdate = true;
+        // A node scoped to one material means a material of the placement's own model, not of a group's others.
+        const scoped = m.model === pp.model && (m.level ?? pp.level) === pp.level;
         // A group member with behaviour of its own (docs/069) shades and lights by it, not by the placement's.
         const own = pp.memberBehaviour?.[String(m.model)];
         const fullBright = (own ?? pp).fullBright === true;
@@ -1255,7 +1257,9 @@ export function createPropsLayer(stage: Stage, assets: PropAssets, lights: Light
           // ride-over button has only the latter, and it still needs the frames its pulse selects between.
           const control = pp.id ? (controlledProps.get(pp.id) ?? null) : null;
           const subEffect =
-            (hasEffect ? authoredPropMaterialEffects(effects, pp.id, sub.mat) : null) ?? control?.effect ?? null;
+            (hasEffect ? authoredPropMaterialEffects(effects, pp.id, scoped ? sub : undefined) : null) ??
+            control?.effect ??
+            null;
           // A controlled placement takes a material of its own, so a frame select paints the button that was
           // crossed rather than every prop that happens to share its texture — retail's per-node override.
           const base = assets.propTex.material(

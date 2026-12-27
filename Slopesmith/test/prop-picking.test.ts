@@ -778,7 +778,16 @@ check(pickedPlacedProp === 7, 'Props middle-click selects the model and arms pro
 
   const assets = createPropAssets();
   assets.propGeom.set('DROP:0', [
-    { geometry: new THREE.BoxGeometry(100, 100, 100), level: 'DROP', tex: null, frames: [], crowdFrames: [], mat: 0 },
+    {
+      geometry: new THREE.BoxGeometry(100, 100, 100),
+      level: 'DROP',
+      tex: null,
+      frames: [],
+      crowdFrames: [],
+      mat: 0,
+      ownMat: 0,
+      scrollMats: [],
+    },
   ]);
   const held = createPropsLayer(stage, assets, {} as any);
   held.setArmed({ level: 'DROP', model: 0, baseOffset: 2 });

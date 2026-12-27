@@ -1,7 +1,7 @@
 /**
  * Imported GLB prop checks (docs/032): a stored record round-trips into the SAME LevelProps an extracted
  * level decodes to, importing a file name that is taken stores beside it with its own model number so
- * placements never repoint under the author, material ids rebase so one import can never renumber another's,
+ * placements never repoint under the author, material ids rebase so two models' materials never collide,
  * a "Custom/<name>.png" ref resolves to the shared texture bank, and — because imported props do not bake
  * yet — an imported placement is excluded from the export and preflight loudly rather than silently.
  * Run: tsx test/imported-props.test.ts
@@ -29,6 +29,7 @@ import {
   decodeProps,
   modelDeclaredEffects,
   projectedNativeModelObjectCount,
+  propModelMaterials,
   samplePropModelCurve,
   SSX_TRICKY_MAX_NATIVE_MODEL_OBJECTS,
 } from '../src/core/reference/props';
@@ -529,6 +530,10 @@ const record = (name: string, tex: string | null, z = 0) => ({
   check(
     nodeMaterialScope(scrollNode!) === 1,
     'the node names the material it drives, in extensions rather than the native payload',
+  );
+  check(
+    JSON.stringify(scrollNode!.extensions) === '{"slopesmith":{"modelMaterial":1}}',
+    'and names it by its id in the model, under a key no older mountain holds',
   );
   check(uvScrollFromGraph(attached, 1)?.uPerTick === -0.0225, 'resolving for that material finds the scroll');
   check(
@@ -1350,6 +1355,16 @@ try {
         'Custom/c.png',
       'a row naming a material the model does not have changes nothing',
     );
+    // The inspector's rows come out of the catalogue, which gives this material another id than its model does.
+    const shelf = decodeProps(await importedPropsPayload());
+    const onShelf = shelf.models.find(m => m.id === skinId)!;
+    const [row] = propModelMaterials(shelf, onShelf);
+    check(
+      onShelf.subs[0].mat !== 0 &&
+        (await updateImportedPropMaterials(skinId, [{ id: row.mat, tex: 'Custom/d.png' }])).materials[0].tex ===
+          'Custom/d.png',
+      'a texture picked in the inspector lands on the material it was picked for',
+    );
     let refusedMaterials = false;
     try {
       await updateImportedPropMaterials(skinId, { id: 0 } as unknown as []);
@@ -1512,6 +1527,19 @@ try {
   check(
     assets.propClips.get(liveKey)?.clipFrames === 15,
     're-importing with only the rate changed re-registers rather than keeping the stale clip',
+  );
+  // A model stored ahead of it moves its material ids along in the catalogue, and nothing else about it.
+  const turned = assets.propGeom.get(liveKey)![0];
+  const shifted = {
+    ...retimed,
+    materials: new Map([...retimed.materials].map(([id, material]) => [id + 5, material])),
+    models: retimed.models.map(m => ({ ...m, subs: m.subs.map(sub => ({ ...sub, mat: sub.mat + 5 })) })),
+  };
+  const matBefore = turned.mat;
+  assets.syncLiveModels(shifted);
+  check(
+    assets.propGeom.get(liveKey)![0] === turned && turned.mat === matBefore + 5 && turned.ownMat === 0,
+    'an unchanged model keeps its geometry when the catalogue renumbers it, and takes the new id',
   );
 
   // The Effects inspector's clip timeline holds a placement at one frame while the author scrubs it. That

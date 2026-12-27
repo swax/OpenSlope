@@ -248,7 +248,10 @@ Two numbering rules carry the weight:
   deleted; a reader takes the larger of the mark and `max(existing) + 1`, so a catalogue written before the
   file existed still allocates above everything it holds.
 - **Material ids are LOCAL to each record** (0…n−1) and are rebased onto a running counter when the
-  catalogue is assembled, so importing one model can never renumber another's materials.
+  catalogue is assembled, so two models' materials never collide in it. The rebased ids are good for that one
+  payload: records are read in file order, so adding, renaming or deleting a model renumbers the materials of
+  every model after it, and a copied course numbers them afresh. Each material in the payload therefore also
+  carries its record's id as `own`, which is the one to save or to send back.
 
 `@import` **replace**-registers through `syncLiveModels` (the content-signature path authored models use)
 rather than the register-once `registerPropModels`, and an import drops the geometry-derived caches keyed on
@@ -324,7 +327,7 @@ exactly as an emitter becomes a real emitter node. Nothing renders it by a priva
 That matters more than it sounds. A scroll that bypassed the graph would work on screen and then be invisible
 in the Effects editor, unexportable, and a second mechanism to keep alive forever. Going through the graph
 means one mechanism: the node decodes with the retail reader, shows up when you click the prop in Effects, can
-be retuned or deleted there, and exports as a native node.
+be retuned or deleted there, and exports as a native node (*A part that moves is an instance of its own*, below).
 
 **Per material, not per placement.** A snow gun's plume scrolls while its bodywork does not, and
 `authoredPropMaterialEffects` had only ever resolved one effect for a whole placement — which is correct for
@@ -332,13 +335,21 @@ retail, where a scrolling surface is its own single-material prop. A node may no
 
 ```json
 { "mainType": 0, "payload": { "type0": { "SubType": 10, "UVScroll": { … } } },
-  "extensions": { "slopesmith": { "material": 1 } } }
+  "extensions": { "slopesmith": { "modelMaterial": 1 } } }
 ```
 
 The scope lives in `extensions`, never the payload, so the payload stays byte-shaped like the native record.
 An **unscoped node still covers every material**, so every retail graph resolves exactly as before.
-`PropSubGeom.mat` carries the material id to the draw, and `authoredPropMaterialEffects(doc, propId, mat)`
+`PropSubGeom` carries the material's ids to the draw, and `authoredPropMaterialEffects(doc, propId, material)`
 resolves per submesh.
+
+**The id is the model's own**, never the catalogue's, for the reason given under *Storage and numbering*.
+`materialIdInGraph` reads it back. Placing a model writes one node per scroll it declares, so while a graph names
+as many materials as its model declares scrolls, the two pair up in order. That keeps the water moving after a
+Replace whose file lists its materials in another order. It also reads mountains saved before `modelMaterial`
+existed: they hold `material`, the catalogue's id on the day the model was placed. When the counts differ, each
+node is taken at its word. So a Replace that reorders the materials *and* changes how many of them scroll can
+still move the wrong one, until the prop is placed again.
 
 **Why the declaration exists at all.** Every other prop effect attaches to a *placement*. That works for
 reference props, which come from a level that has graphs. An imported model has none — and re-authoring the
@@ -600,6 +611,37 @@ The **round trip is checked**, not assumed: an identity placement must bake the 
 coordinates verbatim, because the client renders through `RAW_TO_EDITOR` and the bake undoes exactly that map.
 Drift there would ship every imported prop displaced from where it was placed, so `imported-props.test.ts`
 asserts the literal vertex lines.
+
+### A part that moves is an instance of its own
+
+A scroll node can name one material of its model. Nothing in a map can. On a disc an instance scrolls whole, and it
+runs one motion at a time: whichever property node its chain ran last. Exported as the one placement it is in the
+editor, a fountain would slide its stone along with its water.
+
+So `splitMovingModels` (`export/moving-parts.ts`) divides such a placement before anything is baked, the way retail
+builds its own scrolling surfaces. `Import_<i>_<model>` keeps everything that stands still, with the clip, the
+particles and the ambient loop. Every different scroll becomes one more instance at the same pose,
+`Import_<i>-1_<model>`, `Import_<i>-2_<model>` and so on, and runs that scroll. In the joins of `Effects.json` those
+go by `<placement id>#part1`, `#part2` and so on, and whatever a join says of the placement (pose, light, contact,
+hit sound, game mode) it says of them too. A model with one material stays one instance. So does a placement whose
+scroll names no material, because that covers the whole model.
+
+Unity needs no extra instance for this. It reads the rate off the material, so each draw carries its own `_scr<k>`.
+
+**Contact goes with the geometry.** Every part is solid in its own shape, because a disc looks for contact only inside
+the box around what an instance draws. Water that reaches past the stone would otherwise let riders through. A *box*
+contact becomes one box for each part.
+
+Some textures cannot move on a disc, and the export log names their props:
+
+- **An effect needs the prop in one piece.** It throws, breaks or moves the prop, or it is another prop's effect that
+  runs on this one.
+- **Riders meet the prop as a hull or a physics body.** That is one shape, and it belongs to no part of the model.
+- **The moving part also turns with the model's clip, or flips its picture.** An instance does one or the other, so
+  it goes on turning or flipping.
+
+There the texture stands still, rather than taking the rest of the model along. Unity still moves it, except on a
+model that has a clip, because the animated copy is drawn without the tag.
 
 ### Solid follows the authored-model convention
 

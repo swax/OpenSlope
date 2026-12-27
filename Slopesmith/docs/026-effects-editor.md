@@ -779,7 +779,9 @@ member). `snowknife repack` then compiles the attachments (`Snowknife/Repack/Aut
   the appended slot; a UV-scroll property node (type-0 SubType 10/19) anywhere
   in the slot sets the instance's `UVScroll` bool, which the library turns into
   ObjectProperties **BitFlags bit 13** — the retail river wiring, and what makes
-  the scroll actually run on the PS2. A collision-circumstance graph does not rewrite
+  the scroll actually run on the PS2. An imported model that moves only some of its
+  materials becomes several instances, and only the moving ones scroll (docs/032 · Export).
+  A collision-circumstance graph does not rewrite
   its placement's collision profile: shape, PlayerCollision, responseMass, PlayerBounce/amount,
   and an optional physics-body donor remain independently editable. Incompatible
   combinations warn because the graph cannot dispatch without eligible contact.

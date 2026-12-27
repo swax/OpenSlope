@@ -159,6 +159,12 @@ export function uvScrollReceiverFromNode(node: EffectNode): UvScrollEffect | nul
   return decodeUvScrollNode(node, true);
 }
 
+/** What Slopesmith itself keeps on a node, beside the native payload. */
+function nodeExtension(node: EffectNode): Record<string, unknown> | null {
+  const ext = object(node.extensions) ? node.extensions.slopesmith : null;
+  return object(ext) ? ext : null;
+}
+
 /**
  * Which MATERIAL of a multi-material prop a node applies to, or null for "all of them".
  *
@@ -168,15 +174,47 @@ export function uvScrollReceiverFromNode(node: EffectNode): UvScrollEffect | nul
  *
  * It rides in the node's `extensions`, NOT its payload, because it is a Slopesmith concept: the payload
  * has to stay byte-shaped like the native record so it can still be exported as one.
+ *
+ * `modelMaterial` is the material's id in the placement's own model. Older mountains hold `material` instead,
+ * the id the import catalogue had for it on the day the model was placed. `materialIdInGraph` reads both.
  */
 export function nodeMaterialScope(node: EffectNode): number | null {
-  const ext = object(node.extensions) ? node.extensions.slopesmith : null;
-  const mat = object(ext) ? ext.material : null;
+  const ext = nodeExtension(node);
+  const mat = ext?.modelMaterial ?? ext?.material;
   return typeof mat === 'number' && Number.isInteger(mat) ? mat : null;
 }
 
+/** One material of a model, by every id a scoped node may have for it. */
+export interface ScopedMaterial {
+  /** Its id in the model itself, which is what a node names. */
+  ownMat: number;
+  /** Its id in the catalogue as loaded now, which is the kind of id older nodes name. */
+  mat: number;
+  /** The own ids of the model's materials that declare a scroll, ascending (props.ts · modelDeclaredScrolls). */
+  scrollMats: readonly number[];
+}
+
+/**
+ * The id a graph's scoped nodes have for a material, or undefined when none of them drives it.
+ *
+ * Placing a model writes one scoped node for each scroll it declares. So while a graph names as many materials
+ * as its model declares scrolls, the two pair up in order, whatever the numbers are. That finds the water again
+ * after a Replace whose file lists its materials in another order, and it reads the catalogue ids of an older
+ * mountain, which went stale as soon as a model was added or deleted ahead of theirs. When the counts differ,
+ * because a node was deleted or the model now declares another number of scrolls, each node is taken at its word.
+ */
+export function materialIdInGraph(graph: EffectGraph, material: ScopedMaterial): number | undefined {
+  const named = [...new Set(graph.nodes.map(nodeMaterialScope))].filter(id => id !== null).sort((a, b) => a - b);
+  if (named.length === material.scrollMats.length) {
+    const rank = material.scrollMats.indexOf(material.ownMat);
+    return rank < 0 ? undefined : named[rank];
+  }
+  return graph.nodes.some(node => nodeExtension(node)?.material !== undefined) ? material.mat : material.ownMat;
+}
+
 /** True when a node applies to the material being drawn — either it names no material, or it names this
- *  one. An unscoped node still covers every material, which is what retail's own graphs mean. */
+ *  one, by the id its graph has for it. An unscoped node still covers every material, which is what retail's
+ *  own graphs mean. */
 export function nodeAppliesToMaterial(node: EffectNode, mat: number | undefined): boolean {
   const scope = nodeMaterialScope(node);
   return scope === null || scope === mat;
@@ -184,14 +222,14 @@ export function nodeAppliesToMaterial(node: EffectNode, mat: number | undefined)
 
 /** First active UV-scroll node in graph order, optionally limited to the material being drawn. Retail
  *  material scrollers carry one. */
+export function uvScrollNodeFromGraph(graph: EffectGraph | null | undefined, mat?: number): EffectNode | null {
+  return graph?.nodes.find(node => nodeAppliesToMaterial(node, mat) && uvScrollFromNode(node)) ?? null;
+}
+
+/** The scroll that node runs. */
 export function uvScrollFromGraph(graph: EffectGraph | null | undefined, mat?: number): UvScrollEffect | null {
-  if (!graph) return null;
-  for (const node of graph.nodes) {
-    if (!nodeAppliesToMaterial(node, mat)) continue;
-    const effect = uvScrollFromNode(node);
-    if (effect) return effect;
-  }
-  return null;
+  const node = uvScrollNodeFromGraph(graph, mat);
+  return node && uvScrollFromNode(node);
 }
 
 /** Convert native per-tick scroll into Slopesmith/Three texture-offset space. Prop OBJ UVs are bottom-left

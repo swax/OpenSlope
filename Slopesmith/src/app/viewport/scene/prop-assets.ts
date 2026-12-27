@@ -3,7 +3,13 @@ import { reportPropModels } from '../../state/asset-loads';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import type { V3 } from '../../../core/doc/types';
-import type { LevelProps, PhysicsBodyMassProps, PropInstance, PropModelClip } from '../../../core/reference/props';
+import {
+  modelDeclaredScrolls,
+  type LevelProps,
+  type PhysicsBodyMassProps,
+  type PropInstance,
+  type PropModelClip,
+} from '../../../core/reference/props';
 import type { GroupDef, GroupPropDef } from '../../../core/reference/groups';
 import { resolvePropTex } from '../../../core/paint/textures';
 import { isSingleFacingSheet, PropTextureCache } from '../../props/textures';
@@ -76,6 +82,7 @@ export function createPropAssets() {
     for (const m of props.models) {
       const key = `${props.level}:${m.id}`;
       if (propGeom.has(key)) continue;
+      const scrollMats = modelDeclaredScrolls(props, m).map(scroll => scroll.mat);
       const subs: PropSubGeom[] = m.subs.map(s => {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.BufferAttribute(s.positions, 3));
@@ -101,6 +108,8 @@ export function createPropAssets() {
           prio: material?.prio ?? false,
           sheet: isSingleFacingSheet(g.getAttribute('normal')?.array),
           mat: s.mat,
+          ownMat: material?.own ?? s.mat,
+          scrollMats,
         };
       });
       propGeom.set(key, subs);
@@ -165,6 +174,7 @@ export function createPropAssets() {
       // flipbook moves no vertex either, and a submesh registered against the old tile keeps drawing it.
       for (const s of m.subs) {
         const material = props.materials.get(s.mat);
+        hash = (hash * 31 + (material?.own ?? -1)) >>> 0;
         for (const part of [material?.tex ?? '', ...(material?.frames ?? [])])
           for (let i = 0; i < part.length; i++) hash = (hash * 31 + part.charCodeAt(i)) >>> 0;
         hash = (hash * 31 + (material?.blend ? 1 : 0)) >>> 0;
@@ -175,10 +185,16 @@ export function createPropAssets() {
         for (let i = 0; i < scroll.length; i++) hash = (hash * 31 + scroll.charCodeAt(i)) >>> 0;
       }
       const sig = `${hash}`;
-      if (liveSig.get(key) === sig && propGeom.has(key)) continue;
+      const kept = liveSig.get(key) === sig ? propGeom.get(key) : undefined;
+      if (kept) {
+        // The catalogue numbers its materials afresh on every read, so an unchanged model can have new ids.
+        kept.forEach((sub, i) => (sub.mat = m.subs[i].mat));
+        continue;
+      }
       purgePropKey(key);
       liveSig.set(key, sig);
       registerCollision(key, m);
+      const scrollMats = modelDeclaredScrolls(props, m).map(scroll => scroll.mat);
       propGeom.set(
         key,
         m.subs.map(s => {
@@ -208,6 +224,8 @@ export function createPropAssets() {
             prio: material?.prio ?? false,
             sheet: isSingleFacingSheet(g.getAttribute('normal')?.array),
             mat: s.mat,
+            ownMat: material?.own ?? s.mat,
+            scrollMats,
           };
         }),
       );

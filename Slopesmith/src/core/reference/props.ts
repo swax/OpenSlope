@@ -280,6 +280,9 @@ export interface PropInstance {
 }
 
 export interface PropMaterial {
+  /** Its id in the model it belongs to, when the level numbers its materials afresh each time it is read, as
+   *  the import catalogue does. This is the one to save (docs/032); absent, the level's own id holds still. */
+  own?: number;
   /** Frame-zero texture in the level's Textures/ folder. */
   tex: string | null;
   /** Native TextureFlipbook frames, empty for an ordinary material. */
@@ -369,9 +372,14 @@ export interface PropsPayload {
   effects?: PropEffectTemplate[];
   /** `scroll` is material motion the SOURCE MODEL declared for itself — an imported GLB reading its own
    *  glTF `extras`. Extracted levels leave it unset and get their motion from the level's effect graphs
-   *  instead; this exists because an imported prop has no graph to be attached to. */
+   *  instead; this exists because an imported prop has no graph to be attached to.
+   *
+   *  `own` is a material's id in the MODEL it belongs to. The import catalogue sends it beside `id`, because
+   *  there `id` runs on from model to model and changes whenever one ahead of it is added, renamed or deleted.
+   *  So `id` is for finding a row in this payload, and `own` is the one to save. */
   materials: {
     id: number;
+    own?: number;
     tex: string | null;
     frames?: string[];
     blend?: boolean;
@@ -473,7 +481,8 @@ export function modelDeclaredEffects(
 
 /** One material a model actually draws with, and how much of the model wears it. */
 export interface PropModelMaterialUse {
-  /** The model's own material id — what a submesh's `mat` names and what an edit addresses. */
+  /** The model's own material id, which is what an edit or a saved effect addresses. For an imported model that
+   *  is not what a submesh's `mat` holds: see `PropsPayload.materials`. */
   mat: number;
   material: PropMaterial | null;
   /** Submeshes drawn with it. A prop wearing one page on its body and another on a moving part is the
@@ -494,20 +503,23 @@ export function propModelMaterials(props: LevelProps, model: PropModel): PropMod
   const used = new Map<number, PropModelMaterialUse>();
   for (const sub of model.subs) {
     let entry = used.get(sub.mat);
-    if (!entry)
-      used.set(
-        sub.mat,
-        (entry = {
-          mat: sub.mat,
-          material: props.materials.get(sub.mat) ?? null,
-          subs: 0,
-          triangles: 0,
-        }),
-      );
+    if (!entry) {
+      const material = props.materials.get(sub.mat) ?? null;
+      used.set(sub.mat, (entry = { mat: material?.own ?? sub.mat, material, subs: 0, triangles: 0 }));
+    }
     entry.subs++;
     entry.triangles += sub.indices.length / 3;
   }
   return [...used.values()].sort((a, b) => a.mat - b.mat);
+}
+
+/** The scrolls a model declares for its materials, by the model's own ids in ascending order. Placing the model
+ *  attaches one node for each, and the same list is what those nodes are read back against
+ *  (world-effects.ts · materialIdInGraph). */
+export function modelDeclaredScrolls(props: LevelProps, model: PropModel): { mat: number; effect: UvScrollEffect }[] {
+  return propModelMaterials(props, model).flatMap(({ mat, material }) =>
+    material?.scroll ? [{ mat, effect: material.scroll }] : [],
+  );
 }
 
 /** Decode the server payload into typed-array models + instances the viewport can instance directly. */
@@ -614,6 +626,7 @@ export function decodeProps(payload: PropsPayload): LevelProps {
       return [
         x.id,
         {
+          ...(x.own !== undefined ? { own: x.own } : {}),
           tex: x.tex,
           frames: x.frames ?? [],
           ...(x.blend ? { blend: true } : {}),

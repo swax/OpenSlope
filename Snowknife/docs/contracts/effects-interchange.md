@@ -147,6 +147,9 @@ Slopesmith prop attachments live under
 `extensions.slopesmith.attachments`. Their target is a stable authored prop ID,
 not its current array index. This makes the join portable to Unity and lets P4
 resolve the final packed object index when writing `Instances.json`.
+An imported model that moves only some of its materials is exported as several
+instances. The first goes by the prop ID and each other one by `<prop ID>#part<n>`,
+in this and in every other join that is keyed by prop ID.
 Snowknife's P1 SSF compiler correctly ignores this editor metadata: an SSF stores
 the graph tables, while the object-to-slot join is in the level instance data.
 

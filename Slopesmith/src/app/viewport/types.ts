@@ -11,7 +11,7 @@ import type { EdgeCrossing } from '../../core/mesh/edge-crossings';
 import type { CoincidentVertices } from '../../core/mesh/coincident-vertices';
 import type { TrailInterior } from '../../core/mesh/trail-object';
 import type { ExternalSoundEmitter } from '../../core/effects/external-sound';
-import type { TextureFlipEffect } from '../../core/effects/world-effects';
+import type { ScopedMaterial, TextureFlipEffect } from '../../core/effects/world-effects';
 import type { RigLight } from '../../core/reference/lights';
 import type { ReferenceScreenPickDetails } from '../../core/reference/screens';
 import type { PropAlphaMode } from '../../core/reference/props';
@@ -79,8 +79,11 @@ export type CreateEdgeEndpoint = PlacementEndpoint & {
 
 /** One cached material submesh of a placed prop model: its geometry (model-local cm, position + uv) and the
  *  source level + texture files it draws with (null = untextured), so a placement can build a Mesh per tile.
- *  Keyed "<level>:<model>" in the shared propGeom cache the props / gems / reference layers all read. */
-export interface PropSubGeom {
+ *  Keyed "<level>:<model>" in the shared propGeom cache the props / gems / reference layers all read.
+ *
+ *  As a `ScopedMaterial` it also says which material it draws, so a graph node scoped to one material can be
+ *  resolved per submesh — how a snow gun's plume scrolls while its bodywork does not (docs/032). */
+export interface PropSubGeom extends ScopedMaterial {
   piece?: number;
   piecePivot?: V3;
   geometry: THREE.BufferGeometry;
@@ -100,9 +103,6 @@ export interface PropSubGeom {
   prio?: boolean;
   /** The submesh is a single-facing sheet, so a blend material draws it without depth write. */
   sheet?: boolean;
-  /** Which material this submesh draws, so a graph node scoped to one material can be resolved per
-   *  submesh — how a snow gun's plume scrolls while its bodywork does not (docs/032). */
-  mat: number;
 }
 
 /** The appearance identity of the material submesh a prop click LANDED on — a model can carry several

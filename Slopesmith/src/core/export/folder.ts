@@ -15,6 +15,7 @@ import {
   syncAuthoredMotionPathEffectResources,
 } from '../effects/authoring';
 import { cloneEffectsDocument, type EffectsDocument } from '../effects/document';
+import type { UvScrollEffect } from '../effects/world-effects';
 import {
   CUSTOM_EFFECT_SOUND_SLOTS,
   CUSTOM_SOUND_EVENT_POOL,
@@ -32,7 +33,7 @@ import { isEffectTriggerProp } from '../effects/trigger-volume';
 import { authoredSignLights, authoredFreeLights, type LocalBox } from '../lighting/sign-lights';
 import { propLocalLightPoint } from '../lighting/prop-lights';
 import { authoredGroupLights, expandGroupProps } from '../reference/groups';
-import { decodeProps, type PropMaterial } from '../reference/props';
+import { decodeProps, type PropMaterial, type PropSub } from '../reference/props';
 import type { Rgba } from '../paint/ground-textures';
 import { AUTHORED_MODEL_LEVEL, authoredModelFrames, authoredModelLevelProps, modelNumber } from '../doc/models';
 import { analyzeTexturePixels, type TextureAlphaAnalysis } from '../props/texture-alpha';
@@ -43,6 +44,7 @@ import { particleDonorLevel } from '../particles/volumes';
 import { buildLevelFiles, toRaw } from './level';
 import { bakeTerrainCutouts } from './terrain-cutouts';
 import { buildMaterialCombiner, sourceMaterials } from './materials';
+import { splitMovingModels } from './moving-parts';
 import { preparePropShadowMasks } from './shadow-masks';
 import {
   bakeAuthoredModelProps,
@@ -275,6 +277,12 @@ export async function buildExportFolder(
   // boundary so a route edited immediately before export cannot carry a stale native spline-table index.
   const exportDoc: EditDoc = doc.effects ? { ...doc, effects: cloneEffectsDocument(doc.effects) } : doc;
   if (exportDoc.effects) syncAuthoredMotionPathEffectResources(exportDoc.effects, exportDoc.rails);
+  // A model that moves only some of its materials becomes several instances, and each is known by a key of its own.
+  // Whatever is said of a placement by its id has to be said of the keys of its other parts too.
+  const moving =
+    exportDoc.effects && imported ? splitMovingModels(exportDoc.effects, exportDoc.props ?? [], imported) : null;
+  const partsOf = (pp: PlacedProp) => moving?.models.get(pp.id ?? '')?.parts;
+  const otherParts = (pp: PlacedProp): string[] => (partsOf(pp) ?? []).slice(1).map(part => part.key);
   const authoredProps = opts?.lighting === false ? undefined : authoredModelLevelProps(doc);
   const authoredModels = new Map((authoredProps?.models ?? []).map(model => [model.id, model]));
   const importedModels = new Map((imported?.models ?? []).map(model => [model.id, model]));
@@ -431,10 +439,8 @@ export async function buildExportFolder(
     PauseDuration: number;
     Lifetime: number;
   }[] = [];
-  const scrollIdxByProp = new Map<string, number>();
-  for (const pp of doc.props ?? []) {
-    const uv = pp.id && doc.effects ? authoredPropUvScroll(doc.effects, pp.id) : null;
-    if (!uv || (uv.uPerTick === 0 && uv.vPerTick === 0)) continue;
+  const scrollIndex = (uv: UvScrollEffect | null): number | null => {
+    if (!uv || (uv.uPerTick === 0 && uv.vPerTick === 0)) return null;
     const spec = {
       U: uv.uPerTick,
       V: uv.vPerTick,
@@ -456,10 +462,22 @@ export async function buildExportFolder(
       k = scrollSpeeds.length;
       scrollSpeeds.push(spec);
     }
-    scrollIdxByProp.set(pp.id!, k);
+    return k;
+  };
+  // One row for the whole placement, or one for each draw of a model that moves only some of its materials.
+  const scrollRows = new Map<string, (sub?: PropSub) => number | null>();
+  for (const pp of doc.props ?? []) {
+    if (!pp.id || !doc.effects) continue;
+    const draws = moving?.models.get(pp.id)?.scrolls;
+    if (draws) {
+      const rows = new Map([...draws].map(([sub, uv]) => [sub, scrollIndex(uv)]));
+      if ([...rows.values()].some(row => row !== null)) scrollRows.set(pp.id, sub => (sub && rows.get(sub)) ?? null);
+      continue;
+    }
+    const row = scrollIndex(authoredPropUvScroll(doc.effects, pp.id));
+    if (row !== null) scrollRows.set(pp.id, () => row);
   }
-  const scrollIndexOf = (p: { id?: string }) =>
-    p.id !== undefined && scrollIdxByProp.has(p.id) ? scrollIdxByProp.get(p.id)! : null;
+  const scrollIndexOf = (p: { id?: string }, sub?: PropSub) => scrollRows.get(p.id ?? '')?.(sub) ?? null;
   // placement stable id → baked `o <group>` names, merged across the prop and authored-model bakes and
   // written into Effects.json extensions.slopesmith.bakedGroups: the join the ISO packer uses to compile an
   // effect attachment onto the packed instance's EffectSlotIndex (docs/026 — the intended P4 contract).
@@ -538,6 +556,7 @@ export async function buildExportFolder(
       combiner,
       scrollIndexOf,
       !opts?.packedMeshes,
+      partsOf,
     );
     if (bake.obj) {
       files.text['Props.obj'] = startObj + bake.obj;
@@ -561,7 +580,13 @@ export async function buildExportFolder(
         );
       }
     }
-    for (const warning of bake.warnings) logLines.push(`WARN: ${warning}`);
+    const divided = importedPlacements.map(pp => otherParts(pp).length).filter(Boolean);
+    if (divided.length)
+      logLines.push(
+        `moving materials: ${divided.length} placement(s) take ${divided.reduce((n, more) => n + more, 0)} more ` +
+          'instance(s), one for each scroll beside a part that does something else',
+      );
+    for (const warning of [...bake.warnings, ...(moving?.warnings ?? [])]) logLines.push(`WARN: ${warning}`);
     // MAX_IMPORT_TRIS is an EDITOR cap — the browser viewport holds far more than a PS2 does. There is no
     // measured triangle ceiling for a repacked level the way there is a proven-clean VRAM footprint, so this
     // is a flag to go look, not a hard limit: the reference point is docs/028's census, where GARI's entire
@@ -734,13 +759,22 @@ export async function buildExportFolder(
    * is one per member, under `groupMemberKey`, carrying that member's own behaviour — so one tree's trunk and
    * leaves ship different contact and sounds. Only per-member tuning uses these keys; nothing per-member is
    * written under the group's own id, so no member can be claimed by both (`joined` is first-wins).
+   *
+   * Every part of a model that moves some of its materials is met like the rest of it, in its own shape: a disc
+   * looks for contact only inside the box around what an instance draws. The loop it gives off plays once.
    */
   const tuningUnits = (doc.props ?? []).flatMap((pp): { key: string; prop: PlacedProp }[] => {
     if (!pp.id) return [];
     const def = pp.group ? (pp.groupDefinition ?? defIdx.get(`${pp.level}:${pp.group}`)) : undefined;
     return def
       ? expandGroupProps(pp, def).map(member => ({ key: groupMemberKey(pp.id!, member.model), prop: member }))
-      : [{ key: pp.id, prop: pp }];
+      : [
+          { key: pp.id, prop: pp },
+          ...otherParts(pp).map(key => ({
+            key,
+            prop: { ...pp, ambientSound: undefined, ambientSoundFile: undefined },
+          })),
+        ];
   });
   for (const { key, prop: pp } of tuningUnits) {
     if (typeof pp.collisionSoundFile === 'string' && pp.collisionSoundFile) {
@@ -799,7 +833,9 @@ export async function buildExportFolder(
   const propModePresence: Record<string, 'showoff'> = {};
   const nativeCollisions: Record<string, NativeCollisionExport> = {};
   // The mode layer is the whole group's, so it stays joined on the placement id.
-  for (const pp of doc.props ?? []) if (pp.id && pp.modePresence === 'showoff') propModePresence[pp.id] = 'showoff';
+  for (const pp of doc.props ?? [])
+    if (pp.id && pp.modePresence === 'showoff')
+      for (const key of [pp.id, ...otherParts(pp)]) propModePresence[key] = 'showoff';
   for (const { key, prop: pp } of tuningUnits) {
     if (placedPropSolid(pp) && typeof pp.bounce === 'number' && pp.bounce >= 0)
       propBounce[key] = Math.round(pp.bounce * 1000) / 1000;
@@ -835,6 +871,8 @@ export async function buildExportFolder(
     propLighting[id] = { amb: l.amb, key: l.key, dir: l.dir };
   for (const [id, { rgb: amb }] of Object.entries(opts?.sourcePropLights ?? {}))
     propLighting[id] = { amb, key: [0, 0, 0], dir: [0, 0, 0] };
+  for (const pp of doc.props ?? [])
+    if (pp.id && propLighting[pp.id]) for (const key of otherParts(pp)) propLighting[key] = propLighting[pp.id];
   const lightingCount = Object.keys(propLighting).length;
   const ambientCount = Object.keys(ambientSounds).length;
   // Props.obj is a world-space bake, while attached graph payloads remain model-local. Keep the origin-only
@@ -844,10 +882,11 @@ export async function buildExportFolder(
   const propPivots: Record<string, number[]> = {};
   const propPoses: Record<string, BakedPropPose> = {};
   for (const pp of exportDoc.props ?? [])
-    if (pp.id && bakedGroups[pp.id]) {
-      propPivots[pp.id] = toRaw(pp.pos);
-      propPoses[pp.id] = placementSimilarity(placementMatrix(pp));
-    }
+    if (pp.id && bakedGroups[pp.id])
+      for (const key of [pp.id, ...otherParts(pp)]) {
+        propPivots[key] = toRaw(pp.pos);
+        propPoses[key] = placementSimilarity(placementMatrix(pp));
+      }
   // A mountain can assign hit sounds / contact tuning without authoring any effects; the joins still ride
   // Effects.json extensions, so synthesize an empty document to carry them.
   if ((soundCount || ambientCount || tuningCount || lightingCount) && !files.text['Effects.json'])
@@ -943,7 +982,7 @@ export async function buildExportFolder(
   if (scrollSpeeds.length) {
     files.text['Scroll.json'] = JSON.stringify({ Speeds: scrollSpeeds });
     logLines.push(
-      `authored UV scroll: ${scrollIdxByProp.size} placement(s) using ${scrollSpeeds.length} motion profile(s) → Scroll.json + _scr-tagged material slots`,
+      `authored UV scroll: ${scrollRows.size} placement(s) using ${scrollSpeeds.length} motion profile(s) → Scroll.json + _scr-tagged material slots`,
     );
   }
   // authored flipbooks: a placement carrying an always-on texture flip publishes its rate through the shipped
