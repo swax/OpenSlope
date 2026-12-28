@@ -1308,7 +1308,10 @@ export function createDialogs(deps: DialogDeps) {
       log(`${result.destination}\n\n${result.log}`);
     } catch (e) {
       toast('Export failed — see details', 'err');
-      log(`EXPORT FAILED\n${e instanceof Error ? (e.stack ?? e.message) : e}`);
+      // Firefox stacks can contain only frames, without the error message.
+      const message = e instanceof Error ? e.message : String(e);
+      const stack = e instanceof Error ? e.stack : undefined;
+      log(`EXPORT FAILED\n${stack?.includes(message) ? stack : [message, stack].filter(Boolean).join('\n')}`);
     }
   }
 

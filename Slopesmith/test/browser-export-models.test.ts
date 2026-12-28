@@ -1,7 +1,10 @@
 // tier: fast
 import assert from 'node:assert/strict';
 import { browserExportProvider } from '../src/app/export/provider';
+import { blankMountain } from '../src/core/doc/mountain';
+import { buildExportFolder } from '../src/core/export/folder';
 import { safeDataName } from '../src/core/export/names';
+import { addSpecialZone } from '../src/core/props/special';
 import type { PropsPayload } from '../src/core/reference/props';
 
 const packed = (values: Float32Array | Uint32Array) => Buffer.from(values.buffer).toString('base64');
@@ -58,6 +61,16 @@ assert.equal(geometry('@import', 5), null);
 assert.deepEqual(Array.from(geometry('GARI', 2)!.subs[0].positions), [0, 0, 0, 100, 0, 0, 0, 0, 200]);
 assert.deepEqual(await provider.referenceProps('GARI'), payload);
 assert.deepEqual(requests, ['/api/props?level=GARI'], 'Geometry and lighting share one native map request');
+
+const mountain = blankMountain('TRIGGERS');
+const zone = addSpecialZone(mountain, 'wind-zone', [10, 20, 30]);
+const folder = await buildExportFolder(mountain, provider, { lighting: false, stageSharedMedia: false });
+assert.ok(!requests.some(path => decodeURIComponent(path).includes('@effects')), 'Triggers need no source assets');
+const readText = (path: string) => new TextDecoder().decode(folder.files.find(file => file.path === path)!.bytes);
+const groups = JSON.parse(readText('Effects.json')).extensions.slopesmith.bakedGroups;
+assert.deepEqual(groups[zone.id!], ['EffectTrigger_0_Windzone1']);
+assert.match(readText('Props.obj'), /^o inst\d+_EffectTrigger_0_Windzone1$/m);
+
 for (const response of [Response.json({ levels: [] }), Response.json({ error: 'missing' }, { status: 404 })]) {
   const unavailable = browserExportProvider({
     folderName: 'FOLDER_MAP',

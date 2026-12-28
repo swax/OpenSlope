@@ -193,9 +193,11 @@ export async function buildExportFolder(
     : [await provider.soundIndex()];
   for (const [i, index] of soundIndexes.entries()) registerCollisionSoundIndex(index, audioLevels[i]);
 
+  // Trigger boxes are generated below. They have no source geometry or material table to load.
+  const modelPlacements = (doc.props ?? []).filter(p => !isEffectTriggerProp(p));
   // New groups carry their frozen member identities and lights. Only older groups need source-bank mining.
   const defIdx = await provider.groupDefs([
-    ...new Set((doc.props ?? []).filter(p => p.group && !p.groupDefinition).map(p => p.level)),
+    ...new Set(modelPlacements.filter(p => p.group && !p.groupDefinition).map(p => p.level)),
   ]);
 
   // Every model the document places, plus every group member any placement expands into. The geometry is
@@ -203,7 +205,7 @@ export async function buildExportFolder(
   // both read it from inside plain loops, so neither can reach back out for a byte mid-emission.
   const modelKeys = new Map<string, ModelRef>();
   const wantModel = (level: string, model: number) => modelKeys.set(`${level}:${model}`, { level, model });
-  for (const p of doc.props ?? []) {
+  for (const p of modelPlacements) {
     wantModel(p.level, p.model);
     const def = p.group ? (p.groupDefinition ?? defIdx.get(`${p.level}:${p.group}`)) : undefined;
     for (const m of def?.props ?? []) wantModel(m.level ?? p.level, m.model);
@@ -345,12 +347,10 @@ export async function buildExportFolder(
     const box = boxOf(level, model);
     return box ? propLocalLightPoint(p, box, leader) : p.pos;
   };
-  const shadowProps = (doc.props ?? [])
-    .filter(p => !isEffectTriggerProp(p))
-    .flatMap(p => {
-      const def = p.group ? (p.groupDefinition ?? defIdx.get(`${p.level}:${p.group}`)) : undefined;
-      return def ? expandGroupProps(p, def) : [p];
-    });
+  const shadowProps = modelPlacements.flatMap(p => {
+    const def = p.group ? (p.groupDefinition ?? defIdx.get(`${p.level}:${p.group}`)) : undefined;
+    return def ? expandGroupProps(p, def) : [p];
+  });
   const maskOf =
     opts?.lighting === false
       ? undefined
@@ -490,7 +490,7 @@ export async function buildExportFolder(
   const propClips: BakedPropClips = {};
   // Imported GLB props (docs/032) bake from the Custom catalogue rather than a source level's prop table, so
   // they take their own pass below; everything else goes through the reference-prop bake.
-  const refPlacements = (doc.props ?? []).filter(pp => pp.level !== IMPORTED_PROP_LEVEL && !isEffectTriggerProp(pp));
+  const refPlacements = modelPlacements.filter(pp => pp.level !== IMPORTED_PROP_LEVEL);
   if (refPlacements.length) {
     // a group placement bakes as its member models at the derived poses — identical-origin instances, the
     // same form the shipped levels author assemblies in (docs/015). Members keep the placement's stable id
